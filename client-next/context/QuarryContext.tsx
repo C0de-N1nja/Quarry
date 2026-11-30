@@ -65,6 +65,22 @@ interface QuarryContextType {
   // Theme (Dark / Light)
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+
+  // Notion & Encrypted Preview Pipeline
+  notionApiKey: string;
+  setNotionApiKey: (k: string) => void;
+  previewBaseUrl: string;
+  setPreviewBaseUrl: (url: string) => void;
+  pushToNotion: (business: BusinessItem) => Promise<{
+    synced: boolean;
+    mode?: string;
+    businessId?: string;
+    previewUrl?: string;
+    previewMode?: string;
+    previewExpiresAt?: string | null;
+    notionPageUrl?: string | null;
+    error?: string;
+  }>;
 }
 
 const QuarryContext = createContext<QuarryContextType | undefined>(undefined);
@@ -138,6 +154,10 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     source: item.source || 'Google Maps',
     maturity: reviews > 50 ? 'Veteran' : (reviews > 15 ? 'Established' : 'New Listing'),
     hours: item.hours || 'Mon–Fri 8:00 AM – 6:00 PM',
+    business_id: item.business_id,
+    notion_page_id: item.notion_page_id,
+    notion_page_url: item.notion_page_url,
+    preview_url: item.preview_url,
     executive_summary: `${name} is an active local provider with strong ${rating}★ reputation across ${reviews} authentic Google reviews. However, the operation currently lacks dedicated digital funnel infrastructure, causing high-intent local requests to leak to higher-ranked competitors.`,
     pitch_angle: hasNoWeb
       ? 'Website Absence & AI Voice Search Displacement Angle (ChatGPT/Perplexity recommends competitors)'
@@ -197,6 +217,35 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
   const [outreachChannel, setOutreachChannel] = useState<'whatsapp' | 'email'>('whatsapp');
 
+  // Notion & Preview Pipeline State
+  const [notionApiKey, setNotionApiKeyState] = useState<string>('');
+  const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://quarry-showcase.vercel.app');
+
+  useEffect(() => {
+    try {
+      const savedKey = localStorage.getItem('quarry_notion_key');
+      if (savedKey) setNotionApiKeyState(savedKey);
+      const savedPreviewBase = localStorage.getItem('quarry_preview_base_url');
+      if (savedPreviewBase) setPreviewBaseUrlState(savedPreviewBase);
+    } catch {}
+  }, []);
+
+  const setNotionApiKey = useCallback((k: string) => {
+    setNotionApiKeyState(k);
+    try {
+      if (k.trim()) localStorage.setItem('quarry_notion_key', k.trim());
+      else localStorage.removeItem('quarry_notion_key');
+    } catch {}
+  }, []);
+
+  const setPreviewBaseUrl = useCallback((url: string) => {
+    setPreviewBaseUrlState(url);
+    try {
+      if (url.trim()) localStorage.setItem('quarry_preview_base_url', url.trim());
+      else localStorage.removeItem('quarry_preview_base_url');
+    } catch {}
+  }, []);
+
   // Theme initialization from localStorage
   useEffect(() => {
     try {
@@ -243,7 +292,11 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           city: l.city,
           latitude: l.latitude || l.lat,
           longitude: l.longitude || l.lng,
-          status: l.status
+          status: l.status,
+          business_id: l.business_id,
+          notion_page_id: l.notion_page_id,
+          notion_page_url: l.notion_page_url,
+          preview_url: l.preview_url
         }));
         if (loadedLeads.length > 0) {
           setLeads(loadedLeads);
@@ -291,7 +344,11 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             city: l.city || reg.split(',')[0],
             latitude: l.latitude || l.lat,
             longitude: l.longitude || l.lng,
-            status: l.status
+            status: l.status,
+            business_id: l.business_id,
+            notion_page_id: l.notion_page_id,
+            notion_page_url: l.notion_page_url,
+            preview_url: l.preview_url
           }));
         }
       }
@@ -524,6 +581,56 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  // Push lead to Notion CRM + generate signed preview link
+  const pushToNotion = useCallback(async (business: BusinessItem) => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (notionApiKey.trim()) {
+        headers['x-notion-key'] = notionApiKey.trim();
+      }
+      const res = await fetch('/api/notion/push-lead', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          lead: business,
+          previewBaseUrl: previewBaseUrl.trim() || undefined
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { synced: false, error: data.error || `HTTP ${res.status}` };
+      }
+
+      const patchLead = (item: BusinessItem): BusinessItem => {
+        if (item.id !== business.id && item.business_name.toLowerCase() !== business.business_name.toLowerCase()) {
+          return item;
+        }
+        return {
+          ...item,
+          business_id: data.businessId || item.business_id,
+          preview_url: data.previewUrl || item.preview_url,
+          notion_page_id: data.notionPageId || item.notion_page_id,
+          notion_page_url: data.notionPageUrl || item.notion_page_url
+        };
+      };
+
+      setSearchResult(prev => prev ? { ...prev, businesses: prev.businesses.map(patchLead) } : null);
+      setLeads(prev => prev.map(patchLead));
+
+      return {
+        synced: Boolean(data.synced),
+        mode: data.mode,
+        businessId: data.businessId,
+        previewUrl: data.previewUrl,
+        previewMode: data.previewMode,
+        previewExpiresAt: data.previewExpiresAt,
+        notionPageUrl: data.notionPageUrl
+      };
+    } catch (err: any) {
+      return { synced: false, error: err?.message || 'Failed to connect to Quarry Notion endpoint' };
+    }
+  }, [notionApiKey, previewBaseUrl]);
+
   // Update strategy notes
   const updateStrategyNotes = useCallback((notes: string) => {
     setTargetSpace(prev => ({ ...prev, strategyNotes: notes }));
@@ -640,7 +747,12 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         outreachChannel,
         setOutreachChannel,
         theme,
-        toggleTheme
+        toggleTheme,
+        notionApiKey,
+        setNotionApiKey,
+        previewBaseUrl,
+        setPreviewBaseUrl,
+        pushToNotion
       }}
     >
       {children}

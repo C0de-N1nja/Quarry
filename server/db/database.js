@@ -71,7 +71,11 @@ const leadColumns = [
   'follow_up_at DATE',
   'follow_up_note TEXT',
   'last_contact_channel TEXT',
-  'social_evidence TEXT'
+  'social_evidence TEXT',
+  'business_id TEXT',
+  'notion_page_id TEXT',
+  'notion_page_url TEXT',
+  'preview_url TEXT'
 ];
 
 for (const col of leadColumns) {

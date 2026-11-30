@@ -46,7 +46,7 @@ export function PitchStudio({ business }: PitchStudioProps) {
     const cat = business.category;
     const city = business.city || 'Austin';
     const hasNoWeb = business.has_no_website === true || business.has_no_website === 1 || !business.website;
-    const demoUrl = `https://quarry-showcase.vercel.app/${cat.toLowerCase().replace(/[^a-z0-9]/g, '-')}/${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}/`;
+    const demoUrl = business.preview_url || `https://quarry-showcase.vercel.app/${cat.toLowerCase().replace(/[^a-z0-9]/g, '-')}/${name.toLowerCase().replace(/[^a-z0-9]/g, '-')}/`;
 
     if (outreachChannel === 'whatsapp') {
       setSubject(''); // No subject for WhatsApp

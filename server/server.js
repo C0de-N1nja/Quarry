@@ -15,6 +15,7 @@ const osintRouter = require('./routes/osint');
 const settingsRouter = require('./routes/settings');
 const radarRouter = require('./routes/radar');
 const exportRouter = require('./routes/export');
+const notionRouter = require('./routes/notion');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -37,6 +38,7 @@ app.use('/api/osint', osintRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/radar', radarRouter);
 app.use('/api/export', exportRouter);
+app.use('/api/notion', notionRouter);
 
 // Root health endpoint
 app.get('/api/health', (req, res) => {

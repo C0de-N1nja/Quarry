@@ -20,13 +20,18 @@ import {
   Target,
   Package,
   ShieldAlert,
-  Star
+  Star,
+  CloudUpload,
+  Link2
 } from 'lucide-react';
 
 export function BusinessDetailPanel() {
-  const { selectedBusiness, pushToLeads, leads } = useQuarry();
+  const { selectedBusiness, pushToLeads, pushToNotion, leads } = useQuarry();
   const [isBriefCopied, setIsBriefCopied] = useState(false);
   const [isPushed, setIsPushed] = useState(false);
+  const [isSyncingNotion, setIsSyncingNotion] = useState(false);
+  const [notionStatusNotice, setNotionStatusNotice] = useState<string | null>(null);
+  const [isPreviewCopied, setIsPreviewCopied] = useState(false);
 
   if (!selectedBusiness) {
     return (
@@ -44,6 +49,28 @@ export function BusinessDetailPanel() {
     await pushToLeads(b);
     setIsPushed(true);
     setTimeout(() => setIsPushed(false), 2000);
+  };
+
+  const handlePushToNotion = async () => {
+    setIsSyncingNotion(true);
+    setNotionStatusNotice(null);
+    const res = await pushToNotion(b);
+    setIsSyncingNotion(false);
+    if (res.error) {
+      setNotionStatusNotice(`Sync failed: ${res.error}`);
+    } else if (res.synced) {
+      setNotionStatusNotice(`Synced to Notion (${res.businessId}) and preview link generated`);
+    } else {
+      setNotionStatusNotice(`Preview link generated locally (${res.businessId}) - add Notion key in Settings to sync`);
+    }
+    setTimeout(() => setNotionStatusNotice(null), 6000);
+  };
+
+  const handleCopyPreviewUrl = () => {
+    if (!b.preview_url) return;
+    navigator.clipboard.writeText(b.preview_url);
+    setIsPreviewCopied(true);
+    setTimeout(() => setIsPreviewCopied(false), 2000);
   };
 
   const handleCopyBrief = () => {
@@ -125,6 +152,16 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
               </button>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handlePushToNotion}
+                  disabled={isSyncingNotion}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-violet-500/15 border border-violet-500/30 text-violet-300 hover:bg-violet-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                >
+                  <CloudUpload className="w-3 h-3" />
+                  <span>{isSyncingNotion ? 'Syncing...' : (b.notion_page_url ? 'Sync Notion' : 'Notion + Preview')}</span>
+                </button>
+
                 <a
                   href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(b.business_name + ' ' + (b.city || ''))}`}
                   target="_blank"
@@ -147,6 +184,61 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
             </div>
           </div>
         </div>
+
+        {/* Notion & Personalized Preview Link Bar (shown once generated or synced) */}
+        {(b.preview_url || b.notion_page_url || notionStatusNotice) && (
+          <div className="mt-4 p-3 rounded-2xl bg-[#050505] border border-violet-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Link2 className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              {b.business_id && (
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/30 text-violet-300 shrink-0">
+                  {b.business_id}
+                </span>
+              )}
+              {b.preview_url ? (
+                <a
+                  href={b.preview_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] font-mono text-emerald-300 hover:underline truncate max-w-[360px]"
+                >
+                  {b.preview_url}
+                </a>
+              ) : (
+                <span className="text-[11px] text-[#8a8a8a]">{notionStatusNotice}</span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {b.preview_url && (
+                <button
+                  type="button"
+                  onClick={handleCopyPreviewUrl}
+                  className="px-2 py-1 rounded-lg bg-[#141414] hover:bg-[#1c1c1c] text-[10px] font-semibold text-white flex items-center gap-1"
+                >
+                  {isPreviewCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-[#8a8a8a]" />}
+                  <span>{isPreviewCopied ? 'Copied URL' : 'Copy Link'}</span>
+                </button>
+              )}
+              {b.notion_page_url && (
+                <a
+                  href={b.notion_page_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-2 py-1 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-300 text-[10px] font-semibold flex items-center gap-1 hover:bg-violet-500/25"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>Open Notion</span>
+                </a>
+              )}
+            </div>
+            {notionStatusNotice && b.preview_url && (
+              <div className="w-full text-[10px] font-mono text-[#8a8a8a] pt-1 border-t border-[#141414]">
+                {notionStatusNotice}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 2. Contact Grid: 4-Column Tiles (Highlighting missing items in rose) */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 mt-5 pt-4 border-t border-[#141414]">

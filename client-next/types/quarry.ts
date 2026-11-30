@@ -23,6 +23,10 @@ export interface BusinessItem {
   hours?: string;
   facebook_url?: string;
   instagram_url?: string;
+  business_id?: string;
+  notion_page_id?: string;
+  notion_page_url?: string;
+  preview_url?: string;
   executive_summary?: string;
   pitch_angle?: string;
   targets?: string[];

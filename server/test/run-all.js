@@ -1939,6 +1939,107 @@ async function run() {
     assert.notStrictEqual(resF.state, 'verified', 'NZ profile must not verify against AU lead');
   });
 
+  // Test 54: Notion Sync Service & AES-256-GCM Preview Link Pipeline
+  await testAsync('NotionService and PreviewLinkService handle deterministic IDs, AES-256-GCM tokens, schema-adaptive mapping, and graceful fallback', async () => {
+    const previewLinkService = require('../services/preview-link-service');
+    const notionService = require('../services/notion-service');
+
+    // 1. Deterministic Business ID
+    const leadSample = {
+      id: testLeadId,
+      business_name: 'Finer Floors',
+      city: 'Hobart',
+      address: '120 Elizabeth St, Hobart TAS',
+      phone: '+61 418 540 887',
+      rating: 5.0,
+      reviews_count: 6,
+      category: 'Flooring & Tiling',
+      has_no_website: 1,
+      status: 'new'
+    };
+    const bid1 = previewLinkService.generateBusinessId(leadSample);
+    const bid2 = previewLinkService.generateBusinessId({ ...leadSample, business_name: '  finer floors  ' });
+    assert(/^QRY-HOB-[A-F0-9]{6}$/.test(bid1), `Business ID must match QRY-HOB-<6HEX>, got ${bid1}`);
+    assert.strictEqual(bid1, bid2, 'Business ID must be deterministic across casing/whitespace');
+
+    // 2. AES-256-GCM Encrypt & Decrypt Round-Trip
+    const testSecret = 'unit-test-preview-signing-secret-32chars';
+    const nowSec = 1700000000;
+    const { token, iat, exp } = previewLinkService.encryptPreviewToken(bid1, {
+      secret: testSecret,
+      ttlDays: 14,
+      nowSeconds: nowSec
+    });
+    assert.strictEqual(exp - iat, 14 * 86400, 'Default TTL must be 14 days');
+
+    const verified = previewLinkService.decryptPreviewToken(token, { secret: testSecret, nowSeconds: nowSec + 100 });
+    assert.strictEqual(verified.valid, true, 'Valid token must decrypt cleanly');
+    assert.strictEqual(verified.expired, false, 'Active token must not be expired');
+    assert.strictEqual(verified.bid, bid1, 'Decrypted bid must match original Business ID');
+
+    // 3. Tampered & Expired Token Rejection
+    const tampered = token.slice(0, -4) + 'AAAA';
+    const tamperedRes = previewLinkService.decryptPreviewToken(tampered, { secret: testSecret, nowSeconds: nowSec + 100 });
+    assert.strictEqual(tamperedRes.valid, false, 'Tampered token must be rejected');
+
+    const expiredRes = previewLinkService.decryptPreviewToken(token, { secret: testSecret, nowSeconds: exp + 10 });
+    assert.strictEqual(expiredRes.valid, false, 'Expired token must be rejected');
+    assert.strictEqual(expiredRes.expired, true, 'Expired token must set expired=true');
+
+    // 4. buildPreviewLink modes (signed token vs plain fallback)
+    const signedLink = previewLinkService.buildPreviewLink(leadSample, {
+      baseUrl: 'https://quarry-showcase.vercel.app',
+      secret: testSecret
+    });
+    assert.strictEqual(signedLink.mode, 'token', 'Must use token mode when secret is provided');
+    assert(signedLink.url.startsWith('https://quarry-showcase.vercel.app?token='), 'Signed URL must contain ?token=');
+
+    const prevSecretEnv = process.env.PREVIEW_SIGNING_SECRET;
+    delete process.env.PREVIEW_SIGNING_SECRET;
+    const fallbackLink = previewLinkService.buildPreviewLink(leadSample, {
+      baseUrl: 'https://quarry-showcase.vercel.app'
+    });
+    if (prevSecretEnv) process.env.PREVIEW_SIGNING_SECRET = prevSecretEnv;
+    assert.strictEqual(fallbackLink.mode, 'businessId', 'Must fall back to businessId mode without secret');
+    assert(fallbackLink.url.includes(`businessId=${bid1}`), 'Fallback URL must contain businessId');
+
+    // 5. Schema-Adaptive Property Mapping (handles renamed Notion columns)
+    const mockNotionSchema = {
+      'Lead / Campaign Name': { type: 'title' },
+      'Business ID': { type: 'rich_text' },
+      'Phone Number': { type: 'phone_number' },
+      'Preview Link': { type: 'url' },
+      'Google Rating': { type: 'number' },
+      'Reviews Count': { type: 'number' },
+      'Region / City': { type: 'select' },
+      'Pipeline Stage': { type: 'status', status: { options: [{ name: 'Researching' }, { name: 'Outreach Sent' }] } }
+    };
+    const mappedProps = notionService.buildAdaptiveProperties(leadSample, bid1, signedLink.url, mockNotionSchema);
+    assert.strictEqual(mappedProps['Lead / Campaign Name'].title[0].text.content, 'Finer Floors');
+    assert.strictEqual(mappedProps['Business ID'].rich_text[0].text.content, bid1);
+    assert.strictEqual(mappedProps['Phone Number'].phone_number, '+61 418 540 887');
+    assert.strictEqual(mappedProps['Preview Link'].url, signedLink.url);
+    assert.strictEqual(mappedProps['Google Rating'].number, 5);
+    assert.strictEqual(mappedProps['Pipeline Stage'].status.name, 'Researching');
+
+    // 6. Graceful local_only degradation + SQLite mirror when NOTION_API_KEY is unset
+    const prevNotionKey = process.env.NOTION_API_KEY;
+    delete process.env.NOTION_API_KEY;
+    const pushRes = await notionService.pushLead(leadSample, { previewBaseUrl: 'https://quarry-showcase.vercel.app' });
+    const pitchAssets = await notionService.getPitchAssets();
+    if (prevNotionKey) process.env.NOTION_API_KEY = prevNotionKey;
+
+    assert.strictEqual(pushRes.synced, false, 'Without Notion key, pushLead must degrade gracefully');
+    assert.strictEqual(pushRes.mode, 'local_only');
+    assert.strictEqual(pushRes.businessId, bid1);
+    assert(pushRes.previewUrl.includes('quarry-showcase.vercel.app'), 'Must still return a valid preview URL');
+
+    const mirroredRow = db.prepare('SELECT business_id, preview_url FROM leads WHERE id = ?').get(testLeadId);
+    assert.strictEqual(mirroredRow.business_id, bid1, 'SQLite leads table must mirror business_id');
+    assert.strictEqual(mirroredRow.preview_url, pushRes.previewUrl, 'SQLite leads table must mirror preview_url');
+    assert(Array.isArray(pitchAssets.templates) && pitchAssets.templates.length >= 1, 'getPitchAssets must fall back to built-in templates');
+  });
+
 // Cleanup test lead
   Mockup.deleteByLeadId(testLeadId);
   db.prepare('DELETE FROM leads WHERE id = ?').run(testLeadId);
