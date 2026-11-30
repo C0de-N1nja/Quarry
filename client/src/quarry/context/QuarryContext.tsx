@@ -363,7 +363,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   // Load leads from Quarry API on mount
   const fetchQuarryLeads = useCallback(async () => {
     try {
-      const res = await fetch('/api/leads?limit=100');
+      const res = await fetch('/api/leads?limit=all');
       if (res.ok) {
         const data = await res.json();
         const loadedLeads: BusinessItem[] = (data.leads || []).map((l: any) => enrichBusinessDetails({
@@ -642,7 +642,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
     (async () => {
       try {
-        const res = await fetch('/api/leads?limit=100');
+        const res = await fetch('/api/leads?limit=all');
         if (res.ok) {
           const data = await res.json();
           const loadedLeads: BusinessItem[] = (data.leads || []).map((l: any) => mapDbLead(l));
