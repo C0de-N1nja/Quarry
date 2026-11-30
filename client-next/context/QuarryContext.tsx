@@ -607,16 +607,6 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
               regionLabel: initialRegion,
               savedLeadsCount: loadedLeads.length
             }));
-            setSearchResult({
-              regionLabel: initialRegion,
-              center: computeCenter(loadedLeads),
-              radiusKm: 15,
-              businesses: loadedLeads,
-              total: loadedLeads.length,
-              reviewedCount: 0,
-              leftCount: loadedLeads.length
-            });
-            setSelectedId(loadedLeads[0].id);
           }
         }
       } catch {}

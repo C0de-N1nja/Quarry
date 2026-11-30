@@ -74,8 +74,9 @@ export function QuarryShell() {
   };
 
   const discoverCount = searchResult?.businesses.length || 0;
-  const pipelineCount = leads.length || discoverCount;
-  const queueCount = bulkSelectedIds.size || Math.min(discoverCount, 10);
+  const prospectsCount = leads.length || discoverCount;
+  const activeDealsCount = leads.filter(l => l.status && l.status !== 'new').length;
+  const queueCount = bulkSelectedIds.size;
 
   return (
     <div className="q-app h-screen w-screen overflow-hidden flex">
@@ -110,11 +111,11 @@ export function QuarryShell() {
             Pipeline
           </div>
           {[
-            { id: 'discover', label: 'Find prospects', icon: Search, count: discoverCount },
-            { id: 'prospects', label: 'Prospects', icon: Users, count: pipelineCount },
-            { id: 'research', label: 'Find details', icon: Radar, count: queueCount },
-            { id: 'outreach', label: 'Outreach', icon: Send, count: queueCount },
-            { id: 'pipeline', label: 'Deals', icon: Kanban, count: pipelineCount }
+            { id: 'discover', label: 'Find prospects', icon: Search, count: discoverCount > 0 ? discoverCount : undefined },
+            { id: 'prospects', label: 'Prospects', icon: Users, count: prospectsCount },
+            { id: 'research', label: 'Find details', icon: Radar, count: queueCount > 0 ? queueCount : undefined },
+            { id: 'outreach', label: 'Outreach', icon: Send, count: queueCount > 0 ? queueCount : undefined },
+            { id: 'pipeline', label: 'Deals', icon: Kanban, count: activeDealsCount }
           ].map(item => {
             const Icon = item.icon;
             const active = screen === item.id;
@@ -135,12 +136,14 @@ export function QuarryShell() {
                   <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
                   <span>{item.label}</span>
                 </span>
-                <span
-                  className="text-[11px] font-mono px-1.5 py-0.5 rounded-full"
-                  style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}
-                >
-                  {item.count}
-                </span>
+                {item.count !== undefined && (
+                  <span
+                    className="text-[11px] font-mono px-1.5 py-0.5 rounded-full"
+                    style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}
+                  >
+                    {item.count}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -185,19 +188,10 @@ export function QuarryShell() {
           })}
         </div>
 
-        {/* Bottom Theme Toggle */}
-        <div className="pt-3" style={{ borderTop: '1px solid var(--q-border)' }}>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="q-btn w-full h-8 px-2.5 rounded-[8px] text-xs font-medium flex items-center justify-between"
-          >
-            <span className="flex items-center gap-1.5">
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
-            </span>
-            <span className="text-[10px] font-mono" style={{ color: 'var(--q-muted)' }}>v2</span>
-          </button>
+        {/* Clean Footer Status */}
+        <div className="pt-3 px-2 flex items-center justify-between text-[11px]" style={{ borderTop: '1px solid var(--q-border)', color: 'var(--q-muted)' }}>
+          <span>Quarry OS</span>
+          <span className="font-mono">v2</span>
         </div>
       </aside>
 
@@ -246,6 +240,16 @@ export function QuarryShell() {
               <kbd className="text-[10px] font-mono px-1.5 py-0.5 rounded" style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}>
                 Ctrl+K
               </kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
+              aria-label="Toggle theme"
+              className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
           </div>
         </header>
