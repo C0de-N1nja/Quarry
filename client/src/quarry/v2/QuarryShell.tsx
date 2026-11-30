@@ -10,7 +10,7 @@ import { OutreachScreen } from './OutreachScreen';
 import { PipelineScreen } from './PipelineScreen';
 import { TemplatesScreen } from './TemplatesScreen';
 import { SettingsScreen } from './SettingsScreen';
-import { LeadInspectorDrawer } from './LeadInspectorDrawer';
+import { BusinessProfileScreen } from './BusinessProfileScreen';
 import { AddLeadModal } from './AddLeadModal';
 import {
   Search,
@@ -50,8 +50,14 @@ export function QuarryShell() {
   } = useQuarry();
 
   const [screen, setScreen] = useState<ScreenId>('discover');
-  const [inspectedLead, setInspectedLead] = useState<BusinessItem | null>(null);
+  const [inspectedLeadId, setInspectedLeadId] = useState<string | number | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  const inspectedLead = inspectedLeadId != null
+    ? (searchResult?.businesses.find(b => String(b.id) === String(inspectedLeadId))
+      || leads.find(b => String(b.id) === String(inspectedLeadId))
+      || null)
+    : null;
   const [templateCount, setTemplateCount] = useState(0);
 
   useEffect(() => {
@@ -116,7 +122,7 @@ export function QuarryShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setScreen(item.id as ScreenId)}
+                onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
                 className="w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors"
                 style={{
                   backgroundColor: active ? 'var(--q-card)' : 'transparent',
@@ -153,7 +159,7 @@ export function QuarryShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setScreen(item.id as ScreenId)}
+                onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
                 className="w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors"
                 style={{
                   backgroundColor: active ? 'var(--q-card)' : 'transparent',
@@ -205,7 +211,22 @@ export function QuarryShell() {
           <div className="flex items-center gap-2 text-xs">
             <span style={{ color: 'var(--q-muted)' }}>Quarry</span>
             <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--q-muted)' }} />
-            <span className="font-semibold" style={{ color: 'var(--q-ink)' }}>{SCREEN_LABELS[screen]}</span>
+            <button
+              type="button"
+              onClick={() => setInspectedLeadId(null)}
+              className={inspectedLead ? 'hover:underline' : 'font-semibold'}
+              style={{ color: inspectedLead ? 'var(--q-muted)' : 'var(--q-ink)' }}
+            >
+              {SCREEN_LABELS[screen]}
+            </button>
+            {inspectedLead && (
+              <>
+                <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--q-muted)' }} />
+                <span className="font-semibold truncate max-w-[260px]" style={{ color: 'var(--q-ink)' }}>
+                  {inspectedLead.business_name}
+                </span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -231,45 +252,51 @@ export function QuarryShell() {
 
         {/* ACTIVE SCREEN BODY */}
         <main className="flex-1 overflow-y-auto px-6 py-5">
-          {screen === 'discover' && (
-            <DiscoverScreen
-              onInspect={(b) => setInspectedLead(b)}
-              onOpenAddLead={() => setIsAddModalOpen(true)}
-              onBulkResearch={(ids) => {
-                setScreen('research');
-                runBatchOsint(ids, false);
-              }}
-              onBulkOutreach={() => setScreen('outreach')}
+          {inspectedLead ? (
+            <BusinessProfileScreen
+              business={inspectedLead}
+              backLabel={SCREEN_LABELS[screen]}
+              onBack={() => setInspectedLeadId(null)}
+              onGoToResearch={() => { setInspectedLeadId(null); setScreen('research'); }}
+              onGoToOutreach={() => { setInspectedLeadId(null); setScreen('outreach'); }}
             />
+          ) : (
+            <>
+              {screen === 'discover' && (
+                <DiscoverScreen
+                  onInspect={(b) => setInspectedLeadId(b.id)}
+                  onOpenAddLead={() => setIsAddModalOpen(true)}
+                  onBulkResearch={(ids) => {
+                    setScreen('research');
+                    runBatchOsint(ids, false);
+                  }}
+                  onBulkOutreach={() => setScreen('outreach')}
+                />
+              )}
+              {screen === 'prospects' && (
+                <ProspectsScreen
+                  onInspect={(b) => setInspectedLeadId(b.id)}
+                  onGoToDiscover={() => setScreen('discover')}
+                  onBulkResearch={(ids) => {
+                    setScreen('research');
+                    runBatchOsint(ids, false);
+                  }}
+                  onBulkOutreach={() => setScreen('outreach')}
+                />
+              )}
+              {screen === 'research' && (
+                <FindDetailsScreen onGoToOutreach={() => setScreen('outreach')} />
+              )}
+              {screen === 'outreach' && <OutreachScreen />}
+              {screen === 'pipeline' && <PipelineScreen onInspect={(b) => setInspectedLeadId(b.id)} />}
+              {screen === 'templates' && <TemplatesScreen onUseTemplate={() => setScreen('outreach')} />}
+              {screen === 'settings' && <SettingsScreen />}
+            </>
           )}
-          {screen === 'prospects' && (
-            <ProspectsScreen
-              onInspect={(b) => setInspectedLead(b)}
-              onGoToDiscover={() => setScreen('discover')}
-              onBulkResearch={(ids) => {
-                setScreen('research');
-                runBatchOsint(ids, false);
-              }}
-              onBulkOutreach={() => setScreen('outreach')}
-            />
-          )}
-          {screen === 'research' && (
-            <FindDetailsScreen onGoToOutreach={() => setScreen('outreach')} />
-          )}
-          {screen === 'outreach' && <OutreachScreen />}
-          {screen === 'pipeline' && <PipelineScreen onInspect={(b) => setInspectedLead(b)} />}
-          {screen === 'templates' && <TemplatesScreen onUseTemplate={() => setScreen('outreach')} />}
-          {screen === 'settings' && <SettingsScreen />}
         </main>
       </div>
 
-      {/* OVERLAYS */}
-      <LeadInspectorDrawer
-        business={inspectedLead}
-        onClose={() => setInspectedLead(null)}
-        onGoToResearch={() => setScreen('research')}
-        onGoToOutreach={() => setScreen('outreach')}
-      />
+      {/* ADD LEAD MODAL */}
       <AddLeadModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} />
     </div>
   );
