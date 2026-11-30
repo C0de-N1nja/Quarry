@@ -10,8 +10,8 @@ export function ScannerHeader() {
     setRegionInput,
     category,
     setCategory,
-    radiusKm,
-    setRadiusKm,
+    scanLimit,
+    setScanLimit,
     searchHistory,
     deleteSearchHistoryItem,
     clearSearchHistory,
@@ -47,7 +47,7 @@ export function ScannerHeader() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setIsHistoryOpen(false);
-    runScan();
+    runScan(regionInput, category, scanLimit);
   };
 
   const handleExportCsv = () => {
@@ -82,14 +82,24 @@ export function ScannerHeader() {
               <input
                 type="text"
                 value={regionInput}
-                onChange={(e) => {
-                  setRegionInput(e.target.value);
-                  setIsHistoryOpen(true);
-                }}
+                onChange={(e) => setRegionInput(e.target.value)}
                 onFocus={() => setIsHistoryOpen(true)}
-                placeholder="Target City or Region (e.g. Austin, TX)"
-                className="w-full bg-[#0c0c0c] border border-[#1c1c1c] hover:border-[#242424] focus:border-emerald-500/50 rounded-[14px] pl-9 pr-3 py-2 text-sm text-white placeholder-[#7e7e7e] outline-none transition-colors"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setIsHistoryOpen(false);
+                }}
+                placeholder="City / Location (e.g. New York, NY)"
+                className="w-full bg-[#0c0c0c] border border-[#1c1c1c] hover:border-[#242424] focus:border-emerald-500/50 rounded-[14px] pl-9 pr-8 py-2 text-sm text-white placeholder-[#7e7e7e] outline-none transition-colors"
               />
+              {regionInput && (
+                <button
+                  type="button"
+                  onClick={() => setRegionInput('')}
+                  aria-label="Clear city"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7e7e7e] hover:text-white p-0.5"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             {/* Recent Searches Dropdown */}
@@ -121,7 +131,6 @@ export function ScannerHeader() {
                         onClick={() => {
                           setRegionInput(item);
                           setIsHistoryOpen(false);
-                          runScan(item);
                         }}
                         className="flex items-center justify-between px-2.5 py-1.5 rounded-xl hover:bg-[#171717] cursor-pointer text-xs text-[#cfcfcf] group transition-colors"
                       >
@@ -149,32 +158,41 @@ export function ScannerHeader() {
             )}
           </div>
 
-          {/* Category Input */}
-          <div className="relative w-48">
+          {/* Category / Niche Input */}
+          <div className="relative w-56">
             <Tag className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a8a8a]" />
             <input
               type="text"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              placeholder="Niche (e.g. Roofing)"
-              className="w-full bg-[#0c0c0c] border border-[#1c1c1c] hover:border-[#242424] focus:border-emerald-500/50 rounded-[14px] pl-9 pr-3 py-2 text-sm text-white placeholder-[#7e7e7e] outline-none transition-colors"
+              placeholder="Niche / Domain (e.g. Dentist)"
+              className="w-full bg-[#0c0c0c] border border-[#1c1c1c] hover:border-[#242424] focus:border-emerald-500/50 rounded-[14px] pl-9 pr-8 py-2 text-sm text-white placeholder-[#7e7e7e] outline-none transition-colors"
             />
+            {category && (
+              <button
+                type="button"
+                onClick={() => setCategory('')}
+                aria-label="Clear niche"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#7e7e7e] hover:text-white p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
-          {/* Radius Selector */}
+          {/* Leads Limit Selector */}
           <div className="relative w-28">
             <Compass className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8a8a8a]" />
             <select
-              value={radiusKm}
-              onChange={(e) => setRadiusKm(Number(e.target.value))}
-              aria-label="Radius distance in kilometers"
+              value={scanLimit}
+              onChange={(e) => setScanLimit(Number(e.target.value))}
+              aria-label="Maximum leads to scrape"
               className="w-full bg-[#0c0c0c] border border-[#1c1c1c] hover:border-[#242424] focus:border-emerald-500/50 rounded-[14px] pl-9 pr-2 py-2 text-sm text-white outline-none cursor-pointer appearance-none transition-colors"
             >
-              <option value={5}>5 km</option>
-              <option value={10}>10 km</option>
-              <option value={15}>15 km</option>
-              <option value={25}>25 km</option>
-              <option value={50}>50 km</option>
+              <option value={10}>10 leads</option>
+              <option value={20}>20 leads</option>
+              <option value={50}>50 leads</option>
+              <option value={100}>100 leads</option>
             </select>
           </div>
 
@@ -248,11 +266,14 @@ export function ScannerHeader() {
             </span>
           </button>
 
-          {/* Reset / Clear */}
+          {/* Reset / Clear Inputs */}
           <button
             type="button"
-            onClick={() => runScan('Austin, TX', 'Roofing', 15)}
-            title="Reset to Default"
+            onClick={() => {
+              setRegionInput('');
+              setCategory('');
+            }}
+            title="Clear City & Niche Inputs"
             className="p-2 rounded-[14px] bg-[#0c0c0c] border border-[#1c1c1c] hover:border-rose-500/40 text-[#8a8a8a] hover:text-rose-300 transition-colors"
           >
             <LogOut className="w-4 h-4" />

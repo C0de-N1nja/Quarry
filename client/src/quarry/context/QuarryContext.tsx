@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { toast } from 'sonner';
 import { BusinessItem, SearchResult, TargetSpace } from '../types/quarry';
 
 interface QuarryContextType {
@@ -15,6 +16,8 @@ interface QuarryContextType {
   setCategory: (c: string) => void;
   radiusKm: number;
   setRadiusKm: (r: number) => void;
+  scanLimit: number;
+  setScanLimit: (n: number) => void;
   searchHistory: string[];
   deleteSearchHistoryItem: (item: string) => void;
   clearSearchHistory: () => void;
@@ -195,7 +198,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [regionInput, setRegionInput] = useState<string>('Austin, TX');
   const [category, setCategory] = useState<string>('Roofing');
   const [radiusKm, setRadiusKm] = useState<number>(15);
-  const [searchHistory, setSearchHistory] = useState<string[]>(['Austin, TX', 'Round Rock, TX', 'Dallas, TX']);
+  const [scanLimit, setScanLimit] = useState<number>(20);
+  const [searchHistory, setSearchHistory] = useState<string[]>(['Austin, TX', 'New York, NY', 'Dallas, TX']);
+  const didInitRef = useRef<boolean>(false);
 
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
@@ -326,12 +331,50 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Run scan action (connects to Quarry API or synthesizes realistic regional batch)
-  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, rad?: number) => {
-    const reg = targetRegion || regionInput;
-    const cat = targetCat || category;
-    const radius = rad || radiusKm;
+  const mapDbLead = useCallback((l: any, fallbackCat?: string): BusinessItem => {
+    return enrichBusinessDetails({
+      id: l.id,
+      business_name: l.business_name,
+      category: l.category || fallbackCat || 'General Service',
+      rating: l.rating,
+      reviews_count: l.reviews_count,
+      phone: l.phone,
+      email: l.email,
+      website: l.website,
+      has_no_website: l.has_no_website === 1 || l.has_no_website === true,
+      address: l.address,
+      city: l.city || '',
+      latitude: l.latitude || l.lat,
+      longitude: l.longitude || l.lng,
+      status: l.status,
+      business_id: l.business_id,
+      notion_page_id: l.notion_page_id,
+      notion_page_url: l.notion_page_url,
+      preview_url: l.preview_url
+    });
+  }, []);
+
+  const computeCenter = (businesses: BusinessItem[]): [number, number] => {
+    const valid = businesses.filter(b => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0));
+    if (valid.length === 0) return [30.2672, -97.7431];
+    const lat = valid.reduce((s, b) => s + Number(b.latitude), 0) / valid.length;
+    const lng = valid.reduce((s, b) => s + Number(b.longitude), 0) / valid.length;
+    return [lat, lng];
+  };
+
+  // Run real Google Maps lead scan via POST /api/search/maps
+  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number) => {
+    const reg = (targetRegion !== undefined ? targetRegion : regionInput).trim();
+    const cat = (targetCat !== undefined ? targetCat : category).trim();
+    const limit = limitOverride || scanLimit || 20;
+
+    if (!reg || !cat) {
+      toast.error('Please enter both a City/Location and a Niche/Domain before scanning.');
+      return;
+    }
+
     setIsScanning(true);
+    const toastId = toast.loading(`Scanning Google Maps for "${cat}" in "${reg}" (up to ${limit} leads)...`);
 
     // Save to search history (max 10 items, deduplicated)
     setSearchHistory(prev => {
@@ -341,102 +384,109 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     });
 
     try {
-      // Attempt call to Quarry search endpoint
-      const res = await fetch('/api/leads?limit=30');
-      let businesses: BusinessItem[] = [];
+      const res = await fetch('/api/search/maps', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          keyword: cat,
+          location: reg,
+          limit
+        })
+      });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.leads && data.leads.length > 0) {
-          businesses = data.leads.map((l: any) => enrichBusinessDetails({
-            id: l.id,
-            business_name: l.business_name,
-            category: l.category || cat,
-            rating: l.rating,
-            reviews_count: l.reviews_count,
-            phone: l.phone,
-            email: l.email,
-            website: l.website,
-            has_no_website: l.has_no_website === 1,
-            address: l.address,
-            city: l.city || '',
-            latitude: l.latitude || l.lat,
-            longitude: l.longitude || l.lng,
-            status: l.status,
-            business_id: l.business_id,
-            notion_page_id: l.notion_page_id,
-            notion_page_url: l.notion_page_url,
-            preview_url: l.preview_url
-          }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || `Scan failed (HTTP ${res.status})`);
+      }
+
+      let rawLeads: any[] = Array.isArray(data.leads) ? data.leads : [];
+
+      // If all discovered leads were already in SQLite, pull matching leads from DB
+      if (rawLeads.length === 0) {
+        const dbRes = await fetch(`/api/leads?limit=${Math.max(limit, 50)}&search=${encodeURIComponent(cat)}`);
+        if (dbRes.ok) {
+          const dbData = await dbRes.json();
+          rawLeads = Array.isArray(dbData.leads) ? dbData.leads : [];
         }
       }
 
-      // If backend returns empty or offline, generate reproducible regional scan batch
-      if (businesses.length === 0) {
-        const prefixes = ['Lone Star', 'Austin Premier', 'Capitol City', 'Hill Country', 'Apex', 'Vanguard', 'Precision', 'Barton Creek'];
-        const types = [cat, `${cat} Specialists`, `${cat} & Construction`, `${cat} Pros`];
-        businesses = Array.from({ length: 14 }).map((_, i) => {
-          const bName = `${prefixes[i % prefixes.length]} ${types[i % types.length]}`;
-          const isNoWeb = i % 3 === 0 || i % 4 === 0;
-          return enrichBusinessDetails({
-            id: `scan-${i + 1}`,
-            business_name: bName,
-            category: cat,
-            rating: Number((3.8 + (i * 0.1) % 1.2).toFixed(1)),
-            reviews_count: 6 + (i * 7) % 65,
-            phone: `+1 (512) 555-01${10 + i}`,
-            email: isNoWeb ? undefined : `service@${bName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`,
-            website: isNoWeb ? null : `https://www.${bName.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`,
-            has_no_website: isNoWeb,
-            city: reg.split(',')[0].trim(),
-            address: `${100 + i * 15} S Congress Ave, ${reg}`,
-            latitude: 30.2672 + (Math.sin(i * 1.5) * 0.05),
-            longitude: -97.7431 + (Math.cos(i * 1.5) * 0.05)
-          });
-        });
-      }
-
+      const businesses: BusinessItem[] = rawLeads.map(l => mapDbLead(l, cat));
       const total = businesses.length;
-      const result: SearchResult = {
+      const center = computeCenter(businesses);
+
+      setSearchResult({
         regionLabel: reg,
-        center: [30.2672, -97.7431],
-        radiusKm: radius,
+        center,
+        radiusKm,
         businesses,
         total,
         reviewedCount: 0,
         leftCount: total
-      };
+      });
 
-      setSearchResult(result);
       if (businesses.length > 0) {
         setSelectedId(businesses[0].id);
       }
       setTargetSpace(prev => ({ ...prev, regionLabel: reg }));
-    } catch {
-      // Handled
+
+      await fetchQuarryLeads();
+
+      const foundCount = typeof data.found === 'number' ? data.found : total;
+      const insertedCount = typeof data.inserted === 'number' ? data.inserted : total;
+      toast.success(`Scan complete: ${foundCount} found (${insertedCount} new) for "${cat}" in ${reg}`, { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || 'Google Maps scan failed. Check that the Quarry server is running.', { id: toastId });
     } finally {
       setIsScanning(false);
     }
-  }, [regionInput, category, radiusKm]);
+  }, [regionInput, category, radiusKm, scanLimit, mapDbLead, fetchQuarryLeads]);
 
-  // Startup behavior: loads most recent search from localStorage & auto-scans
+  // Startup behavior: runs strictly ONCE on mount (loads saved history + existing DB leads without triggering a scrape or resetting inputs)
   useEffect(() => {
+    if (didInitRef.current) return;
+    didInitRef.current = true;
+
+    let initialRegion = 'Austin, TX';
     try {
       const storedHistory = localStorage.getItem('quarry_scan_history');
       if (storedHistory) {
         const parsed = JSON.parse(storedHistory);
         if (Array.isArray(parsed) && parsed.length > 0) {
           setSearchHistory(parsed);
-          setRegionInput(parsed[0]);
-          runScan(parsed[0]);
-          fetchQuarryLeads();
-          return;
+          initialRegion = parsed[0];
+          setRegionInput(initialRegion);
         }
       }
     } catch {}
-    runScan('Austin, TX');
-    fetchQuarryLeads();
-  }, [runScan, fetchQuarryLeads]);
+
+    (async () => {
+      try {
+        const res = await fetch('/api/leads?limit=100');
+        if (res.ok) {
+          const data = await res.json();
+          const loadedLeads: BusinessItem[] = (data.leads || []).map((l: any) => mapDbLead(l));
+          if (loadedLeads.length > 0) {
+            setLeads(loadedLeads);
+            setTargetSpace(prev => ({
+              ...prev,
+              regionLabel: initialRegion,
+              savedLeadsCount: loadedLeads.length
+            }));
+            setSearchResult({
+              regionLabel: initialRegion,
+              center: computeCenter(loadedLeads),
+              radiusKm: 15,
+              businesses: loadedLeads,
+              total: loadedLeads.length,
+              reviewedCount: 0,
+              leftCount: loadedLeads.length
+            });
+            setSelectedId(loadedLeads[0].id);
+          }
+        }
+      } catch {}
+    })();
+  }, [mapDbLead]);
 
   // Select business action (auto-marks as Reviewed per Anti-Duplicate UX)
   const selectBusiness = useCallback((id: string | number) => {
@@ -792,6 +842,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         setCategory,
         radiusKm,
         setRadiusKm,
+        scanLimit,
+        setScanLimit,
         searchHistory,
         deleteSearchHistoryItem,
         clearSearchHistory,
