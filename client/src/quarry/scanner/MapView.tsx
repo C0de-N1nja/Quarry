@@ -121,7 +121,7 @@ export default function MapView() {
   }, [searchResult, selectedId, selectBusiness]);
 
   return (
-    <div className="relative w-full h-[290px] rounded-2xl overflow-hidden border border-[#171717] shadow-xl bg-[#0c0c0c]">
+    <div className="relative isolate z-0 w-full h-[290px] rounded-2xl overflow-hidden border border-[#171717] shadow-xl bg-[#0c0c0c]">
       <div ref={mapContainerRef} className="w-full h-full" />
 
       {/* Bottom-left floating legend pill (z-[400], backdrop-blur) as specified in PDF */}

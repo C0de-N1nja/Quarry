@@ -128,7 +128,7 @@ export function ScannerHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#050505]/90 backdrop-blur-xl border-b border-[#111111]">
+    <header className="sticky top-0 z-[1100] w-full bg-[#050505]/90 backdrop-blur-xl border-b border-[#111111]">
       <div className="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         {/* Brand / Logo */}
         <div className="flex items-center gap-3">
@@ -193,7 +193,7 @@ export function ScannerHeader() {
 
             {/* City Dropdown Menu */}
             {isCityOpen && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#0c0c0c] border border-[#1c1c1c] rounded-2xl p-2 shadow-2xl z-50 backdrop-blur-xl">
+              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#0c0c0c] border border-[#1c1c1c] rounded-2xl p-2 shadow-2xl z-[1200] backdrop-blur-xl">
                 {filteredHistory.length > 0 && (
                   <div className="mb-2">
                     <div className="flex items-center justify-between px-2.5 py-1 text-[10px] uppercase tracking-[1.4px] text-[#7e7e7e] font-semibold border-b border-[#141414] pb-1 mb-1">
@@ -324,7 +324,7 @@ export function ScannerHeader() {
 
             {/* Niche Dropdown Menu */}
             {isNicheOpen && (
-              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#0c0c0c] border border-[#1c1c1c] rounded-2xl p-2 shadow-2xl z-50 backdrop-blur-xl">
+              <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#0c0c0c] border border-[#1c1c1c] rounded-2xl p-2 shadow-2xl z-[1200] backdrop-blur-xl">
                 <div className="px-2.5 py-1 text-[10px] uppercase tracking-[1.4px] text-[#7e7e7e] font-semibold border-b border-[#141414] pb-1 mb-1">
                   Select Niche or Type Custom
                 </div>
