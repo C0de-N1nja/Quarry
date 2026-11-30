@@ -72,29 +72,41 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
 
   return (
     <div className="space-y-4">
-      {/* 4 KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="q-card rounded-[10px] px-4 py-3">
+      {/* Inline Page Header */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
+            Find business details
+          </h1>
+          <p className="text-xs" style={{ color: 'var(--q-muted)' }}>
+            Verify official websites, discover emails, phones, and social profiles. Free — reads public records only.
+          </p>
+        </div>
+      </div>
+
+      {/* Connected 4-Metric Strip (WarmyBiz Pattern) */}
+      <div className="q-card rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x overflow-hidden" style={{ borderColor: 'var(--q-border)' }}>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
           <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Checked</div>
-          <div className="text-xl font-semibold font-mono mt-1" style={{ color: 'var(--q-ink)' }}>
+          <div className="text-xl font-semibold font-mono mt-0.5" style={{ color: 'var(--q-ink)' }}>
             {processed} / {total}
           </div>
         </div>
-        <div className="q-card rounded-[10px] px-4 py-3">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Emails Found</div>
-          <div className="text-xl font-semibold font-mono mt-1" style={{ color: 'var(--q-ok)' }}>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Emails found</div>
+          <div className="text-xl font-semibold font-mono mt-0.5" style={{ color: 'var(--q-ok)' }}>
             {emailsFound}
           </div>
         </div>
-        <div className="q-card rounded-[10px] px-4 py-3">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Confirmed No Website</div>
-          <div className="text-xl font-semibold font-mono mt-1" style={{ color: 'var(--q-warn)' }}>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Confirmed no website</div>
+          <div className="text-xl font-semibold font-mono mt-0.5" style={{ color: 'var(--q-warn)' }}>
             {noWebCount}
           </div>
         </div>
-        <div className="q-card rounded-[10px] px-4 py-3">
-          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Elapsed Time</div>
-          <div className="text-xl font-semibold font-mono mt-1" style={{ color: 'var(--q-ink)' }}>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Elapsed time</div>
+          <div className="text-xl font-semibold font-mono mt-0.5" style={{ color: 'var(--q-ink)' }}>
             {elapsed}s
           </div>
         </div>

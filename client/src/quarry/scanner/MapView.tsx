@@ -7,17 +7,18 @@ import L from 'leaflet';
 export default function MapView() {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const radiusCircleRef = useRef<L.Circle | null>(null);
 
-  const { searchResult, selectedId, selectBusiness } = useQuarry();
+  const { searchResult, selectedId, selectBusiness, theme } = useQuarry();
 
   // Initialize Map Once
   useEffect(() => {
     if (!mapContainerRef.current) return;
     if (mapInstanceRef.current) return;
 
-    const initialCenter: [number, number] = searchResult?.center || [30.2672, -97.7431];
+    const initialCenter: [number, number] = searchResult?.center || [25.2048, 55.2708];
 
     const map = L.map(mapContainerRef.current, {
       center: initialCenter,
@@ -26,19 +27,21 @@ export default function MapView() {
       attributionControl: false
     });
 
-    // Dark-mode OpenStreetMap tiles with custom filter defined in globals.css
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 18,
-      subdomains: ['a', 'b', 'c']
+    const tileUrl = theme === 'dark'
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+
+    tileLayerRef.current = L.tileLayer(tileUrl, {
+      maxZoom: 19,
+      subdomains: ['a', 'b', 'c', 'd']
     }).addTo(map);
 
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
 
     const markersLayer = L.layerGroup().addTo(map);
     markersLayerRef.current = markersLayer;
     mapInstanceRef.current = map;
 
-    // ResizeObserver to invalidateSize() as explicitly required by Quarry spec
     const resizeObserver = new ResizeObserver(() => {
       map.invalidateSize();
     });
@@ -48,8 +51,21 @@ export default function MapView() {
       resizeObserver.disconnect();
       map.remove();
       mapInstanceRef.current = null;
+      tileLayerRef.current = null;
     };
   }, []);
+
+  // Switch CartoDB Positron (light) <-> Dark Matter (dark) tiles cleanly when theme toggles
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const tileUrl = theme === 'dark'
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+    if (tileLayerRef.current) {
+      tileLayerRef.current.setUrl(tileUrl);
+    }
+  }, [theme]);
 
   // Sync Markers and Radius Circle
   useEffect(() => {

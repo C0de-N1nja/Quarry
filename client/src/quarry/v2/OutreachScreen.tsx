@@ -166,8 +166,45 @@ export function OutreachScreen() {
     }
   };
 
+  const handleSkip = () => {
+    if (activeIndex < queueLeads.length - 1) {
+      setActiveIndex(activeIndex + 1);
+    } else if (queueLeads.length > 0) {
+      setActiveIndex(0);
+    }
+  };
+
+  // WarmyBiz-style keyboard shortcuts: [A] Approve & Next, [S] Skip, [C] Copy (only when not typing)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === 'a') { e.preventDefault(); handleSendAndNext(); }
+      else if (k === 's') { e.preventDefault(); handleSkip(); }
+      else if (k === 'c') { e.preventDefault(); handleCopy(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const activeHasNoWeb = activeLead
+    ? (activeLead.has_no_website === true || activeLead.has_no_website === 1 || !activeLead.website)
+    : false;
+
   return (
     <div className="space-y-4">
+      {/* Inline Page Header */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
+            Outreach
+          </h1>
+          <p className="text-xs" style={{ color: 'var(--q-muted)' }}>
+            Review every personalized message and preview link before sending. Nothing sends until you approve it.
+          </p>
+        </div>
+      </div>
       {/* Channel Tabs + Bulk Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -268,28 +305,50 @@ export function OutreachScreen() {
                 </span>
               </div>
 
+              {/* WarmyBiz-style "Why them:" Rationale Strip */}
+              <div
+                className="px-3 py-2 rounded-lg text-xs flex flex-wrap items-center gap-1.5"
+                style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)' }}
+              >
+                <span className="font-semibold" style={{ color: 'var(--q-ink)' }}>Why them:</span>
+                <span style={{ color: 'var(--q-body)' }}>
+                  {activeLead.rating}★ across {activeLead.reviews_count} Google reviews · {activeHasNoWeb ? 'No official website linked on Google Maps' : 'Website missing instant WhatsApp booking'}
+                </span>
+              </div>
+
               <textarea
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                rows={10}
+                rows={9}
                 className="q-input w-full p-3 rounded-[8px] text-[13px] leading-relaxed outline-none resize-y"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  className="q-btn h-8 px-3 rounded-[7px] text-xs font-medium flex items-center gap-1.5"
-                >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopy}
+                    className="q-btn h-8 px-3 rounded-[8px] text-xs font-medium flex items-center gap-1.5"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
+                    <kbd className="text-[10px] font-mono px-1 rounded" style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}>C</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSkip}
+                    className="q-btn h-8 px-3 rounded-[8px] text-xs font-medium flex items-center gap-1.5"
+                  >
+                    <span>Skip</span>
+                    <kbd className="text-[10px] font-mono px-1 rounded" style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}>S</kbd>
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleOpenChannel}
-                    className="q-btn h-8 px-3 rounded-[7px] text-xs font-medium flex items-center gap-1.5"
+                    className="q-btn h-8 px-3 rounded-[8px] text-xs font-medium flex items-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open {CHANNELS.find(c => c.id === channel)?.label.split(' ')[0]}</span>
@@ -297,11 +356,11 @@ export function OutreachScreen() {
                   <button
                     type="button"
                     onClick={handleSendAndNext}
-                    className="q-cta h-8 px-3.5 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
+                    className="q-cta h-8 px-3.5 rounded-[8px] text-xs font-semibold flex items-center gap-1.5"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Mark Sent &amp; Next</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>Approve &amp; next</span>
+                    <kbd className="text-[10px] font-mono px-1 rounded bg-white/15">A</kbd>
                   </button>
                 </div>
               </div>
