@@ -404,8 +404,12 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const computeCenter = (businesses: BusinessItem[]): [number, number] => {
     const valid = businesses.filter(b => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0));
     if (valid.length === 0) return [30.2672, -97.7431];
-    const lat = valid.reduce((s, b) => s + Number(b.latitude), 0) / valid.length;
-    const lng = valid.reduce((s, b) => s + Number(b.longitude), 0) / valid.length;
+    // Anchor to the first (most recent) lead and only average nearby leads so cross-continent DB rows never average into the ocean
+    const anchorLat = Number(valid[0].latitude);
+    const anchorLng = Number(valid[0].longitude);
+    const nearby = valid.filter(b => Math.abs(Number(b.latitude) - anchorLat) < 2 && Math.abs(Number(b.longitude) - anchorLng) < 2);
+    const lat = nearby.reduce((s, b) => s + Number(b.latitude), 0) / nearby.length;
+    const lng = nearby.reduce((s, b) => s + Number(b.longitude), 0) / nearby.length;
     return [lat, lng];
   };
 

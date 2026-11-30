@@ -59,8 +59,18 @@ export default function MapView() {
 
     markersLayer.clearLayers();
 
-    const center = searchResult.center || [30.2672, -97.7431];
-    map.setView(center, 12, { animate: true });
+    const selectedBiz = searchResult.businesses.find(b => b.id === selectedId);
+    const hasValidCoords = (b?: any) =>
+      b &&
+      Number.isFinite(Number(b.latitude ?? b.lat)) &&
+      Number.isFinite(Number(b.longitude ?? b.lng)) &&
+      (Number(b.latitude ?? b.lat) !== 0 || Number(b.longitude ?? b.lng) !== 0);
+
+    const center: [number, number] = hasValidCoords(selectedBiz)
+      ? [Number(selectedBiz!.latitude ?? selectedBiz!.lat), Number(selectedBiz!.longitude ?? selectedBiz!.lng)]
+      : (searchResult.center || [25.2048, 55.2708]);
+
+    map.setView(center, 13, { animate: true });
 
     // Draw radius boundary circle
     if (radiusCircleRef.current) {
