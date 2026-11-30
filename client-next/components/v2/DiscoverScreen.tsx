@@ -535,14 +535,14 @@ export function DiscoverScreen({
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <span className="text-[11px] truncate" style={{ color: 'var(--q-muted)' }}>
-                        {b.rating}★ ({b.reviews_count}) · {b.city || 'Local'}
+                        <span className="font-semibold" style={{ color: 'var(--q-warn)' }}>{b.rating}★</span> ({b.reviews_count}) · {b.city || 'Local'}
                       </span>
                       <span
                         className="text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0"
                         style={{
-                          backgroundColor: hasNoWeb ? 'var(--q-danger-soft)' : 'var(--q-muted-bg)',
-                          color: hasNoWeb ? 'var(--q-danger)' : 'var(--q-body)',
-                          border: `1px solid ${hasNoWeb ? 'var(--q-danger-border)' : 'var(--q-border)'}`
+                          backgroundColor: hasNoWeb ? 'var(--q-danger-soft)' : 'var(--q-info-soft)',
+                          color: hasNoWeb ? 'var(--q-danger)' : 'var(--q-info)',
+                          border: `1px solid ${hasNoWeb ? 'var(--q-danger-border)' : 'var(--q-info-border)'}`
                         }}
                       >
                         {hasNoWeb ? 'No website' : 'Has site'}

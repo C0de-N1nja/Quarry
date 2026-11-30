@@ -122,7 +122,7 @@ export function QuarryShell() {
                 }}
               >
                 <span className="flex items-center gap-2">
-                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ink)' : 'var(--q-muted)' }} />
+                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
                   <span>{item.label}</span>
                 </span>
                 <span
@@ -159,7 +159,7 @@ export function QuarryShell() {
                 }}
               >
                 <span className="flex items-center gap-2">
-                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ink)' : 'var(--q-muted)' }} />
+                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
                   <span>{item.label}</span>
                 </span>
                 {item.badge && (
