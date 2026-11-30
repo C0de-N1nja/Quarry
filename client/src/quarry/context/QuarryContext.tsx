@@ -549,21 +549,43 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       }
 
       let rawLeads: any[] = Array.isArray(data.leads) ? data.leads : [];
+      const foundTotal = typeof data.found === 'number' ? data.found : rawLeads.length;
 
-      // If all discovered leads were already in SQLite, pull matching leads by city & category from DB
-      if (rawLeads.length === 0) {
-        const cityToken = reg.split(',')[0].trim();
-        const dbRes = await fetch(`/api/leads?limit=${Math.max(limit, 100)}&category=${encodeURIComponent(cat)}&city=${encodeURIComponent(cityToken)}`);
+      // If some or all found leads were already in SQLite (deduped on insert), merge matching saved leads so the full search batch is shown
+      if (rawLeads.length < Math.min(limit, Math.max(foundTotal, limit))) {
+        const seenIds = new Set(rawLeads.map(l => String(l.id)));
+        const seenNames = new Set(rawLeads.map(l => (l.business_name || '').toLowerCase().trim()));
+        const cityToken = reg.split(',')[0].trim().toLowerCase();
+
+        const dbRes = await fetch(`/api/leads?limit=${Math.max(limit * 3, 100)}&category=${encodeURIComponent(cat)}`);
+        let dbList: any[] = [];
         if (dbRes.ok) {
           const dbData = await dbRes.json();
-          rawLeads = Array.isArray(dbData.leads) ? dbData.leads : [];
+          dbList = Array.isArray(dbData.leads) ? dbData.leads : [];
         }
-        if (rawLeads.length === 0) {
-          const fallbackRes = await fetch(`/api/leads?limit=${Math.max(limit, 100)}&search=${encodeURIComponent(cat)}`);
+        if (dbList.length === 0) {
+          const fallbackRes = await fetch(`/api/leads?limit=${Math.max(limit * 3, 100)}&search=${encodeURIComponent(cat)}`);
           if (fallbackRes.ok) {
             const fbData = await fallbackRes.json();
-            rawLeads = Array.isArray(fbData.leads) ? fbData.leads : [];
+            dbList = Array.isArray(fbData.leads) ? fbData.leads : [];
           }
+        }
+
+        // Prefer leads matching the searched city/state/address first
+        const cityMatched = dbList.filter(l => {
+          const hay = `${l.city || ''} ${l.address || ''}`.toLowerCase();
+          return cityToken && hay.includes(cityToken);
+        });
+        const candidates = cityMatched.length > 0 ? cityMatched : dbList;
+
+        for (const l of candidates) {
+          if (rawLeads.length >= Math.max(limit, foundTotal)) break;
+          const idKey = String(l.id);
+          const nameKey = (l.business_name || '').toLowerCase().trim();
+          if (seenIds.has(idKey) || (nameKey && seenNames.has(nameKey))) continue;
+          seenIds.add(idKey);
+          if (nameKey) seenNames.add(nameKey);
+          rawLeads.push(l);
         }
       }
 
