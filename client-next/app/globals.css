@@ -231,3 +231,111 @@ html.light body,
 .light ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8 !important;
 }
+
+/* =====================================================================
+   QUARRY v2 — LINEAR PRECISION DESIGN SYSTEM TOKENS (LIGHT & DARK)
+   ===================================================================== */
+:root,
+html.dark {
+  --q-canvas: #09090b;
+  --q-surface: #0e0e11;
+  --q-card: #111114;
+  --q-muted-bg: #18181d;
+  --q-hover: #1c1c22;
+  --q-border: #23232a;
+  --q-border-strong: #34343f;
+  --q-ink: #fafafa;
+  --q-body: #d4d4d8;
+  --q-muted: #8b8b98;
+  --q-cta-bg: #fafafa;
+  --q-cta-fg: #09090b;
+  --q-cta-hover: #e4e4e7;
+  --q-accent: #818cf8;
+  --q-accent-soft: rgba(99, 102, 241, 0.14);
+  --q-accent-border: rgba(129, 140, 248, 0.3);
+  --q-ok: #34d399;
+  --q-ok-soft: rgba(16, 185, 129, 0.12);
+  --q-ok-border: rgba(52, 211, 153, 0.28);
+  --q-warn: #fbbf24;
+  --q-warn-soft: rgba(245, 158, 11, 0.12);
+  --q-warn-border: rgba(251, 191, 36, 0.28);
+  --q-danger: #fb7185;
+  --q-danger-soft: rgba(244, 63, 94, 0.12);
+  --q-danger-border: rgba(251, 113, 133, 0.28);
+}
+
+html.light {
+  --q-canvas: #ffffff;
+  --q-surface: #fafafa;
+  --q-card: #ffffff;
+  --q-muted-bg: #f4f4f5;
+  --q-hover: #f4f4f5;
+  --q-border: #e4e4e7;
+  --q-border-strong: #d4d4d8;
+  --q-ink: #09090b;
+  --q-body: #3f3f46;
+  --q-muted: #71717a;
+  --q-cta-bg: #18181b;
+  --q-cta-fg: #ffffff;
+  --q-cta-hover: #27272a;
+  --q-accent: #4f46e5;
+  --q-accent-soft: #eef2ff;
+  --q-accent-border: #c7d2fe;
+  --q-ok: #059669;
+  --q-ok-soft: #ecfdf5;
+  --q-ok-border: #a7f3d0;
+  --q-warn: #b45309;
+  --q-warn-soft: #fffbeb;
+  --q-warn-border: #fde68a;
+  --q-danger: #e11d48;
+  --q-danger-soft: #fff1f2;
+  --q-danger-border: #fecdd3;
+}
+
+.q-app {
+  background-color: var(--q-canvas);
+  color: var(--q-ink);
+}
+.q-surface {
+  background-color: var(--q-surface);
+}
+.q-card {
+  background-color: var(--q-card);
+  border: 1px solid var(--q-border);
+}
+.q-border {
+  border-color: var(--q-border);
+}
+.q-cta {
+  background-color: var(--q-cta-bg);
+  color: var(--q-cta-fg);
+  border: 1px solid var(--q-cta-bg);
+}
+.q-cta:hover {
+  background-color: var(--q-cta-hover);
+  border-color: var(--q-cta-hover);
+}
+.q-btn {
+  background-color: var(--q-card);
+  color: var(--q-ink);
+  border: 1px solid var(--q-border);
+}
+.q-btn:hover {
+  background-color: var(--q-hover);
+  border-color: var(--q-border-strong);
+}
+.q-input {
+  background-color: var(--q-surface);
+  color: var(--q-ink);
+  border: 1px solid var(--q-border);
+}
+.q-input:focus {
+  border-color: var(--q-accent);
+  background-color: var(--q-card);
+}
+html.light .leaflet-tile-pane {
+  filter: none !important;
+}
+html.light .leaflet-container {
+  background-color: #e4e4e7 !important;
+}
