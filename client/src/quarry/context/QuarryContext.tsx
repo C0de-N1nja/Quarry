@@ -401,12 +401,20 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
       let rawLeads: any[] = Array.isArray(data.leads) ? data.leads : [];
 
-      // If all discovered leads were already in SQLite, pull matching leads from DB
+      // If all discovered leads were already in SQLite, pull matching leads by city & category from DB
       if (rawLeads.length === 0) {
-        const dbRes = await fetch(`/api/leads?limit=${Math.max(limit, 50)}&search=${encodeURIComponent(cat)}`);
+        const cityToken = reg.split(',')[0].trim();
+        const dbRes = await fetch(`/api/leads?limit=${Math.max(limit, 100)}&category=${encodeURIComponent(cat)}&city=${encodeURIComponent(cityToken)}`);
         if (dbRes.ok) {
           const dbData = await dbRes.json();
           rawLeads = Array.isArray(dbData.leads) ? dbData.leads : [];
+        }
+        if (rawLeads.length === 0) {
+          const fallbackRes = await fetch(`/api/leads?limit=${Math.max(limit, 100)}&search=${encodeURIComponent(cat)}`);
+          if (fallbackRes.ok) {
+            const fbData = await fallbackRes.json();
+            rawLeads = Array.isArray(fbData.leads) ? fbData.leads : [];
+          }
         }
       }
 
