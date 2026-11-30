@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
 import { DiscoverScreen } from './DiscoverScreen';
+import { ProspectsScreen } from './ProspectsScreen';
 import { FindDetailsScreen } from './FindDetailsScreen';
 import { OutreachScreen } from './OutreachScreen';
 import { PipelineScreen } from './PipelineScreen';
@@ -13,6 +14,7 @@ import { LeadInspectorDrawer } from './LeadInspectorDrawer';
 import { AddLeadModal } from './AddLeadModal';
 import {
   Search,
+  Users,
   Radar,
   Send,
   Kanban,
@@ -23,10 +25,11 @@ import {
   ChevronRight
 } from 'lucide-react';
 
-type ScreenId = 'discover' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
+type ScreenId = 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
 
 const SCREEN_LABELS: Record<ScreenId, string> = {
   discover: 'Find prospects',
+  prospects: 'Prospects',
   research: 'Find business details',
   outreach: 'Outreach',
   pipeline: 'Deals pipeline',
@@ -102,6 +105,7 @@ export function QuarryShell() {
           </div>
           {[
             { id: 'discover', label: 'Find prospects', icon: Search, count: discoverCount },
+            { id: 'prospects', label: 'Prospects', icon: Users, count: pipelineCount },
             { id: 'research', label: 'Find details', icon: Radar, count: queueCount },
             { id: 'outreach', label: 'Outreach', icon: Send, count: queueCount },
             { id: 'pipeline', label: 'Deals', icon: Kanban, count: pipelineCount }
@@ -231,6 +235,17 @@ export function QuarryShell() {
             <DiscoverScreen
               onInspect={(b) => setInspectedLead(b)}
               onOpenAddLead={() => setIsAddModalOpen(true)}
+              onBulkResearch={(ids) => {
+                setScreen('research');
+                runBatchOsint(ids, false);
+              }}
+              onBulkOutreach={() => setScreen('outreach')}
+            />
+          )}
+          {screen === 'prospects' && (
+            <ProspectsScreen
+              onInspect={(b) => setInspectedLead(b)}
+              onGoToDiscover={() => setScreen('discover')}
               onBulkResearch={(ids) => {
                 setScreen('research');
                 runBatchOsint(ids, false);

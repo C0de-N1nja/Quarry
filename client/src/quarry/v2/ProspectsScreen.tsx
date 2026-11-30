@@ -1,0 +1,548 @@
+
+
+import React, { useMemo, useState } from 'react';
+import {
+  useReactTable,
+  getCoreRowModel,
+  getSortedRowModel,
+  flexRender,
+  createColumnHelper,
+  SortingState
+} from '@tanstack/react-table';
+import Fuse from 'fuse.js';
+import { toast } from 'sonner';
+import { useQuarry } from '../context/QuarryContext';
+import { BusinessItem } from '../types/quarry';
+import {
+  Search,
+  Check,
+  ArrowUpDown,
+  Radar,
+  Send,
+  CloudUpload,
+  FileSpreadsheet,
+  Plus,
+  ExternalLink
+} from 'lucide-react';
+
+interface ProspectsScreenProps {
+  onInspect: (b: BusinessItem) => void;
+  onGoToDiscover: () => void;
+  onBulkResearch: (ids: Array<string | number>) => void;
+  onBulkOutreach: () => void;
+}
+
+const columnHelper = createColumnHelper<BusinessItem>();
+
+function initials(name: string) {
+  const parts = (name || 'B').trim().split(/\s+/);
+  return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || 'B';
+}
+
+export function ProspectsScreen({
+  onInspect,
+  onGoToDiscover,
+  onBulkResearch,
+  onBulkOutreach
+}: ProspectsScreenProps) {
+  const {
+    leads,
+    searchResult,
+    bulkSelectedIds,
+    toggleBulkSelect,
+    selectAllBulk,
+    clearBulkSelection,
+    bulkSyncPreviews
+  } = useQuarry();
+
+  // Merge saved DB leads + current scan results (deduplicated by id)
+  const allProspects = useMemo(() => {
+    const map = new Map<string, BusinessItem>();
+    for (const b of (searchResult?.businesses || [])) map.set(String(b.id), b);
+    for (const l of leads) {
+      if (!map.has(String(l.id))) map.set(String(l.id), l);
+    }
+    return Array.from(map.values());
+  }, [leads, searchResult]);
+
+  const [query, setQuery] = useState('');
+  const [cityFilter, setCityFilter] = useState('all');
+  const [nicheFilter, setNicheFilter] = useState('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_email' | 'preview_live'>('all');
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
+  const [isSyncingBulk, setIsSyncingBulk] = useState(false);
+
+  const uniqueCities = useMemo(() => {
+    const set = new Set<string>();
+    allProspects.forEach(b => { if (b.city?.trim()) set.add(b.city.trim()); });
+    return Array.from(set).sort();
+  }, [allProspects]);
+
+  const uniqueNiches = useMemo(() => {
+    const set = new Set<string>();
+    allProspects.forEach(b => { if (b.category?.trim()) set.add(b.category.trim()); });
+    return Array.from(set).sort();
+  }, [allProspects]);
+
+  const fuse = useMemo(() => new Fuse(allProspects, {
+    keys: ['business_name', 'category', 'city', 'phone', 'email', 'website', 'address'],
+    threshold: 0.35
+  }), [allProspects]);
+
+  const filteredData = useMemo(() => {
+    const base = query.trim()
+      ? fuse.search(query.trim()).map(r => r.item)
+      : allProspects;
+
+    return base.filter(b => {
+      const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
+      if (cityFilter !== 'all' && (b.city || '').trim() !== cityFilter) return false;
+      if (nicheFilter !== 'all' && (b.category || '').trim() !== nicheFilter) return false;
+      if (quickFilter === 'no_website' && !hasNoWeb) return false;
+      if (quickFilter === 'has_email' && !b.email) return false;
+      if (quickFilter === 'preview_live' && !b.preview_url) return false;
+      return true;
+    });
+  }, [allProspects, fuse, query, cityFilter, nicheFilter, quickFilter]);
+
+  const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
+  const emailCount = allProspects.filter(b => Boolean(b.email)).length;
+  const previewCount = allProspects.filter(b => Boolean(b.preview_url)).length;
+  const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
+
+  const allVisibleSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
+
+  const handleBulkSync = async () => {
+    const targets = allProspects.filter(b => bulkSelectedIds.has(b.id));
+    if (targets.length === 0) return;
+    setIsSyncingBulk(true);
+    const tid = toast.loading(`Generating ${targets.length} unique preview links...`);
+    const res = await bulkSyncPreviews(targets);
+    setIsSyncingBulk(false);
+    if (res.error) toast.error(res.error, { id: tid });
+    else toast.success(`Generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion)`, { id: tid });
+  };
+
+  const columns = useMemo(() => [
+    columnHelper.display({
+      id: 'select',
+      header: () => (
+        <button
+          type="button"
+          onClick={() => allVisibleSelected ? clearBulkSelection() : selectAllBulk(filteredData.map(b => b.id))}
+          aria-label="Select all visible prospects"
+          className="w-4 h-4 rounded-[4px] flex items-center justify-center"
+          style={{
+            backgroundColor: allVisibleSelected ? 'var(--q-cta-bg)' : 'var(--q-card)',
+            border: `1.5px solid ${allVisibleSelected ? 'var(--q-cta-bg)' : 'var(--q-border-strong)'}`,
+            color: 'var(--q-cta-fg)'
+          }}
+        >
+          {allVisibleSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+        </button>
+      ),
+      cell: ({ row }) => {
+        const b = row.original;
+        const checked = bulkSelectedIds.has(b.id);
+        return (
+          <button
+            type="button"
+            onClick={(e) => toggleBulkSelect(b.id, e)}
+            aria-label={`Select ${b.business_name}`}
+            className="w-4 h-4 rounded-[4px] flex items-center justify-center"
+            style={{
+              backgroundColor: checked ? 'var(--q-cta-bg)' : 'var(--q-card)',
+              border: `1.5px solid ${checked ? 'var(--q-cta-bg)' : 'var(--q-border-strong)'}`,
+              color: 'var(--q-cta-fg)'
+            }}
+          >
+            {checked && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+          </button>
+        );
+      }
+    }),
+    columnHelper.accessor('business_name', {
+      header: 'Business',
+      cell: ({ row }) => {
+        const b = row.original;
+        return (
+          <div className="flex items-center gap-2.5 min-w-[200px] max-w-[280px]">
+            <div
+              className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[11px] font-bold shrink-0"
+              style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
+            >
+              {initials(b.business_name)}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
+                {b.business_name}
+              </div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--q-muted)' }}>
+                {b.category} · {b.city || 'Local'}
+              </div>
+            </div>
+          </div>
+        );
+      }
+    }),
+    columnHelper.accessor('rating', {
+      header: 'Rating',
+      cell: ({ row }) => (
+        <span className="font-mono text-xs whitespace-nowrap">
+          <span className="font-semibold" style={{ color: 'var(--q-warn)' }}>{row.original.rating}★</span>{' '}
+          <span style={{ color: 'var(--q-muted)' }}>({row.original.reviews_count})</span>
+        </span>
+      )
+    }),
+    columnHelper.accessor('website', {
+      header: 'Website',
+      cell: ({ row }) => {
+        const b = row.original;
+        const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
+        return hasNoWeb ? (
+          <span
+            className="text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
+            style={{ backgroundColor: 'var(--q-danger-soft)', color: 'var(--q-danger)', border: '1px solid var(--q-danger-border)' }}
+          >
+            No website
+          </span>
+        ) : (
+          <a
+            href={b.website!.startsWith('http') ? b.website! : `https://${b.website}`}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 max-w-[160px] truncate hover:underline"
+            style={{ backgroundColor: 'var(--q-info-soft)', color: 'var(--q-info)', border: '1px solid var(--q-info-border)' }}
+          >
+            <span className="truncate">{b.website!.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}</span>
+            <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+          </a>
+        );
+      }
+    }),
+    columnHelper.accessor('email', {
+      header: 'Email',
+      cell: ({ row }) => {
+        const em = row.original.email;
+        return em ? (
+          <span className="text-xs font-mono inline-flex items-center gap-1.5 max-w-[190px] truncate" style={{ color: 'var(--q-ink)' }}>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--q-ok)' }} />
+            <span className="truncate">{em}</span>
+          </span>
+        ) : (
+          <span className="text-xs" style={{ color: 'var(--q-muted)' }}>Not found</span>
+        );
+      }
+    }),
+    columnHelper.accessor('phone', {
+      header: 'Phone / WhatsApp',
+      cell: ({ row }) => (
+        <span className="text-xs font-mono whitespace-nowrap" style={{ color: 'var(--q-body)' }}>
+          {row.original.phone || '—'}
+        </span>
+      )
+    }),
+    columnHelper.accessor('preview_url', {
+      header: 'Preview',
+      cell: ({ row }) => {
+        const url = row.original.preview_url;
+        return url ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap hover:underline"
+            style={{ backgroundColor: 'var(--q-accent-soft)', color: 'var(--q-accent)', border: '1px solid var(--q-accent-border)' }}
+          >
+            <span>Live link</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </a>
+        ) : (
+          <span
+            className="text-[11px] font-medium px-2 py-0.5 rounded-full"
+            style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)', border: '1px solid var(--q-border)' }}
+          >
+            None
+          </span>
+        );
+      }
+    }),
+    columnHelper.accessor('opportunity_score', {
+      header: 'Score',
+      cell: ({ row }) => {
+        const sc = row.original.opportunity_score || 50;
+        return (
+          <div className="flex items-center gap-2">
+            <div className="w-10 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--q-muted-bg)' }}>
+              <div
+                className="h-full rounded-full"
+                style={{ width: `${sc}%`, backgroundColor: sc >= 80 ? 'var(--q-ok)' : 'var(--q-muted)' }}
+              />
+            </div>
+            <span className="text-xs font-mono font-semibold" style={{ color: 'var(--q-ink)' }}>{sc}</span>
+          </div>
+        );
+      }
+    }),
+    columnHelper.display({
+      id: 'actions',
+      header: () => <div className="text-right">Actions</div>,
+      cell: ({ row }) => {
+        const b = row.original;
+        return (
+          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => onBulkResearch([b.id])}
+              className="q-btn h-7 px-2.5 rounded-[7px] text-[11px] font-medium"
+            >
+              Find details
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                selectAllBulk([b.id]);
+                onBulkOutreach();
+              }}
+              className="q-cta h-7 px-2.5 rounded-[7px] text-[11px] font-semibold"
+            >
+              Outreach
+            </button>
+          </div>
+        );
+      }
+    })
+  ], [allVisibleSelected, filteredData, bulkSelectedIds, clearBulkSelection, selectAllBulk, toggleBulkSelect, onBulkResearch, onBulkOutreach]);
+
+  const table = useReactTable({
+    data: filteredData,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel()
+  });
+
+  return (
+    <div className="space-y-4 pb-16">
+      {/* Inline Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
+            Prospects
+          </h1>
+          <p className="text-xs" style={{ color: 'var(--q-muted)' }}>
+            All discovered businesses with full contact, website, email, and preview link details.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.open('/api/export?format=csv', '_blank')}
+            className="q-btn h-8 px-3 rounded-[9px] text-xs font-medium flex items-center gap-1.5"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={onGoToDiscover}
+            className="q-cta h-8 px-3 rounded-[9px] text-xs font-semibold flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Find more prospects</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Connected 5-Metric Hairline Strip */}
+      <div className="q-card rounded-2xl grid grid-cols-2 md:grid-cols-5 divide-y md:divide-y-0 md:divide-x overflow-hidden" style={{ borderColor: 'var(--q-border)' }}>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Total prospects</div>
+          <div className="text-lg font-semibold font-mono mt-0.5" style={{ color: 'var(--q-ink)' }}>{allProspects.length}</div>
+        </div>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>No website (hot)</div>
+          <div className="text-lg font-semibold font-mono mt-0.5" style={{ color: 'var(--q-danger)' }}>{noWebCount}</div>
+        </div>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Emails verified</div>
+          <div className="text-lg font-semibold font-mono mt-0.5" style={{ color: 'var(--q-ok)' }}>{emailCount}</div>
+        </div>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Preview links live</div>
+          <div className="text-lg font-semibold font-mono mt-0.5" style={{ color: 'var(--q-accent)' }}>{previewCount}</div>
+        </div>
+        <div className="px-4 py-3" style={{ borderColor: 'var(--q-border)' }}>
+          <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>Contacted</div>
+          <div className="text-lg font-semibold font-mono mt-0.5" style={{ color: 'var(--q-info)' }}>{contactedCount}</div>
+        </div>
+      </div>
+
+      {/* Layout A: Full-Width Filter Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--q-muted)' }} />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Fuzzy search name, email, phone, city..."
+              className="q-input h-8 pl-8 pr-3 rounded-[8px] text-xs w-60 outline-none"
+            />
+          </div>
+
+          <select
+            value={cityFilter}
+            onChange={(e) => setCityFilter(e.target.value)}
+            aria-label="Filter by city"
+            className="q-input h-8 px-2.5 rounded-[8px] text-xs outline-none cursor-pointer"
+          >
+            <option value="all">All cities ({uniqueCities.length})</option>
+            {uniqueCities.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+
+          <select
+            value={nicheFilter}
+            onChange={(e) => setNicheFilter(e.target.value)}
+            aria-label="Filter by niche"
+            className="q-input h-8 px-2.5 rounded-[8px] text-xs outline-none cursor-pointer"
+          >
+            <option value="all">All niches ({uniqueNiches.length})</option>
+            {uniqueNiches.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: `All (${allProspects.length})` },
+            { id: 'no_website', label: `No website (${noWebCount})` },
+            { id: 'has_email', label: `Has email (${emailCount})` },
+            { id: 'preview_live', label: `Preview live (${previewCount})` }
+          ].map(ch => (
+            <button
+              key={ch.id}
+              type="button"
+              onClick={() => setQuickFilter(ch.id as any)}
+              className={`h-7 px-3 rounded-full text-xs font-medium transition-colors ${
+                quickFilter === ch.id ? 'q-cta' : 'q-btn'
+              }`}
+            >
+              {ch.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Full-Width Master Data Table (Zero Map) */}
+      <div className="q-card rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              {table.getHeaderGroups().map(hg => (
+                <tr key={hg.id} style={{ backgroundColor: 'var(--q-surface)', borderBottom: '1px solid var(--q-border)' }}>
+                  {hg.headers.map(h => {
+                    const canSort = h.column.getCanSort();
+                    return (
+                      <th
+                        key={h.id}
+                        onClick={canSort ? h.column.getToggleSortingHandler() : undefined}
+                        className={`px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider whitespace-nowrap ${
+                          canSort ? 'cursor-pointer select-none' : ''
+                        }`}
+                        style={{ color: 'var(--q-muted)' }}
+                      >
+                        <div className="inline-flex items-center gap-1">
+                          {flexRender(h.column.columnDef.header, h.getContext())}
+                          {canSort && <ArrowUpDown className="w-3 h-3 opacity-60" />}
+                        </div>
+                      </th>
+                    );
+                  })}
+                </tr>
+              ))}
+            </thead>
+            <tbody>
+              {table.getRowModel().rows.length > 0 ? table.getRowModel().rows.map(row => {
+                const checked = bulkSelectedIds.has(row.original.id);
+                return (
+                  <tr
+                    key={row.id}
+                    onClick={() => onInspect(row.original)}
+                    className="cursor-pointer transition-colors hover:bg-[var(--q-hover)]"
+                    style={{
+                      backgroundColor: checked ? 'var(--q-ok-soft)' : 'transparent',
+                      borderBottom: '1px solid var(--q-border)'
+                    }}
+                  >
+                    {row.getVisibleCells().map(cell => (
+                      <td key={cell.id} className="px-3.5 py-3 align-middle">
+                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      </td>
+                    ))}
+                  </tr>
+                );
+              }) : (
+                <tr>
+                  <td colSpan={columns.length} className="px-6 py-12 text-center text-xs" style={{ color: 'var(--q-muted)' }}>
+                    No prospects match your filters. Click <strong>Find more prospects</strong> to run a new Google Maps search.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Floating Bulk Action Bar */}
+      {bulkSelectedIds.size > 0 && (
+        <div
+          className="fixed bottom-5 left-1/2 lg:left-[calc(112px+50%)] -translate-x-1/2 z-[1150] px-4 py-2 rounded-xl shadow-2xl flex items-center gap-2.5"
+          style={{ backgroundColor: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
+        >
+          <span className="text-xs font-mono font-semibold mr-1">{bulkSelectedIds.size} selected</span>
+          <button
+            type="button"
+            onClick={() => onBulkResearch(Array.from(bulkSelectedIds))}
+            className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
+            style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#f8fafc' }}
+          >
+            <Radar className="w-3.5 h-3.5" />
+            <span>Find details</span>
+          </button>
+          <button
+            type="button"
+            disabled={isSyncingBulk}
+            onClick={handleBulkSync}
+            className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#f8fafc' }}
+          >
+            <CloudUpload className="w-3.5 h-3.5" />
+            <span>{isSyncingBulk ? 'Syncing...' : 'Sync previews'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onBulkOutreach}
+            className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
+            style={{ backgroundColor: '#10b981', color: '#032016' }}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Start outreach</span>
+          </button>
+          <button
+            type="button"
+            onClick={clearBulkSelection}
+            className="text-xs px-2 py-1 hover:underline"
+            style={{ color: '#94a3b8' }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
