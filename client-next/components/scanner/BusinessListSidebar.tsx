@@ -3,7 +3,7 @@
 import React from 'react';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessAvatar } from './BusinessAvatar';
-import { Star, CheckCircle, Search, Compass, Globe, AlertTriangle } from 'lucide-react';
+import { Star, CheckCircle, Search, Compass, Globe, AlertTriangle, Layers, CheckSquare, Square } from 'lucide-react';
 import { BusinessItem } from '@/types/quarry';
 
 export function BusinessListSidebar() {
@@ -18,7 +18,12 @@ export function BusinessListSidebar() {
     setFilterChip,
     filterQuery,
     setFilterQuery,
-    isScanning
+    isScanning,
+    bulkSelectedIds,
+    toggleBulkSelect,
+    selectAllBulk,
+    clearBulkSelection,
+    setIsBulkOutreachModalOpen
   } = useQuarry();
 
   const businesses = searchResult?.businesses || [];
@@ -116,6 +121,38 @@ export function BusinessListSidebar() {
             </button>
           ))}
         </div>
+
+        {/* Bulk Selection & Multi-Channel Outreach Bar */}
+        <div className="flex items-center justify-between pt-2 border-t border-[#141414] text-[11px]">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => selectAllBulk(filtered.map(b => b.id))}
+              className="text-[#8a8a8a] hover:text-white font-semibold"
+            >
+              Select All ({filtered.length})
+            </button>
+            {bulkSelectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={clearBulkSelection}
+                className="text-[#7e7e7e] hover:text-rose-400"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {bulkSelectedIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsBulkOutreachModalOpen(true)}
+              className="px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-bold flex items-center gap-1 shadow-sm"
+            >
+              <Layers className="w-3 h-3" />
+              <span>Bulk Pitch ({bulkSelectedIds.size})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Business List Rows */}
@@ -124,6 +161,7 @@ export function BusinessListSidebar() {
           filtered.map((b) => {
             const isSelected = b.id === selectedId;
             const isReviewed = reviewedIds.has(b.id) || b.is_reviewed;
+            const isBulkChecked = bulkSelectedIds.has(b.id);
             const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
             const isLowRev = (b.reviews_count || 0) < 20;
 
@@ -131,28 +169,24 @@ export function BusinessListSidebar() {
               <div
                 key={b.id}
                 onClick={() => selectBusiness(b.id)}
-                className={`p-2.5 rounded-2xl cursor-pointer transition-all flex items-start gap-3 select-none ${
+                className={`p-2.5 rounded-2xl cursor-pointer transition-all flex items-start gap-2.5 select-none ${
                   isSelected
                     ? 'bg-[#171717] border border-emerald-500/40 shadow-lg'
                     : 'hover:bg-[#111111] border border-transparent'
                 }`}
               >
-                {/* Independent Reviewed Checkbox (Stops Click Propagation) */}
+                {/* Bulk Outreach Checkbox (Stops Click Propagation) */}
                 <button
                   type="button"
-                  onClick={(e) => toggleReviewed(b.id, e)}
-                  title={isReviewed ? 'Mark as Unreviewed' : 'Mark as Reviewed'}
+                  onClick={(e) => toggleBulkSelect(b.id, e)}
+                  title={isBulkChecked ? 'Remove from Bulk Queue' : 'Select for Bulk Preview & Outreach'}
                   className="mt-1 p-0.5 rounded text-[#7e7e7e] hover:text-emerald-400 shrink-0"
                 >
-                  <div
-                    className={`w-4 h-4 rounded border flex items-center justify-center transition-colors ${
-                      isReviewed
-                        ? 'bg-emerald-500 border-emerald-400 text-black'
-                        : 'border-[#242424] bg-[#050505]'
-                    }`}
-                  >
-                    {isReviewed && <CheckCircle className="w-3 h-3 text-black stroke-[3]" />}
-                  </div>
+                  {isBulkChecked ? (
+                    <CheckSquare className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <Square className="w-4 h-4 text-[#242424] hover:text-[#8a8a8a]" />
+                  )}
                 </button>
 
                 {/* Avatar with monogram fallback */}

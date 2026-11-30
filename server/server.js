@@ -16,6 +16,7 @@ const settingsRouter = require('./routes/settings');
 const radarRouter = require('./routes/radar');
 const exportRouter = require('./routes/export');
 const notionRouter = require('./routes/notion');
+const templatesRouter = require('./routes/templates');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -39,6 +40,7 @@ app.use('/api/settings', settingsRouter);
 app.use('/api/radar', radarRouter);
 app.use('/api/export', exportRouter);
 app.use('/api/notion', notionRouter);
+app.use('/api/templates', templatesRouter);
 
 // Root health endpoint
 app.get('/api/health', (req, res) => {

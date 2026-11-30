@@ -81,6 +81,20 @@ interface QuarryContextType {
     notionPageUrl?: string | null;
     error?: string;
   }>;
+
+  // Bulk Selection & Multi-Channel Outreach Queue
+  bulkSelectedIds: Set<string | number>;
+  toggleBulkSelect: (id: string | number, e?: React.MouseEvent) => void;
+  selectAllBulk: (ids: Array<string | number>) => void;
+  clearBulkSelection: () => void;
+  isBulkOutreachModalOpen: boolean;
+  setIsBulkOutreachModalOpen: (open: boolean) => void;
+  bulkSyncPreviews: (businesses: BusinessItem[], nicheOverride?: string) => Promise<{
+    total: number;
+    syncedCount: number;
+    generatedCount: number;
+    error?: string;
+  }>;
 }
 
 const QuarryContext = createContext<QuarryContextType | undefined>(undefined);
@@ -220,6 +234,10 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   // Notion & Preview Pipeline State
   const [notionApiKey, setNotionApiKeyState] = useState<string>('');
   const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://quarry-showcase.vercel.app');
+
+  // Bulk Selection & Multi-Channel Queue State
+  const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
+  const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -631,6 +649,72 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notionApiKey, previewBaseUrl]);
 
+  const toggleBulkSelect = useCallback((id: string | number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setBulkSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const selectAllBulk = useCallback((ids: Array<string | number>) => {
+    setBulkSelectedIds(new Set(ids));
+  }, []);
+
+  const clearBulkSelection = useCallback(() => {
+    setBulkSelectedIds(new Set());
+  }, []);
+
+  const bulkSyncPreviews = useCallback(async (businesses: BusinessItem[], nicheOverride?: string) => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (notionApiKey.trim()) headers['x-notion-key'] = notionApiKey.trim();
+
+      const res = await fetch('/api/templates/bulk-sync-preview', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          leads: businesses,
+          nicheOverride
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { total: businesses.length, syncedCount: 0, generatedCount: 0, error: data.error || `HTTP ${res.status}` };
+      }
+
+      const byId = new Map<string | number, any>();
+      for (const r of (data.results || [])) {
+        byId.set(r.id, r);
+      }
+
+      const patchList = (list: BusinessItem[]) => list.map(item => {
+        const hit = byId.get(item.id);
+        if (!hit || !hit.success) return item;
+        return {
+          ...item,
+          business_id: hit.businessId || item.business_id,
+          preview_url: hit.previewUrl || item.preview_url,
+          notion_page_id: hit.notionPageId || item.notion_page_id,
+          notion_page_url: hit.notionPageUrl || item.notion_page_url
+        };
+      });
+
+      setSearchResult(prev => prev ? { ...prev, businesses: patchList(prev.businesses) } : null);
+      setLeads(prev => patchList(prev));
+
+      return {
+        total: data.total || businesses.length,
+        syncedCount: data.syncedCount || 0,
+        generatedCount: data.generatedCount || 0
+      };
+    } catch (err: any) {
+      return { total: businesses.length, syncedCount: 0, generatedCount: 0, error: err?.message || 'Bulk sync failed' };
+    }
+  }, [notionApiKey]);
+
   // Update strategy notes
   const updateStrategyNotes = useCallback((notes: string) => {
     setTargetSpace(prev => ({ ...prev, strategyNotes: notes }));
@@ -752,7 +836,14 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         setNotionApiKey,
         previewBaseUrl,
         setPreviewBaseUrl,
-        pushToNotion
+        pushToNotion,
+        bulkSelectedIds,
+        toggleBulkSelect,
+        selectAllBulk,
+        clearBulkSelection,
+        isBulkOutreachModalOpen,
+        setIsBulkOutreachModalOpen,
+        bulkSyncPreviews
       }}
     >
       {children}

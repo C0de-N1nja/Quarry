@@ -7,6 +7,7 @@ import { LeadsWorkspace } from './leads/LeadsWorkspace';
 import { OutreachLoggerModal } from './modals/OutreachLoggerModal';
 import { EmailSignatureModal } from './modals/EmailSignatureModal';
 import { SettingsModal } from './modals/SettingsModal';
+import { BulkOutreachModal } from './modals/BulkOutreachModal';
 
 export function AppRoot() {
   const { activeWorkspace } = useQuarry();
@@ -17,6 +18,7 @@ export function AppRoot() {
       <OutreachLoggerModal />
       <EmailSignatureModal />
       <SettingsModal />
+      <BulkOutreachModal />
     </>
   );
 }

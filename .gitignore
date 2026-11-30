@@ -64,3 +64,6 @@ __pycache__/
 
 # Test fixtures containing raw scrape dumps
 server/test/fixtures/
+
+# Proprietary Niche Website Templates (kept local, never pushed to GitHub)
+templates/

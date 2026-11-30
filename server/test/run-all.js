@@ -2040,6 +2040,54 @@ async function run() {
     assert(Array.isArray(pitchAssets.templates) && pitchAssets.templates.length >= 1, 'getPitchAssets must fall back to built-in templates');
   });
 
+  // Test 55: Niche Template Registry & Multi-Channel Bulk Rendering
+  test('TemplateRegistryService discovers local templates, matches niches, and renders unique per-lead links across all 5 channels', () => {
+    const templateRegistry = require('../services/template-registry-service');
+
+    const nicheTemplates = templateRegistry.listNicheTemplates();
+    assert(nicheTemplates.some(t => t.niche === 'dentist'), 'Must discover dentist template from gitignored /templates');
+
+    const dentistLeadA = {
+      id: 'dent-a',
+      business_name: 'Manhattan Bright Dental',
+      category: 'Dentist',
+      city: 'New York',
+      phone: '+1 212-555-0101',
+      email: 'info@manhattanbright.com',
+      rating: 4.9,
+      reviews_count: 85,
+      preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-111AAA'
+    };
+    const dentistLeadB = {
+      id: 'dent-b',
+      business_name: 'SoHo Smile Studio',
+      category: 'Dental Clinic',
+      city: 'New York',
+      phone: '+1 212-555-0202',
+      instagram_url: 'https://instagram.com/sohosmilestudio',
+      rating: 4.7,
+      reviews_count: 32,
+      preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-222BBB'
+    };
+
+    const matchedA = templateRegistry.matchTemplateForLead(dentistLeadA);
+    assert.strictEqual(matchedA.niche, 'dentist', 'Must match Dentist category to dentist niche template');
+
+    const waA = templateRegistry.renderForLead('whatsapp', dentistLeadA);
+    const waB = templateRegistry.renderForLead('whatsapp', dentistLeadB);
+    assert(waA.body.includes('QRY-NEW-111AAA'), 'Lead A WhatsApp must include Lead A unique preview URL');
+    assert(waB.body.includes('QRY-NEW-222BBB'), 'Lead B WhatsApp must include Lead B unique preview URL');
+    assert.notStrictEqual(waA.body, waB.body, 'Lead A and Lead B messages must be uniquely personalized');
+
+    const emailA = templateRegistry.renderForLead('email', dentistLeadA);
+    assert(emailA.subject.includes('Manhattan Bright Dental'), 'Email subject must include business name');
+    assert(emailA.actionUrl.startsWith('mailto:info@manhattanbright.com'), 'Email actionUrl must target lead email');
+
+    const igB = templateRegistry.renderForLead('instagram', dentistLeadB);
+    assert.strictEqual(igB.actionUrl, 'https://instagram.com/sohosmilestudio', 'Instagram actionUrl must open lead IG profile');
+    assert(igB.body.includes('QRY-NEW-222BBB'), 'Instagram DM must embed Lead B preview link');
+  });
+
 // Cleanup test lead
   Mockup.deleteByLeadId(testLeadId);
   db.prepare('DELETE FROM leads WHERE id = ?').run(testLeadId);
