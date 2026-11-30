@@ -4,7 +4,7 @@ import React, { useMemo } from 'react';
 import Fuse from 'fuse.js';
 import { useQuarry } from '../context/QuarryContext';
 import { BusinessAvatar } from './BusinessAvatar';
-import { Star, CheckCircle, Search, Compass, Globe, AlertTriangle, Layers, CheckSquare, Square } from 'lucide-react';
+import { Star, CheckCircle, Search, Compass, Globe, AlertTriangle, Layers, CheckSquare, Square, Radar } from 'lucide-react';
 import { BusinessItem } from '../types/quarry';
 
 export function BusinessListSidebar() {
@@ -24,7 +24,9 @@ export function BusinessListSidebar() {
     toggleBulkSelect,
     selectAllBulk,
     clearBulkSelection,
-    setIsBulkOutreachModalOpen
+    setIsBulkOutreachModalOpen,
+    isOsinting,
+    runBatchOsint
   } = useQuarry();
 
   const businesses = searchResult?.businesses || [];
@@ -145,14 +147,26 @@ export function BusinessListSidebar() {
             )}
           </div>
           {bulkSelectedIds.size > 0 && (
-            <button
-              type="button"
-              onClick={() => setIsBulkOutreachModalOpen(true)}
-              className="px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-bold flex items-center gap-1 shadow-sm"
-            >
-              <Layers className="w-3 h-3" />
-              <span>Bulk Pitch ({bulkSelectedIds.size})</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isOsinting}
+                onClick={() => runBatchOsint(Array.from(bulkSelectedIds))}
+                title="Run Deep OSINT on all selected leads"
+                className="px-2 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 font-bold flex items-center gap-1 disabled:opacity-50"
+              >
+                <Radar className={`w-3 h-3 ${isOsinting ? 'animate-spin' : ''}`} />
+                <span>OSINT ({bulkSelectedIds.size})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsBulkOutreachModalOpen(true)}
+                className="px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-bold flex items-center gap-1 shadow-sm"
+              >
+                <Layers className="w-3 h-3" />
+                <span>Pitch ({bulkSelectedIds.size})</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -207,7 +221,7 @@ export function BusinessListSidebar() {
                   </div>
 
                   <p className="text-[11px] text-[#8a8a8a] truncate mt-0.5">
-                    {b.category} · {b.city || 'Austin'}
+                    {b.category} · {b.city || 'Local'}
                   </p>
 
                   {/* Status Pills */}

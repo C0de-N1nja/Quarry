@@ -22,7 +22,8 @@ import {
   Square,
   Globe,
   AlertTriangle,
-  ExternalLink
+  ExternalLink,
+  Radar
 } from 'lucide-react';
 
 const columnHelper = createColumnHelper<BusinessItem>();
@@ -41,7 +42,9 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
     setIsBulkOutreachModalOpen,
     pushToNotion,
     filterChip,
-    setFilterChip
+    setFilterChip,
+    isOsinting,
+    runBatchOsint
   } = useQuarry();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -264,6 +267,15 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
           <span className="text-xs font-mono text-[#8a8a8a]">
             {bulkSelectedIds.size} selected
           </span>
+          <button
+            type="button"
+            disabled={bulkSelectedIds.size === 0 || isOsinting}
+            onClick={() => runBatchOsint(Array.from(bulkSelectedIds))}
+            className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+          >
+            <Radar className={`w-3.5 h-3.5 ${isOsinting ? 'animate-spin' : ''}`} />
+            <span>Bulk OSINT ({bulkSelectedIds.size})</span>
+          </button>
           <button
             type="button"
             disabled={bulkSelectedIds.size === 0}

@@ -98,6 +98,16 @@ interface QuarryContextType {
     generatedCount: number;
     error?: string;
   }>;
+
+  // Deep OSINT (Single & Batch)
+  isOsinting: boolean;
+  osintLead: (business: BusinessItem, force?: boolean) => Promise<{
+    success: boolean;
+    email?: string | null;
+    website?: string | null;
+    error?: string;
+  }>;
+  runBatchOsint: (leadIds: Array<string | number>) => Promise<void>;
 }
 
 const QuarryContext = createContext<QuarryContextType | undefined>(undefined);
@@ -243,6 +253,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   // Bulk Selection & Multi-Channel Queue State
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
+  const [isOsinting, setIsOsinting] = useState<boolean>(false);
 
   useEffect(() => {
     try {
@@ -773,6 +784,123 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notionApiKey]);
 
+  const osintLead = useCallback(async (business: BusinessItem, force = false) => {
+    setIsOsinting(true);
+    const toastId = toast.loading(`Running Deep OSINT on "${business.business_name}"...`);
+    try {
+      const res = await fetch(`/api/osint/${encodeURIComponent(String(business.id))}${force ? '?force=true' : ''}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || `OSINT failed (HTTP ${res.status})`);
+      }
+
+      const updated = data.lead || {};
+      const contact = data.contact || {};
+      const foundEmail = contact.email || (Array.isArray(data.contacts?.emails) && data.contacts.emails[0]) || updated.email || business.email;
+      const foundWebsite = updated.website !== undefined ? updated.website : business.website;
+      const foundPhone = contact.phone || updated.phone || business.phone;
+      const hasNoWeb = updated.has_no_website !== undefined
+        ? (updated.has_no_website === 1 || updated.has_no_website === true)
+        : !foundWebsite;
+
+      const patch = (item: BusinessItem): BusinessItem => {
+        if (String(item.id) !== String(business.id)) return item;
+        return enrichBusinessDetails({
+          ...item,
+          email: foundEmail || undefined,
+          phone: foundPhone || undefined,
+          website: foundWebsite || null,
+          has_no_website: hasNoWeb,
+          website_status: updated.website_status || (hasNoWeb ? 'no_website' : 'active'),
+          city: updated.city || item.city,
+          address: updated.address || item.address
+        });
+      };
+
+      setSearchResult(prev => prev ? { ...prev, businesses: prev.businesses.map(patch) } : null);
+      setLeads(prev => prev.map(patch));
+
+      const parts: string[] = [];
+      if (foundEmail) parts.push(`Email: ${foundEmail}`);
+      if (foundWebsite) parts.push(`Site: ${foundWebsite}`);
+      else parts.push('Confirmed No Website');
+      toast.success(`OSINT complete for ${business.business_name} (${parts.join(' | ')})`, { id: toastId });
+
+      return { success: true, email: foundEmail || null, website: foundWebsite || null };
+    } catch (err: any) {
+      toast.error(err?.message || 'OSINT enrichment failed', { id: toastId });
+      return { success: false, error: err?.message || 'OSINT enrichment failed' };
+    } finally {
+      setIsOsinting(false);
+    }
+  }, []);
+
+  const runBatchOsint = useCallback(async (leadIds: Array<string | number>) => {
+    if (!leadIds || leadIds.length === 0) {
+      toast.error('Select at least one lead to run Bulk OSINT.');
+      return;
+    }
+    setIsOsinting(true);
+    const toastId = toast.loading(`Starting Bulk OSINT on ${leadIds.length} lead(s)...`);
+    try {
+      const res = await fetch('/api/osint/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds, forceRefresh: false })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || `Bulk OSINT failed (HTTP ${res.status})`);
+      }
+
+      const jobId = data.jobId;
+      if (jobId) {
+        // Poll telemetry until job completes
+        for (let attempt = 0; attempt < 150; attempt++) {
+          await new Promise(r => setTimeout(r, 2000));
+          const tRes = await fetch(`/api/osint/telemetry/${encodeURIComponent(jobId)}`);
+          if (!tRes.ok) break;
+          const tData = await tRes.json().catch(() => ({}));
+          const done = tData.processed || tData.completed || 0;
+          const total = tData.total || leadIds.length;
+          toast.loading(`Bulk OSINT running: ${done} / ${total} leads verified...`, { id: toastId });
+          if (tData.status === 'completed' || tData.status === 'cancelled' || tData.status === 'error') {
+            break;
+          }
+        }
+      }
+
+      await fetchQuarryLeads();
+      // Also refresh current searchResult rows from DB so emails/websites appear immediately
+      const dbRes = await fetch('/api/leads?limit=200');
+      if (dbRes.ok) {
+        const dbData = await dbRes.json();
+        const byId = new Map<string, any>();
+        for (const l of (dbData.leads || [])) byId.set(String(l.id), l);
+        setSearchResult(prev => {
+          if (!prev) return null;
+          return {
+            ...prev,
+            businesses: prev.businesses.map(b => {
+              const hit = byId.get(String(b.id));
+              return hit ? mapDbLead(hit, b.category) : b;
+            })
+          };
+        });
+      }
+
+      toast.success(`Bulk OSINT complete for ${leadIds.length} lead(s).`, { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || 'Bulk OSINT failed', { id: toastId });
+    } finally {
+      setIsOsinting(false);
+    }
+  }, [fetchQuarryLeads, mapDbLead]);
+
   // Update strategy notes
   const updateStrategyNotes = useCallback((notes: string) => {
     setTargetSpace(prev => ({ ...prev, strategyNotes: notes }));
@@ -903,7 +1031,10 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         clearBulkSelection,
         isBulkOutreachModalOpen,
         setIsBulkOutreachModalOpen,
-        bulkSyncPreviews
+        bulkSyncPreviews,
+        isOsinting,
+        osintLead,
+        runBatchOsint
       }}
     >
       {children}

@@ -23,11 +23,12 @@ import {
   ShieldAlert,
   Star,
   CloudUpload,
-  Link2
+  Link2,
+  Radar
 } from 'lucide-react';
 
 export function BusinessDetailPanel() {
-  const { selectedBusiness, pushToLeads, pushToNotion, leads } = useQuarry();
+  const { selectedBusiness, pushToLeads, pushToNotion, leads, osintLead, isOsinting } = useQuarry();
   const [isBriefCopied, setIsBriefCopied] = useState(false);
   const [isPushed, setIsPushed] = useState(false);
   const [isSyncingNotion, setIsSyncingNotion] = useState(false);
@@ -158,7 +159,18 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
                 <span>{isAlreadyLead ? 'In Leads CRM' : (isPushed ? 'Saved!' : 'Push to Leads')}</span>
               </button>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => osintLead(b, true)}
+                  disabled={isOsinting}
+                  title="Run Deep OSINT to find email, website, socials, and owner intel"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-amber-500/15 border border-amber-500/35 text-amber-300 hover:bg-amber-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Radar className={`w-3 h-3 ${isOsinting ? 'animate-spin' : ''}`} />
+                  <span>{isOsinting ? 'OSINTing...' : 'Deep OSINT'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handlePushToNotion}
