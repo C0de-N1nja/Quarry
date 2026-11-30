@@ -164,11 +164,11 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
                   type="button"
                   onClick={() => osintLead(b, true)}
                   disabled={isOsinting}
-                  title="Run Deep OSINT to find email, website, socials, and owner intel"
+                  title="Find email, website, socials, and contact info for this business"
                   className="flex items-center gap-1 px-2.5 py-1 rounded-[10px] bg-amber-500/15 border border-amber-500/35 text-amber-300 hover:bg-amber-500/25 text-[11px] font-semibold transition-colors disabled:opacity-50"
                 >
                   <Radar className={`w-3 h-3 ${isOsinting ? 'animate-spin' : ''}`} />
-                  <span>{isOsinting ? 'OSINTing...' : 'Deep OSINT'}</span>
+                  <span>{isOsinting ? 'Finding Details...' : 'Find Details'}</span>
                 </button>
 
                 <button

@@ -274,7 +274,7 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
             className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
           >
             <Radar className={`w-3.5 h-3.5 ${isOsinting ? 'animate-spin' : ''}`} />
-            <span>Bulk OSINT ({bulkSelectedIds.size})</span>
+            <span>Find Details ({bulkSelectedIds.size})</span>
           </button>
           <button
             type="button"

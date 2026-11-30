@@ -10,6 +10,7 @@ import { EmailSignatureModal } from './modals/EmailSignatureModal';
 import { SettingsModal } from './modals/SettingsModal';
 import { BulkOutreachModal } from './modals/BulkOutreachModal';
 import { CommandPaletteModal } from './modals/CommandPaletteModal';
+import { BusinessResearchModal } from './modals/BusinessResearchModal';
 
 export function AppRoot() {
   const { activeWorkspace, theme } = useQuarry();
@@ -22,6 +23,7 @@ export function AppRoot() {
       <SettingsModal />
       <BulkOutreachModal />
       <CommandPaletteModal />
+      <BusinessResearchModal />
       <Toaster position="bottom-right" richColors theme={theme} />
     </>
   );

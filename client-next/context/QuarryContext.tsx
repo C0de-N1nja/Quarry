@@ -4,6 +4,37 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { toast } from 'sonner';
 import { BusinessItem, SearchResult, TargetSpace } from '@/types/quarry';
 
+export interface ResearchItemProgress {
+  leadId: string | number;
+  businessName: string;
+  city?: string;
+  status: 'queued' | 'running' | 'done' | 'uncertain' | 'failed';
+  currentStep: string;
+  decision?: string | null;
+  verifiedWebsite?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  socialCount?: number;
+  error?: string | null;
+}
+
+export interface ResearchProgressState {
+  isOpen: boolean;
+  mode: 'single' | 'batch';
+  jobId: string | null;
+  status: 'running' | 'completed' | 'cancelled' | 'error';
+  total: number;
+  processed: number;
+  activeThreads: number;
+  elapsedSeconds: number;
+  hasWebsiteCount: number;
+  noWebsiteCount: number;
+  emailsFoundCount: number;
+  failedCount: number;
+  items: ResearchItemProgress[];
+  error?: string | null;
+}
+
 interface QuarryContextType {
   // Navigation & Workspace
   activeWorkspace: 'scanner' | 'leads';
@@ -99,8 +130,11 @@ interface QuarryContextType {
     error?: string;
   }>;
 
-  // Deep OSINT (Single & Batch)
+  // Find Business Details (Single & Batch Live Research)
   isOsinting: boolean;
+  researchState: ResearchProgressState | null;
+  closeResearchModal: () => void;
+  cancelResearchJob: () => Promise<void>;
   osintLead: (business: BusinessItem, force?: boolean) => Promise<{
     success: boolean;
     email?: string | null;
@@ -254,6 +288,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
   const [isOsinting, setIsOsinting] = useState<boolean>(false);
+  const [researchState, setResearchState] = useState<ResearchProgressState | null>(null);
 
   useEffect(() => {
     try {
@@ -784,9 +819,63 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notionApiKey]);
 
+  const closeResearchModal = useCallback(() => {
+    setResearchState(prev => (prev ? { ...prev, isOpen: false } : null));
+  }, []);
+
+  const cancelResearchJob = useCallback(async () => {
+    const jobId = researchState?.jobId;
+    if (!jobId) return;
+    try {
+      await fetch(`/api/osint/cancel/${encodeURIComponent(jobId)}`, { method: 'POST' });
+      setResearchState(prev => (prev ? { ...prev, status: 'cancelled' } : null));
+      toast.info('Business details search stopped.');
+    } catch {}
+  }, [researchState?.jobId]);
+
   const osintLead = useCallback(async (business: BusinessItem, force = false) => {
     setIsOsinting(true);
-    const toastId = toast.loading(`Running Deep OSINT on "${business.business_name}"...`);
+    const startMs = Date.now();
+    setResearchState({
+      isOpen: true,
+      mode: 'single',
+      jobId: null,
+      status: 'running',
+      total: 1,
+      processed: 0,
+      activeThreads: 1,
+      elapsedSeconds: 0,
+      hasWebsiteCount: 0,
+      noWebsiteCount: 0,
+      emailsFoundCount: 0,
+      failedCount: 0,
+      items: [{
+        leadId: business.id,
+        businessName: business.business_name,
+        city: business.city || '',
+        status: 'running',
+        currentStep: 'Checking website & finding contact info...'
+      }]
+    });
+
+    // Live elapsed timer for single-business research
+    const timer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      setResearchState(prev => {
+        if (!prev || prev.status !== 'running') return prev;
+        const step = elapsed < 4
+          ? 'Checking website & domain...'
+          : elapsed < 9
+            ? 'Searching emails & social profiles...'
+            : 'Verifying contact details...';
+        return {
+          ...prev,
+          elapsedSeconds: elapsed,
+          items: prev.items.map(it => ({ ...it, currentStep: step }))
+        };
+      });
+    }, 1000);
+
     try {
       const res = await fetch(`/api/osint/${encodeURIComponent(String(business.id))}${force ? '?force=true' : ''}`, {
         method: 'POST',
@@ -795,7 +884,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
-        throw new Error(data.error || `OSINT failed (HTTP ${res.status})`);
+        throw new Error(data.error || `Search failed (HTTP ${res.status})`);
       }
 
       const updated = data.lead || {};
@@ -806,6 +895,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       const hasNoWeb = updated.has_no_website !== undefined
         ? (updated.has_no_website === 1 || updated.has_no_website === true)
         : !foundWebsite;
+      const socialCount = [updated.facebook_url, updated.instagram_url, ...(Array.isArray(data.contacts?.socials) ? data.contacts.socials : [])].filter(Boolean).length;
 
       const patch = (item: BusinessItem): BusinessItem => {
         if (String(item.id) !== String(business.id)) return item;
@@ -824,28 +914,87 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       setSearchResult(prev => prev ? { ...prev, businesses: prev.businesses.map(patch) } : null);
       setLeads(prev => prev.map(patch));
 
-      const parts: string[] = [];
-      if (foundEmail) parts.push(`Email: ${foundEmail}`);
-      if (foundWebsite) parts.push(`Site: ${foundWebsite}`);
-      else parts.push('Confirmed No Website');
-      toast.success(`OSINT complete for ${business.business_name} (${parts.join(' | ')})`, { id: toastId });
+      setResearchState({
+        isOpen: true,
+        mode: 'single',
+        jobId: null,
+        status: 'completed',
+        total: 1,
+        processed: 1,
+        activeThreads: 0,
+        elapsedSeconds: Math.floor((Date.now() - startMs) / 1000),
+        hasWebsiteCount: hasNoWeb ? 0 : 1,
+        noWebsiteCount: hasNoWeb ? 1 : 0,
+        emailsFoundCount: foundEmail ? 1 : 0,
+        failedCount: 0,
+        items: [{
+          leadId: business.id,
+          businessName: business.business_name,
+          city: updated.city || business.city || '',
+          status: 'done',
+          currentStep: 'Done',
+          decision: hasNoWeb ? 'no_website' : 'has_website',
+          verifiedWebsite: foundWebsite || null,
+          email: foundEmail || null,
+          phone: foundPhone || null,
+          socialCount
+        }]
+      });
 
       return { success: true, email: foundEmail || null, website: foundWebsite || null };
     } catch (err: any) {
-      toast.error(err?.message || 'OSINT enrichment failed', { id: toastId });
-      return { success: false, error: err?.message || 'OSINT enrichment failed' };
+      const msg = err?.message || 'Could not find business details';
+      setResearchState(prev => prev ? {
+        ...prev,
+        status: 'error',
+        activeThreads: 0,
+        failedCount: 1,
+        error: msg,
+        items: prev.items.map(it => ({ ...it, status: 'failed', currentStep: 'Failed', error: msg }))
+      } : null);
+      toast.error(msg);
+      return { success: false, error: msg };
     } finally {
+      clearInterval(timer);
       setIsOsinting(false);
     }
   }, []);
 
   const runBatchOsint = useCallback(async (leadIds: Array<string | number>) => {
     if (!leadIds || leadIds.length === 0) {
-      toast.error('Select at least one lead to run Bulk OSINT.');
+      toast.error('Select at least one business first.');
       return;
     }
     setIsOsinting(true);
-    const toastId = toast.loading(`Starting Bulk OSINT on ${leadIds.length} lead(s)...`);
+    const startMs = Date.now();
+    const currentList = searchResult?.businesses || leads;
+    const initialItems: ResearchItemProgress[] = leadIds.map(id => {
+      const hit = currentList.find(b => String(b.id) === String(id));
+      return {
+        leadId: id,
+        businessName: hit?.business_name || `Business #${id}`,
+        city: hit?.city || '',
+        status: 'queued',
+        currentStep: 'Waiting in queue...'
+      };
+    });
+
+    setResearchState({
+      isOpen: true,
+      mode: 'batch',
+      jobId: null,
+      status: 'running',
+      total: leadIds.length,
+      processed: 0,
+      activeThreads: 1,
+      elapsedSeconds: 0,
+      hasWebsiteCount: 0,
+      noWebsiteCount: 0,
+      emailsFoundCount: 0,
+      failedCount: 0,
+      items: initialItems
+    });
+
     try {
       const res = await fetch('/api/osint/batch', {
         method: 'POST',
@@ -854,20 +1003,67 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
-        throw new Error(data.error || `Bulk OSINT failed (HTTP ${res.status})`);
+        throw new Error(data.error || `Search failed (HTTP ${res.status})`);
       }
 
-      const jobId = data.jobId;
+      const jobId = data.jobId || null;
+      setResearchState(prev => (prev ? { ...prev, jobId } : null));
+
+      const formatStep = (step?: string) => {
+        switch (step) {
+          case 'queued': return 'Waiting in queue...';
+          case 'finding_profiles': return 'Searching Google & socials...';
+          case 'scanning_bio': return 'Scanning profiles for links...';
+          case 'verifying_site': return 'Checking website...';
+          case 'enriching_contacts': return 'Finding email & phone...';
+          case 'done': return 'Done';
+          case 'failed': return 'Could not verify';
+          default: return step || 'Checking...';
+        }
+      };
+
       if (jobId) {
-        // Poll telemetry until job completes
-        for (let attempt = 0; attempt < 150; attempt++) {
-          await new Promise(r => setTimeout(r, 2000));
+        for (let attempt = 0; attempt < 300; attempt++) {
+          await new Promise(r => setTimeout(r, 1000));
           const tRes = await fetch(`/api/osint/telemetry/${encodeURIComponent(jobId)}`);
           if (!tRes.ok) break;
           const tData = await tRes.json().catch(() => ({}));
-          const done = tData.processed || tData.completed || 0;
-          const total = tData.total || leadIds.length;
-          toast.loading(`Bulk OSINT running: ${done} / ${total} leads verified...`, { id: toastId });
+          const rawItems = Array.isArray(tData.items) ? tData.items : [];
+          let emailsFound = 0;
+          const mappedItems: ResearchItemProgress[] = rawItems.map((it: any) => {
+            const em = it.contacts?.email || (Array.isArray(it.contacts?.emails) ? it.contacts.emails[0] : null) || null;
+            if (em) emailsFound++;
+            return {
+              leadId: it.leadId,
+              businessName: it.businessName,
+              city: it.city || '',
+              status: it.status || 'queued',
+              currentStep: formatStep(it.currentStep),
+              decision: it.decision || null,
+              verifiedWebsite: it.verifiedWebsite || null,
+              email: em,
+              phone: it.contacts?.phone || null,
+              socialCount: Array.isArray(it.socialProfiles) ? it.socialProfiles.length : 0,
+              error: it.error || null
+            };
+          });
+
+          setResearchState(prev => ({
+            isOpen: prev ? prev.isOpen : true,
+            mode: 'batch',
+            jobId,
+            status: tData.status || 'running',
+            total: tData.total || leadIds.length,
+            processed: tData.processed || 0,
+            activeThreads: tData.activeThreads || 0,
+            elapsedSeconds: tData.elapsedSeconds ?? Math.floor((Date.now() - startMs) / 1000),
+            hasWebsiteCount: tData.hasWebsiteCount || 0,
+            noWebsiteCount: tData.noWebsiteCount || 0,
+            emailsFoundCount: emailsFound,
+            failedCount: tData.failedCount || 0,
+            items: mappedItems.length > 0 ? mappedItems : (prev?.items || initialItems)
+          }));
+
           if (tData.status === 'completed' || tData.status === 'cancelled' || tData.status === 'error') {
             break;
           }
@@ -875,7 +1071,6 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       }
 
       await fetchQuarryLeads();
-      // Also refresh current searchResult rows from DB so emails/websites appear immediately
       const dbRes = await fetch('/api/leads?limit=200');
       if (dbRes.ok) {
         const dbData = await dbRes.json();
@@ -893,13 +1088,15 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
-      toast.success(`Bulk OSINT complete for ${leadIds.length} lead(s).`, { id: toastId });
+      setResearchState(prev => (prev && prev.status === 'running' ? { ...prev, status: 'completed', activeThreads: 0 } : prev));
     } catch (err: any) {
-      toast.error(err?.message || 'Bulk OSINT failed', { id: toastId });
+      const msg = err?.message || 'Could not complete business details search';
+      setResearchState(prev => (prev ? { ...prev, status: 'error', activeThreads: 0, error: msg } : null));
+      toast.error(msg);
     } finally {
       setIsOsinting(false);
     }
-  }, [fetchQuarryLeads, mapDbLead]);
+  }, [fetchQuarryLeads, mapDbLead, searchResult, leads]);
 
   // Update strategy notes
   const updateStrategyNotes = useCallback((notes: string) => {
@@ -1033,6 +1230,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         setIsBulkOutreachModalOpen,
         bulkSyncPreviews,
         isOsinting,
+        researchState,
+        closeResearchModal,
+        cancelResearchJob,
         osintLead,
         runBatchOsint
       }}

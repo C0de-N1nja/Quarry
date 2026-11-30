@@ -152,11 +152,11 @@ export function BusinessListSidebar() {
                 type="button"
                 disabled={isOsinting}
                 onClick={() => runBatchOsint(Array.from(bulkSelectedIds))}
-                title="Run Deep OSINT on all selected leads"
+                title="Find emails, websites, and contact details for all selected businesses"
                 className="px-2 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 font-bold flex items-center gap-1 disabled:opacity-50"
               >
                 <Radar className={`w-3 h-3 ${isOsinting ? 'animate-spin' : ''}`} />
-                <span>OSINT ({bulkSelectedIds.size})</span>
+                <span>Find Details ({bulkSelectedIds.size})</span>
               </button>
               <button
                 type="button"
