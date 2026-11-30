@@ -60,8 +60,8 @@ export function BusinessListSidebar() {
     <div className="flex flex-col h-full bg-[#0c0c0c] border border-[#171717] rounded-3xl overflow-hidden shadow-xl">
       {/* Top Bar: Counters + Sector Expansion */}
       <div className="p-3 bg-[#0b0b0b] border-b border-[#141414] space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-mono">
+        <div className="flex flex-wrap items-center justify-between gap-y-1.5">
+          <div className="flex items-center gap-2 text-[11px] font-mono">
             <span className="text-[#8a8a8a]">Total: <strong className="text-white">{totalCount}</strong></span>
             <span className="text-[#242424]">|</span>
             <span className="text-[#8a8a8a]">Reviewed: <strong className="text-emerald-400">{reviewedCount}</strong></span>
@@ -71,14 +71,14 @@ export function BusinessListSidebar() {
 
           {/* Sector Expansion Buttons: +N, +S, +E, +W */}
           <div className="flex items-center gap-1">
-            <span className="text-[10px] text-[#7e7e7e] font-mono mr-1">Expand:</span>
+            <span className="text-[10px] text-[#7e7e7e] font-mono mr-0.5">Expand:</span>
             {(['N', 'S', 'E', 'W'] as const).map((dir) => (
               <button
                 key={dir}
                 type="button"
                 disabled={isScanning}
                 onClick={() => scanAdjacentSector(dir)}
-                className="px-1.5 py-0.5 rounded-[8px] bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[11px] font-bold hover:bg-indigo-500/25 transition-all disabled:opacity-40"
+                className="px-1.5 py-0.5 rounded-[8px] bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-[10px] font-bold hover:bg-indigo-500/25 transition-all disabled:opacity-40"
                 title={`Expand scan sector to the ${dir}`}
               >
                 +{dir}

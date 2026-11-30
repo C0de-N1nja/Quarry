@@ -54,31 +54,32 @@
   background: #242424;
 }
 
-/* Light Theme Overrides */
+/* Light Theme Overrides — Crisp High-Contrast Light Palette */
 html.light body,
 .light.quarry-grid-bg,
 .light .quarry-grid-bg {
-  background-color: #f8fafc !important;
+  background-color: #f1f5f9 !important;
   background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.04) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(0, 0, 0, 0.04) 1px, transparent 1px) !important;
-  color: #334155 !important;
+    linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px) !important;
+  color: #1e293b !important;
 }
 
 .light .bg-\[\#050505\] {
-  background-color: #f8fafc !important;
+  background-color: #f1f5f9 !important;
 }
 
 .light .bg-\[\#050505\]\/90,
 .light .bg-\[\#050505\]\/80,
 .light .bg-\[\#050505\]\/85 {
-  background-color: rgba(248, 250, 252, 0.9) !important;
+  background-color: rgba(255, 255, 255, 0.94) !important;
 }
 
 .light .bg-\[\#0c0c0c\],
 .light .bg-\[\#0b0b0b\],
 .light .bg-\[\#080808\] {
   background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06) !important;
 }
 
 .light .border-\[\#171717\],
@@ -98,16 +99,108 @@ html.light body,
   color: #0f172a !important;
 }
 
+/* Keep solid primary/accent button labels crisp white in light mode */
+.light .bg-emerald-500,
+.light .bg-emerald-500 .text-black,
+.light .bg-emerald-500 .text-white,
+.light .bg-violet-500,
+.light .bg-violet-500 .text-white,
+.light .bg-sky-500,
+.light .bg-indigo-600 {
+  color: #ffffff !important;
+}
+
+.light .bg-emerald-500 {
+  background-color: #059669 !important;
+}
+.light .bg-emerald-500:hover {
+  background-color: #047857 !important;
+}
+
 .light .text-\[\#cfcfcf\] {
   color: #334155 !important;
 }
 
 .light .text-\[\#8a8a8a\] {
-  color: #64748b !important;
+  color: #475569 !important;
 }
 
 .light .text-\[\#7e7e7e\] {
-  color: #94a3b8 !important;
+  color: #64748b !important;
+}
+
+/* High-contrast semantic badge/button text & borders in light mode */
+.light .text-emerald-300,
+.light .text-emerald-400 {
+  color: #047857 !important;
+}
+.light .bg-emerald-500\/15,
+.light .bg-emerald-500\/20,
+.light .bg-emerald-500\/10 {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+}
+
+.light .text-sky-300,
+.light .text-sky-400 {
+  color: #0369a1 !important;
+}
+.light .bg-sky-500\/15,
+.light .bg-sky-500\/20,
+.light .bg-sky-500\/10 {
+  background-color: #f0f9ff !important;
+  border-color: #bae6fd !important;
+}
+
+.light .text-indigo-300,
+.light .text-indigo-400 {
+  color: #4338ca !important;
+}
+.light .bg-indigo-500\/15,
+.light .bg-indigo-500\/20 {
+  background-color: #eef2ff !important;
+  border-color: #c7d2fe !important;
+}
+
+.light .text-violet-300,
+.light .text-violet-400 {
+  color: #6d28d9 !important;
+}
+.light .bg-violet-500\/15,
+.light .bg-violet-500\/20 {
+  background-color: #f5f3ff !important;
+  border-color: #ddd6fe !important;
+}
+
+.light .text-amber-300,
+.light .text-amber-400,
+.light .text-amber-200 {
+  color: #b45309 !important;
+}
+.light .bg-amber-500\/15,
+.light .bg-amber-500\/10 {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+}
+
+.light .text-rose-300,
+.light .text-rose-400,
+.light .text-rose-200 {
+  color: #be123c !important;
+}
+.light .bg-rose-500\/15,
+.light .bg-rose-500\/10 {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+
+/* Keep gradient monogram avatars crisp white text */
+.light [class*="from-emerald-600"],
+.light [class*="from-indigo-600"],
+.light [class*="from-sky-600"],
+.light [class*="from-amber-600"],
+.light [class*="from-rose-600"] {
+  color: #ffffff !important;
 }
 
 .light .hover\:bg-\[\#171717\]:hover,
@@ -130,7 +223,7 @@ html.light body,
 }
 
 .light ::-webkit-scrollbar-track {
-  background: #f8fafc !important;
+  background: #f1f5f9 !important;
 }
 .light ::-webkit-scrollbar-thumb {
   background: #cbd5e1 !important;

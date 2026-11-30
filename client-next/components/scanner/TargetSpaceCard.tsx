@@ -13,7 +13,7 @@ export function TargetSpaceCard() {
     setActiveWorkspace
   } = useQuarry();
 
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(true);
   const [notes, setNotes] = useState(targetSpace.strategyNotes);
   const [newChecklistText, setNewChecklistText] = useState('');
   const [isSaved, setIsSaved] = useState(false);

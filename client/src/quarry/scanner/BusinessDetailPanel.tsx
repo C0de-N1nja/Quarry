@@ -32,6 +32,7 @@ export function BusinessDetailPanel() {
   const [isSyncingNotion, setIsSyncingNotion] = useState(false);
   const [notionStatusNotice, setNotionStatusNotice] = useState<string | null>(null);
   const [isPreviewCopied, setIsPreviewCopied] = useState(false);
+  const [activeDetailTab, setActiveDetailTab] = useState<'pitch' | 'audit' | 'competitors'>('pitch');
 
   if (!selectedBusiness) {
     return (
@@ -290,34 +291,58 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
         </div>
       </div>
 
-      {/* 3. Executive Summary + Pitch Angle Callout */}
-      <div className="bg-[#0c0c0c] border border-[#171717] rounded-3xl p-5 shadow-xl space-y-3">
-        <div>
-          <span className="text-[10px] font-semibold uppercase tracking-[1.4px] text-[#7e7e7e] block mb-1">
-            Executive Summary
-          </span>
-          <p className="text-xs text-[#cfcfcf] leading-relaxed">
-            {b.executive_summary}
-          </p>
-        </div>
-
-        {/* Pitch Angle Callout */}
-        <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-indigo-500/10 to-transparent border border-emerald-500/30">
-          <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-tight">
-            <TrendingUp className="w-4 h-4" />
-            <span>Recommended Pitch Angle:</span>
-          </div>
-          <p className="text-xs text-white font-medium mt-1">
-            {b.pitch_angle}
-          </p>
-        </div>
+      {/* Focused Workspace Tabs: Pitch & Preview | Audit & Gaps | Competitors */}
+      <div className="flex items-center gap-2 bg-[#0c0c0c] border border-[#171717] rounded-2xl p-1.5 shadow-sm">
+        {[
+          { id: 'pitch', label: '1. Pitch Studio & Preview' },
+          { id: 'audit', label: `2. Audit & Gaps (${(b.gaps || []).length})` },
+          { id: 'competitors', label: `3. Competitors (${(b.competitors || []).length})` }
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveDetailTab(tab.id as 'pitch' | 'audit' | 'competitors')}
+            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all ${
+              activeDetailTab === tab.id
+                ? 'bg-emerald-500 text-black shadow-sm'
+                : 'text-[#8a8a8a] hover:text-white hover:bg-[#171717]'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* 4. Quarry Pitch Studio (WA/Email + Top 5 Hooks) */}
-      <PitchStudio business={b} />
+      {/* TAB 1: Quarry Pitch Studio (Default — zero scroll to message!) */}
+      {activeDetailTab === 'pitch' && (
+        <PitchStudio business={b} />
+      )}
 
-      {/* 5. 3-Col Grid: Targets | Products | Problems */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* TAB 2: Executive Summary + 3-Col Segments + What's Missing Audit */}
+      {activeDetailTab === 'audit' && (
+        <div className="space-y-4">
+          <div className="bg-[#0c0c0c] border border-[#171717] rounded-3xl p-5 shadow-xl space-y-3">
+            <div>
+              <span className="text-[10px] font-semibold uppercase tracking-[1.4px] text-[#7e7e7e] block mb-1">
+                Executive Summary
+              </span>
+              <p className="text-xs text-[#cfcfcf] leading-relaxed">
+                {b.executive_summary}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-indigo-500/10 to-transparent border border-emerald-500/30">
+              <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-tight">
+                <TrendingUp className="w-4 h-4" />
+                <span>Recommended Pitch Angle:</span>
+              </div>
+              <p className="text-xs text-white font-medium mt-1">
+                {b.pitch_angle}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {/* Targets */}
         <div className="bg-[#0c0c0c] border border-[#171717] rounded-3xl p-4">
           <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold uppercase tracking-tight mb-2.5">
@@ -403,8 +428,11 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
           })}
         </div>
       </div>
+        </div>
+      )}
 
-      {/* 7. Review Comparison Bars + Competitors Grid */}
+      {/* TAB 3: Review Comparison Bars + Competitors Grid */}
+      {activeDetailTab === 'competitors' && (
       <div className="bg-[#0c0c0c] border border-[#171717] rounded-3xl p-5 shadow-xl space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-[1.4px] text-[#7e7e7e]">
           Competitive Benchmark & Review Velocity
@@ -466,6 +494,7 @@ Missing Audit Gaps: ${(b.gaps || []).map(g => `[${g.severity.toUpperCase()}] ${g
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }
