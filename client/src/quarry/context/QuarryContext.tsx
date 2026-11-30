@@ -4,6 +4,21 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { toast } from 'sonner';
 import { BusinessItem, SearchResult, TargetSpace } from '../types/quarry';
 
+export interface ScanProgressState {
+  jobId: string;
+  keyword: string;
+  city: string;
+  targetLimit: number;
+  status: string;
+  placesHarvested: number;
+  uniqueBusinesses: number;
+  noWebsiteCount: number;
+  percent: number;
+  elapsedSeconds: number;
+  currentSubRegion: string;
+  recentPlaces: Array<{ title?: string; business_name?: string; rating?: number; reviews_count?: number; has_no_website?: boolean | number }>;
+}
+
 export interface ResearchItemProgress {
   leadId: string | number;
   businessName: string;
@@ -65,6 +80,8 @@ interface QuarryContextType {
   filterQuery: string;
   setFilterQuery: (q: string) => void;
   isScanning: boolean;
+  scanProgress: ScanProgressState | null;
+  cancelScan: () => Promise<void>;
 
   // Actions
   runScan: (region?: string, cat?: string, rad?: number) => Promise<void>;
@@ -251,6 +268,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [selectedId, setSelectedId] = useState<string | number | null>(null);
   const [reviewedIds, setReviewedIds] = useState<Set<string | number>>(new Set());
   const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [scanProgress, setScanProgress] = useState<ScanProgressState | null>(null);
 
   const [filterChip, setFilterChip] = useState<'all' | 'unreviewed' | 'no_website' | 'low_reviews'>('all');
   const [filterQuery, setFilterQuery] = useState<string>('');
@@ -413,7 +431,16 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     return [lat, lng];
   };
 
-  // Run real Google Maps lead scan via POST /api/search/maps
+  const cancelScan = useCallback(async () => {
+    const jid = scanProgress?.jobId;
+    if (!jid) return;
+    try {
+      await fetch(`/api/search/maps/cancel/${encodeURIComponent(jid)}`, { method: 'POST' });
+      toast.info('Stopping Google Maps search...');
+    } catch {}
+  }, [scanProgress?.jobId]);
+
+  // Run real Google Maps lead scan via POST /api/search/maps with live telemetry polling
   const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number) => {
     const reg = (targetRegion !== undefined ? targetRegion : regionInput).trim();
     const cat = (targetCat !== undefined ? targetCat : category).trim();
@@ -424,8 +451,23 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const jobId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const startMs = Date.now();
     setIsScanning(true);
-    const toastId = toast.loading(`Scanning Google Maps for "${cat}" in "${reg}" (up to ${limit} leads)...`);
+    setScanProgress({
+      jobId,
+      keyword: cat,
+      city: reg,
+      targetLimit: limit,
+      status: 'initializing',
+      placesHarvested: 0,
+      uniqueBusinesses: 0,
+      noWebsiteCount: 0,
+      percent: 5,
+      elapsedSeconds: 0,
+      currentSubRegion: reg,
+      recentPlaces: []
+    });
 
     // Save to search history (max 10 items, deduplicated)
     setSearchHistory(prev => {
@@ -434,6 +476,37 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       return next;
     });
 
+    // Poll live Maps scraper telemetry every 1s so the inline banner updates in real time
+    const pollTimer = setInterval(async () => {
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      try {
+        const tRes = await fetch(`/api/search/maps/telemetry/${encodeURIComponent(jobId)}`);
+        if (tRes.ok) {
+          const t = await tRes.json();
+          setScanProgress({
+            jobId,
+            keyword: t.keyword || cat,
+            city: t.city || reg,
+            targetLimit: t.targetLimit || limit,
+            status: t.status || 'scraping',
+            placesHarvested: t.placesHarvested || 0,
+            uniqueBusinesses: t.uniqueBusinesses || 0,
+            noWebsiteCount: t.noWebsiteCount || 0,
+            percent: typeof t.percent === 'number' ? Math.max(8, t.percent) : Math.min(92, 10 + elapsed * 2),
+            elapsedSeconds: t.elapsedSeconds ?? elapsed,
+            currentSubRegion: t.currentSubRegion || reg,
+            recentPlaces: Array.isArray(t.recentPlaces) ? t.recentPlaces.slice(-5).reverse() : []
+          });
+          return;
+        }
+      } catch {}
+      setScanProgress(prev => prev ? {
+        ...prev,
+        elapsedSeconds: elapsed,
+        percent: Math.min(88, Math.max(prev.percent, 8 + elapsed * 2))
+      } : null);
+    }, 1000);
+
     try {
       const res = await fetch('/api/search/maps', {
         method: 'POST',
@@ -441,7 +514,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({
           keyword: cat,
           location: reg,
-          limit
+          limit,
+          jobId
         })
       });
 
@@ -492,11 +566,13 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
       const foundCount = typeof data.found === 'number' ? data.found : total;
       const insertedCount = typeof data.inserted === 'number' ? data.inserted : total;
-      toast.success(`Scan complete: ${foundCount} found (${insertedCount} new) for "${cat}" in ${reg}`, { id: toastId });
+      toast.success(`Scan complete: ${foundCount} found (${insertedCount} new) for "${cat}" in ${reg}`);
     } catch (err: any) {
-      toast.error(err?.message || 'Google Maps scan failed. Check that the Quarry server is running.', { id: toastId });
+      toast.error(err?.message || 'Google Maps scan failed. Check that the Quarry server is running.');
     } finally {
+      clearInterval(pollTimer);
       setIsScanning(false);
+      setScanProgress(null);
     }
   }, [regionInput, category, radiusKm, scanLimit, mapDbLead, fetchQuarryLeads]);
 
@@ -1201,6 +1277,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         filterQuery,
         setFilterQuery,
         isScanning,
+        scanProgress,
+        cancelScan,
         runScan,
         selectBusiness,
         toggleReviewed,

@@ -14,7 +14,9 @@ import {
   Radar,
   Send,
   Plus,
-  Eye
+  Eye,
+  Loader2,
+  StopCircle
 } from 'lucide-react';
 
 const PRESET_CITIES = [
@@ -73,6 +75,8 @@ export function DiscoverScreen({
     searchHistory,
     runScan,
     isScanning,
+    scanProgress,
+    cancelScan,
     searchResult,
     selectedId,
     selectBusiness,
@@ -335,6 +339,72 @@ export function DiscoverScreen({
           Type any trade or local business and a city, or pick from the dropdowns.
         </p>
       </div>
+
+      {/* Live Inline Google Maps Scan Progress Banner */}
+      {isScanning && scanProgress && (
+        <div
+          className="q-card rounded-2xl p-4 space-y-3"
+          style={{ borderColor: 'var(--q-ok-border)', backgroundColor: 'var(--q-card)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--q-ok-soft)', color: 'var(--q-ok)' }}
+              >
+                <Loader2 className="w-4 h-4 animate-spin" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
+                  Searching Google Maps for &ldquo;{scanProgress.keyword}&rdquo; in {scanProgress.city}
+                </div>
+                <div className="text-xs" style={{ color: 'var(--q-muted)' }}>
+                  Area: {scanProgress.currentSubRegion} · Found <span className="font-mono font-semibold" style={{ color: 'var(--q-ink)' }}>{scanProgress.uniqueBusinesses || scanProgress.placesHarvested} / {scanProgress.targetLimit}</span> · No website: <span className="font-mono font-semibold" style={{ color: 'var(--q-danger)' }}>{scanProgress.noWebsiteCount}</span> · {scanProgress.elapsedSeconds}s
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="text-xs font-mono font-semibold" style={{ color: 'var(--q-ok)' }}>
+                {Math.min(99, Math.round(scanProgress.percent))}%
+              </span>
+              <button
+                type="button"
+                onClick={cancelScan}
+                className="q-btn h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                style={{ color: 'var(--q-danger)' }}
+              >
+                <StopCircle className="w-3.5 h-3.5" />
+                <span>Stop search</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="w-full h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--q-muted-bg)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{ width: `${Math.max(8, Math.min(98, scanProgress.percent))}%`, backgroundColor: 'var(--q-ok)' }}
+            />
+          </div>
+
+          {scanProgress.recentPlaces.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider mr-1" style={{ color: 'var(--q-muted)' }}>
+                Found live:
+              </span>
+              {scanProgress.recentPlaces.map((p, idx) => (
+                <span
+                  key={idx}
+                  className="text-[11px] px-2 py-0.5 rounded-full truncate max-w-[210px]"
+                  style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)', color: 'var(--q-body)' }}
+                >
+                  {p.business_name || p.title}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Connected 4-Metric Hairline Strip */}
       <div className="q-card rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x overflow-hidden" style={{ borderColor: 'var(--q-border)' }}>
