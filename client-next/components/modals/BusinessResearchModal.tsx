@@ -12,11 +12,12 @@ import {
   Loader2,
   StopCircle,
   Clock,
-  Cpu
+  Cpu,
+  RefreshCw
 } from 'lucide-react';
 
 export function BusinessResearchModal() {
-  const { researchState, closeResearchModal, cancelResearchJob } = useQuarry();
+  const { researchState, closeResearchModal, cancelResearchJob, runBatchOsint } = useQuarry();
 
   if (!researchState || !researchState.isOpen) return null;
 
@@ -160,6 +161,8 @@ export function BusinessResearchModal() {
                     <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" />
                   ) : isItemDone ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : item.status === 'uncertain' ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                   ) : isItemFailed ? (
                     <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                   ) : (
@@ -220,6 +223,16 @@ export function BusinessResearchModal() {
               >
                 <StopCircle className="w-3.5 h-3.5" />
                 <span>Stop Search</span>
+              </button>
+            )}
+            {!isRunning && researchState.leadIds && researchState.leadIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => runBatchOsint(researchState.leadIds!, true)}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-300 hover:bg-amber-500/25 text-xs font-bold flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Re-check Fresh</span>
               </button>
             )}
             <button

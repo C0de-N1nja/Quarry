@@ -22,6 +22,7 @@ export interface ResearchProgressState {
   isOpen: boolean;
   mode: 'single' | 'batch';
   jobId: string | null;
+  leadIds?: Array<string | number>;
   status: 'running' | 'completed' | 'cancelled' | 'error';
   total: number;
   processed: number;
@@ -141,7 +142,7 @@ interface QuarryContextType {
     website?: string | null;
     error?: string;
   }>;
-  runBatchOsint: (leadIds: Array<string | number>) => Promise<void>;
+  runBatchOsint: (leadIds: Array<string | number>, forceRefresh?: boolean) => Promise<void>;
 }
 
 const QuarryContext = createContext<QuarryContextType | undefined>(undefined);
@@ -960,7 +961,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const runBatchOsint = useCallback(async (leadIds: Array<string | number>) => {
+  const runBatchOsint = useCallback(async (leadIds: Array<string | number>, forceRefresh = false) => {
     if (!leadIds || leadIds.length === 0) {
       toast.error('Select at least one business first.');
       return;
@@ -983,6 +984,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       isOpen: true,
       mode: 'batch',
       jobId: null,
+      leadIds,
       status: 'running',
       total: leadIds.length,
       processed: 0,
@@ -999,7 +1001,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/osint/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds, forceRefresh: false })
+        body: JSON.stringify({ leadIds, forceRefresh })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {
@@ -1009,14 +1011,17 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       const jobId = data.jobId || null;
       setResearchState(prev => (prev ? { ...prev, jobId } : null));
 
-      const formatStep = (step?: string) => {
+      const formatStep = (step?: string, itemStatus?: string) => {
+        if (itemStatus === 'done') return 'Verification complete';
+        if (itemStatus === 'uncertain') return 'Could not confirm website';
+        if (itemStatus === 'failed') return 'Could not verify';
         switch (step) {
           case 'queued': return 'Waiting in queue...';
           case 'finding_profiles': return 'Searching Google & socials...';
           case 'scanning_bio': return 'Scanning profiles for links...';
           case 'verifying_site': return 'Checking website...';
           case 'enriching_contacts': return 'Finding email & phone...';
-          case 'done': return 'Done';
+          case 'done': return 'Verification complete';
           case 'failed': return 'Could not verify';
           default: return step || 'Checking...';
         }
@@ -1033,12 +1038,13 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           const mappedItems: ResearchItemProgress[] = rawItems.map((it: any) => {
             const em = it.contacts?.email || (Array.isArray(it.contacts?.emails) ? it.contacts.emails[0] : null) || null;
             if (em) emailsFound++;
+            const st = it.status || 'queued';
             return {
               leadId: it.leadId,
               businessName: it.businessName,
               city: it.city || '',
-              status: it.status || 'queued',
-              currentStep: formatStep(it.currentStep),
+              status: st,
+              currentStep: formatStep(it.currentStep, st),
               decision: it.decision || null,
               verifiedWebsite: it.verifiedWebsite || null,
               email: em,
@@ -1052,6 +1058,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             isOpen: prev ? prev.isOpen : true,
             mode: 'batch',
             jobId,
+            leadIds,
             status: tData.status || 'running',
             total: tData.total || leadIds.length,
             processed: tData.processed || 0,
