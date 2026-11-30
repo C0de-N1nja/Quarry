@@ -28,12 +28,11 @@ export default function MapView() {
     });
 
     const tileUrl = theme === 'dark'
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+      : 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 
     tileLayerRef.current = L.tileLayer(tileUrl, {
-      maxZoom: 19,
-      subdomains: ['a', 'b', 'c', 'd']
+      maxZoom: 16
     }).addTo(map);
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
@@ -55,13 +54,13 @@ export default function MapView() {
     };
   }, []);
 
-  // Switch CartoDB Positron (light) <-> Dark Matter (dark) tiles cleanly when theme toggles
+  // Switch Esri Light Gray <-> Dark Gray tiles cleanly when theme toggles (free, zero API key)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
     const tileUrl = theme === 'dark'
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+      : 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
     if (tileLayerRef.current) {
       tileLayerRef.current.setUrl(tileUrl);
     }
