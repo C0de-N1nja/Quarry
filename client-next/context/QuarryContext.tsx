@@ -454,6 +454,16 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     const jobId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const startMs = Date.now();
     setIsScanning(true);
+    setSelectedId(null);
+    setSearchResult({
+      regionLabel: reg,
+      center: [25.2048, 55.2708],
+      radiusKm,
+      businesses: [],
+      total: 0,
+      reviewedCount: 0,
+      leftCount: 0
+    });
     setScanProgress({
       jobId,
       keyword: cat,
@@ -495,8 +505,22 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             percent: typeof t.percent === 'number' ? Math.max(8, t.percent) : Math.min(92, 10 + elapsed * 2),
             elapsedSeconds: t.elapsedSeconds ?? elapsed,
             currentSubRegion: t.currentSubRegion || reg,
-            recentPlaces: Array.isArray(t.recentPlaces) ? t.recentPlaces.slice(-5).reverse() : []
+            recentPlaces: Array.isArray(t.recentPlaces) ? t.recentPlaces.slice(0, 5) : []
           });
+          // Stream each discovered prospect live into the Find businesses list & Map
+          if (Array.isArray(t.streamedPlaces) && t.streamedPlaces.length > 0) {
+            const liveBusinesses: BusinessItem[] = t.streamedPlaces.map((p: any) => mapDbLead(p, cat));
+            setSearchResult({
+              regionLabel: reg,
+              center: computeCenter(liveBusinesses),
+              radiusKm,
+              businesses: liveBusinesses,
+              total: liveBusinesses.length,
+              reviewedCount: 0,
+              leftCount: liveBusinesses.length
+            });
+            setSelectedId(prev => prev ?? liveBusinesses[0].id);
+          }
           return;
         }
       } catch {}

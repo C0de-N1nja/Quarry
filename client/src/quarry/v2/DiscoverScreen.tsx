@@ -398,7 +398,7 @@ export function DiscoverScreen({
                   className="text-[11px] px-2 py-0.5 rounded-full truncate max-w-[210px]"
                   style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)', color: 'var(--q-body)' }}
                 >
-                  {p.business_name || p.title}
+                  {(p as any).name || p.business_name || p.title}
                 </span>
               ))}
             </div>
