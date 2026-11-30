@@ -2088,6 +2088,39 @@ async function run() {
     assert(igB.body.includes('QRY-NEW-222BBB'), 'Instagram DM must embed Lead B preview link');
   });
 
+  // Test 56: Wave 1 BulkEmailService (Nodemailer SMTP dry-run + graceful unconfigured check)
+  await testAsync('BulkEmailService validates SMTP status, renders personalized emails per lead, and handles dry-run cleanly', async () => {
+    const bulkEmailService = require('../services/bulk-email-service');
+    const status = bulkEmailService.getStatus();
+    assert.strictEqual(typeof status.configured, 'boolean');
+
+    const sampleBatch = [
+      {
+        id: 'em-1',
+        business_name: 'Bright Dental NY',
+        category: 'Dentist',
+        city: 'New York',
+        email: 'hello@brightdental.example',
+        rating: 4.9,
+        reviews_count: 52,
+        preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-100AAA'
+      },
+      {
+        id: 'em-2',
+        business_name: 'No Email Clinic',
+        category: 'Dentist',
+        city: 'New York',
+        email: '',
+        preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-200BBB'
+      }
+    ];
+
+    const dryRes = await bulkEmailService.sendBulk(sampleBatch, { dryRun: true });
+    assert.strictEqual(dryRes.sentCount, 1, 'Dry-run must queue 1 valid email');
+    assert.strictEqual(dryRes.skippedCount, 1, 'Dry-run must skip 1 lead without email');
+    assert.strictEqual(dryRes.results[0].previewUrl, 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-100AAA');
+  });
+
 // Cleanup test lead
   Mockup.deleteByLeadId(testLeadId);
   db.prepare('DELETE FROM leads WHERE id = ?').run(testLeadId);

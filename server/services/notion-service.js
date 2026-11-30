@@ -345,6 +345,11 @@ class NotionService {
         properties[colName] = { rich_text: toRichText(sub) };
         continue;
       }
+      if (/reviews\s*data/.test(nameLower) && type === 'rich_text' && lead.reviews_json) {
+        const serialized = typeof lead.reviews_json === 'string' ? lead.reviews_json : JSON.stringify(lead.reviews_json);
+        properties[colName] = { rich_text: toRichText(serialized) };
+        continue;
+      }
     }
 
     return properties;

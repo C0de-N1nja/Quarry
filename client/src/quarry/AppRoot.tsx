@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Toaster } from 'sonner';
 import { useQuarry } from './context/QuarryContext';
 import { ScannerWorkspace } from './scanner/ScannerWorkspace';
 import { LeadsWorkspace } from './leads/LeadsWorkspace';
@@ -8,9 +9,10 @@ import { OutreachLoggerModal } from './modals/OutreachLoggerModal';
 import { EmailSignatureModal } from './modals/EmailSignatureModal';
 import { SettingsModal } from './modals/SettingsModal';
 import { BulkOutreachModal } from './modals/BulkOutreachModal';
+import { CommandPaletteModal } from './modals/CommandPaletteModal';
 
 export function AppRoot() {
-  const { activeWorkspace } = useQuarry();
+  const { activeWorkspace, theme } = useQuarry();
 
   return (
     <>
@@ -19,6 +21,8 @@ export function AppRoot() {
       <EmailSignatureModal />
       <SettingsModal />
       <BulkOutreachModal />
+      <CommandPaletteModal />
+      <Toaster position="bottom-right" richColors theme={theme} />
     </>
   );
 }

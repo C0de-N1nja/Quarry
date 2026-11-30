@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const templateRegistry = require('../services/template-registry-service');
 const notionService = require('../services/notion-service');
+const bulkEmailService = require('../services/bulk-email-service');
 
 function getRequestNotionKey(req) {
   return req.headers['x-notion-key'] || null;
@@ -101,6 +102,25 @@ router.post('/render-bulk', (req, res) => {
     res.json({ success: true, channel, count: queue.length, queue });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/templates/email-status - Check Nodemailer SMTP configuration status
+router.get('/email-status', (req, res) => {
+  res.json({ success: true, ...bulkEmailService.getStatus() });
+});
+
+// POST /api/templates/send-bulk-email - Automatically send personalized emails via Nodemailer SMTP
+router.post('/send-bulk-email', async (req, res) => {
+  try {
+    const { leads, subject, body, delayMs, dryRun } = req.body || {};
+    if (!Array.isArray(leads) || leads.length === 0) {
+      return res.status(400).json({ success: false, error: 'leads array is required' });
+    }
+    const result = await bulkEmailService.sendBulk(leads, { subject, body, delayMs, dryRun });
+    res.json({ success: !result.error, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

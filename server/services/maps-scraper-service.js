@@ -679,6 +679,11 @@ class MapsScraperService {
         '-browser-pool-size', String(workerConcurrency)
       ];
 
+      // Enable authentic Google Maps reviews extraction when enabled (used to hydrate personalized previews)
+      if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
+        args.push('-extra-reviews');
+      }
+
       // Robust spawn execution with detached process group and SIGKILL cleanup
       await new Promise((resolve) => {
         let child;

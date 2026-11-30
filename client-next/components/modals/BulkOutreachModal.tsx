@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import {
   X,
@@ -84,6 +85,8 @@ export function BulkOutreachModal() {
   const [queueIndex, setQueueIndex] = useState(0);
   const [sentIds, setSentIds] = useState<Set<string | number>>(new Set());
   const [isCopied, setIsCopied] = useState(false);
+  const [smtpConfigured, setSmtpConfigured] = useState(false);
+  const [isAutoSendingEmail, setIsAutoSendingEmail] = useState(false);
 
   // Gather selected businesses from active scan or leads CRM
   const allCandidates: BusinessItem[] = [
@@ -107,6 +110,13 @@ export function BulkOutreachModal() {
             setDraftBody(activeTpl.body || '');
           }
         }
+      })
+      .catch(() => {});
+
+    fetch('/api/templates/email-status')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.success) setSmtpConfigured(Boolean(data.configured));
       })
       .catch(() => {});
   }, [isBulkOutreachModalOpen]);
@@ -177,8 +187,45 @@ export function BulkOutreachModal() {
     setIsSyncing(false);
     if (res.error) {
       setSyncSummary(`Error: ${res.error}`);
+      toast.error(`Bulk sync failed: ${res.error}`);
     } else {
-      setSyncSummary(`Generated ${res.generatedCount}/${res.total} unique preview links (${res.syncedCount} synced to Notion).`);
+      const msg = `Generated ${res.generatedCount}/${res.total} unique preview links (${res.syncedCount} synced to Notion).`;
+      setSyncSummary(msg);
+      toast.success(msg);
+    }
+  };
+
+  const handleAutoSendBulkEmail = async () => {
+    if (selectedBusinesses.length === 0) return;
+    setIsAutoSendingEmail(true);
+    try {
+      const res = await fetch('/api/templates/send-bulk-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leads: selectedBusinesses,
+          subject: draftSubject,
+          body: draftBody,
+          delayMs: 1500
+        })
+      });
+      const data = await res.json();
+      if (!data.configured) {
+        toast.warning('SMTP not configured yet. Add SMTP_HOST, SMTP_USER, and SMTP_PASS to .env to auto-send emails.');
+      } else if (data.sentCount > 0) {
+        toast.success(`Auto-sent ${data.sentCount} personalized emails (${data.skippedCount} skipped, ${data.failedCount} failed).`);
+        const newlySent = new Set(sentIds);
+        for (const r of (data.results || [])) {
+          if (r.status === 'sent') newlySent.add(r.leadId);
+        }
+        setSentIds(newlySent);
+      } else {
+        toast.info(`No emails sent (${data.skippedCount} leads had no email address).`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to run bulk email sender');
+    } finally {
+      setIsAutoSendingEmail(false);
     }
   };
 
@@ -491,14 +538,28 @@ export function BulkOutreachModal() {
                     </button>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={handleSendAndNext}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center gap-1.5 shadow-md"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Open in {channel.toUpperCase()} &amp; Mark Sent</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {channel === 'email' && (
+                      <button
+                        type="button"
+                        disabled={isAutoSendingEmail}
+                        onClick={handleAutoSendBulkEmail}
+                        className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 shadow-md disabled:opacity-50"
+                        title={smtpConfigured ? 'Send personalized emails to all selected leads via SMTP' : 'Configure SMTP in .env to enable auto-send'}
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>{isAutoSendingEmail ? 'Sending via SMTP...' : `Auto-Send All (${selectedBusinesses.length})`}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSendAndNext}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center gap-1.5 shadow-md"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Open in {channel.toUpperCase()} &amp; Mark Sent</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (

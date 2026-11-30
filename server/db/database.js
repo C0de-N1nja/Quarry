@@ -75,7 +75,8 @@ const leadColumns = [
   'business_id TEXT',
   'notion_page_id TEXT',
   'notion_page_url TEXT',
-  'preview_url TEXT'
+  'preview_url TEXT',
+  'reviews_json TEXT'
 ];
 
 for (const col of leadColumns) {

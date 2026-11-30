@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
+import Fuse from 'fuse.js';
 import { useQuarry } from '../context/QuarryContext';
 import { BusinessAvatar } from './BusinessAvatar';
 import { Star, CheckCircle, Search, Compass, Globe, AlertTriangle, Layers, CheckSquare, Square } from 'lucide-react';
@@ -28,29 +29,30 @@ export function BusinessListSidebar() {
 
   const businesses = searchResult?.businesses || [];
 
-  // Filter businesses by active filter chip and search query
-  const filtered = businesses.filter((b) => {
-    // Text search query
-    if (filterQuery.trim()) {
-      const q = filterQuery.toLowerCase();
-      const matchName = b.business_name.toLowerCase().includes(q);
-      const matchCat = b.category.toLowerCase().includes(q);
-      const matchPhone = b.phone && b.phone.includes(q);
-      if (!matchName && !matchCat && !matchPhone) return false;
-    }
+  const fuse = useMemo(() => new Fuse(businesses, {
+    keys: ['business_name', 'category', 'city', 'phone', 'address'],
+    threshold: 0.35
+  }), [businesses]);
 
-    // Filter Chips
-    if (filterChip === 'unreviewed') {
-      return !reviewedIds.has(b.id) && !b.is_reviewed;
-    }
-    if (filterChip === 'no_website') {
-      return b.has_no_website === true || b.has_no_website === 1 || !b.website;
-    }
-    if (filterChip === 'low_reviews') {
-      return (b.reviews_count || 0) < 20;
-    }
-    return true;
-  });
+  // Filter businesses using Fuse.js typo-tolerant fuzzy search + active filter chip
+  const filtered = useMemo(() => {
+    const base = filterQuery.trim()
+      ? fuse.search(filterQuery.trim()).map(r => r.item)
+      : businesses;
+
+    return base.filter((b) => {
+      if (filterChip === 'unreviewed') {
+        return !reviewedIds.has(b.id) && !b.is_reviewed;
+      }
+      if (filterChip === 'no_website') {
+        return b.has_no_website === true || b.has_no_website === 1 || !b.website;
+      }
+      if (filterChip === 'low_reviews') {
+        return (b.reviews_count || 0) < 20;
+      }
+      return true;
+    });
+  }, [businesses, filterQuery, fuse, filterChip, reviewedIds]);
 
   const totalCount = businesses.length;
   const reviewedCount = businesses.filter(b => reviewedIds.has(b.id) || b.is_reviewed).length;

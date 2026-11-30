@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessAvatar } from './BusinessAvatar';
 import { PitchStudio } from './PitchStudio';
@@ -49,6 +50,7 @@ export function BusinessDetailPanel() {
   const handlePushToLeads = async () => {
     await pushToLeads(b);
     setIsPushed(true);
+    toast.success(`Saved ${b.business_name} to Leads CRM`);
     setTimeout(() => setIsPushed(false), 2000);
   };
 
@@ -59,10 +61,13 @@ export function BusinessDetailPanel() {
     setIsSyncingNotion(false);
     if (res.error) {
       setNotionStatusNotice(`Sync failed: ${res.error}`);
+      toast.error(`Notion sync failed: ${res.error}`);
     } else if (res.synced) {
       setNotionStatusNotice(`Synced to Notion (${res.businessId}) and preview link generated`);
+      toast.success(`Synced ${b.business_name} to Notion (${res.businessId})`);
     } else {
       setNotionStatusNotice(`Preview link generated locally (${res.businessId}) - add Notion key in Settings to sync`);
+      toast.info(`Preview link generated locally (${res.businessId})`);
     }
     setTimeout(() => setNotionStatusNotice(null), 6000);
   };
@@ -71,6 +76,7 @@ export function BusinessDetailPanel() {
     if (!b.preview_url) return;
     navigator.clipboard.writeText(b.preview_url);
     setIsPreviewCopied(true);
+    toast.success('Copied personalized preview URL');
     setTimeout(() => setIsPreviewCopied(false), 2000);
   };
 
