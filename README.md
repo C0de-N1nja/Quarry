@@ -106,4 +106,4 @@ npm run dev
 
 ## License
 
-This project is licensed under the **MIT License**. Free to use and customize
+This project is licensed under the **MIT License**. Free to use and customize.
