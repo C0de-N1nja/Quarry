@@ -27,6 +27,8 @@ export interface BusinessItem {
   notion_page_id?: string;
   notion_page_url?: string;
   preview_url?: string;
+  preview_opens?: number;
+  last_opened_at?: string | null;
   executive_summary?: string;
   pitch_angle?: string;
   targets?: string[];

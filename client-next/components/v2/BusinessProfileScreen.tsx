@@ -215,11 +215,25 @@ export function BusinessProfileScreen({
           <div className="q-card rounded-2xl p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold" style={{ color: 'var(--q-ink)' }}>
-                  Personalized Website Preview Link
+                <h2 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--q-ink)' }}>
+                  <span>Personalized Website Preview Link</span>
+                  {(Number(business.preview_opens) || 0) > 0 && (
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                      style={{
+                        backgroundColor: (Number(business.preview_opens) || 0) >= 2 ? 'var(--q-danger-soft)' : 'var(--q-warn-soft)',
+                        color: (Number(business.preview_opens) || 0) >= 2 ? 'var(--q-danger)' : 'var(--q-warn)',
+                        border: `1px solid ${(Number(business.preview_opens) || 0) >= 2 ? 'var(--q-danger-border)' : 'var(--q-warn-border)'}`
+                      }}
+                    >
+                      {(Number(business.preview_opens) || 0) >= 2 ? `Opened ${business.preview_opens}x — Hot` : 'Opened 1x'}
+                    </span>
+                  )}
                 </h2>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--q-muted)' }}>
-                  Syncs this business to Notion and creates a unique 14-day expiring template preview.
+                  {business.last_opened_at
+                    ? `Last opened by client: ${new Date(business.last_opened_at).toLocaleString()}`
+                    : 'Syncs this business to Notion and creates a unique 14-day expiring template preview.'}
                 </p>
               </div>
               <button

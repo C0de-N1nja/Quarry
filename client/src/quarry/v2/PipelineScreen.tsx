@@ -54,9 +54,23 @@ export function PipelineScreen({ onInspect }: PipelineScreenProps) {
                     {b.category} · {b.city || 'Local'} · {b.rating}★
                   </div>
                   <div className="flex items-center justify-between mt-2.5 pt-2" style={{ borderTop: '1px solid var(--q-border)' }}>
-                    <span className="text-[10px] font-mono" style={{ color: b.preview_url ? 'var(--q-ok)' : 'var(--q-muted)' }}>
-                      {b.preview_url ? 'Preview live' : 'No preview'}
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(Number(b.preview_opens) || 0) > 0 ? (
+                        <span
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full"
+                          style={{
+                            backgroundColor: (Number(b.preview_opens) || 0) >= 2 ? 'var(--q-danger-soft)' : 'var(--q-warn-soft)',
+                            color: (Number(b.preview_opens) || 0) >= 2 ? 'var(--q-danger)' : 'var(--q-warn)'
+                          }}
+                        >
+                          {(Number(b.preview_opens) || 0) >= 2 ? `Opened ${b.preview_opens}x — Hot` : 'Opened 1x'}
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-mono" style={{ color: b.preview_url ? 'var(--q-ok)' : 'var(--q-muted)' }}>
+                          {b.preview_url ? 'Preview live' : 'No preview'}
+                        </span>
+                      )}
+                    </div>
                     {col.id === 'new' && (
                       <button
                         type="button"

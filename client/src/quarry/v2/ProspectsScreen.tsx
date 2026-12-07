@@ -22,7 +22,9 @@ import {
   CloudUpload,
   FileSpreadsheet,
   Plus,
-  ExternalLink
+  ExternalLink,
+  RefreshCw,
+  Eye
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -52,7 +54,8 @@ export function ProspectsScreen({
     toggleBulkSelect,
     selectAllBulk,
     clearBulkSelection,
-    bulkSyncPreviews
+    bulkSyncPreviews,
+    syncPreviewOpens
   } = useQuarry();
 
   // Merge saved DB leads + current scan results (deduplicated by id)
@@ -68,9 +71,10 @@ export function ProspectsScreen({
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [nicheFilter, setNicheFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_email' | 'preview_live'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_email' | 'preview_live' | 'opened'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
+  const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
 
   const uniqueCities = useMemo(() => {
     const set = new Set<string>();
@@ -101,6 +105,7 @@ export function ProspectsScreen({
       if (quickFilter === 'no_website' && !hasNoWeb) return false;
       if (quickFilter === 'has_email' && !b.email) return false;
       if (quickFilter === 'preview_live' && !b.preview_url) return false;
+      if (quickFilter === 'opened' && !(Number(b.preview_opens) > 0)) return false;
       return true;
     });
   }, [allProspects, fuse, query, cityFilter, nicheFilter, quickFilter]);
@@ -108,6 +113,7 @@ export function ProspectsScreen({
   const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const emailCount = allProspects.filter(b => Boolean(b.email)).length;
   const previewCount = allProspects.filter(b => Boolean(b.preview_url)).length;
+  const openedCount = allProspects.filter(b => Number(b.preview_opens) > 0).length;
   const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
 
   const allVisibleSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
@@ -244,28 +250,47 @@ export function ProspectsScreen({
       )
     }),
     columnHelper.accessor('preview_url', {
-      header: 'Preview',
+      header: 'Preview & Opens',
       cell: ({ row }) => {
         const url = row.original.preview_url;
-        return url ? (
-          <a
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap hover:underline"
-            style={{ backgroundColor: 'var(--q-accent-soft)', color: 'var(--q-accent)', border: '1px solid var(--q-accent-border)' }}
-          >
-            <span>Live link</span>
-            <ExternalLink className="w-2.5 h-2.5" />
-          </a>
-        ) : (
-          <span
-            className="text-[11px] font-medium px-2 py-0.5 rounded-full"
-            style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)', border: '1px solid var(--q-border)' }}
-          >
-            None
-          </span>
+        const opens = Number(row.original.preview_opens) || 0;
+        const isHot = opens >= 2;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {opens > 0 && (
+              <span
+                className="text-[11px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap"
+                style={{
+                  backgroundColor: isHot ? 'var(--q-danger-soft)' : 'var(--q-warn-soft)',
+                  color: isHot ? 'var(--q-danger)' : 'var(--q-warn)',
+                  border: `1px solid ${isHot ? 'var(--q-danger-border)' : 'var(--q-warn-border)'}`
+                }}
+              >
+                <Eye className="w-2.5 h-2.5" />
+                <span>{isHot ? `Opened ${opens}x — Hot` : `Opened 1x`}</span>
+              </span>
+            )}
+            {url ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 whitespace-nowrap hover:underline"
+                style={{ backgroundColor: 'var(--q-accent-soft)', color: 'var(--q-accent)', border: '1px solid var(--q-accent-border)' }}
+              >
+                <span>Live link</span>
+                <ExternalLink className="w-2.5 h-2.5" />
+              </a>
+            ) : opens === 0 ? (
+              <span
+                className="text-[11px] font-medium px-2 py-0.5 rounded-full"
+                style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)', border: '1px solid var(--q-border)' }}
+              >
+                None
+              </span>
+            ) : null}
+          </div>
         );
       }
     }),
@@ -339,6 +364,19 @@ export function ProspectsScreen({
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={isRefreshingOpens}
+            onClick={async () => {
+              setIsRefreshingOpens(true);
+              await syncPreviewOpens(false);
+              setIsRefreshingOpens(false);
+            }}
+            className="q-btn h-8 px-3 rounded-[9px] text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingOpens ? 'animate-spin' : ''}`} />
+            <span>Refresh opens</span>
+          </button>
           <button
             type="button"
             onClick={() => window.open('/api/export?format=csv', '_blank')}
@@ -420,6 +458,7 @@ export function ProspectsScreen({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `All (${allProspects.length})` },
+            { id: 'opened', label: `Opened (${openedCount})` },
             { id: 'no_website', label: `No website (${noWebCount})` },
             { id: 'has_email', label: `Has email (${emailCount})` },
             { id: 'preview_live', label: `Preview live (${previewCount})` }

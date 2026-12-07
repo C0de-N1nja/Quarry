@@ -350,6 +350,16 @@ class NotionService {
         properties[colName] = { rich_text: toRichText(serialized) };
         continue;
       }
+
+      // 16. Preview Opens & Last Opened (tracking)
+      if (/preview\s*opens?|opens?\s*count|views/.test(nameLower) && type === 'number' && typeof lead.preview_opens === 'number') {
+        properties[colName] = { number: lead.preview_opens };
+        continue;
+      }
+      if (/last\s*opened|last\s*viewed/.test(nameLower) && type === 'date' && lead.last_opened_at) {
+        properties[colName] = { date: { start: lead.last_opened_at } };
+        continue;
+      }
     }
 
     return properties;
@@ -697,6 +707,111 @@ class NotionService {
     } catch (err) {
       return { configured: true, activeRegion: null, error: err.message };
     }
+  }
+
+  /**
+   * Ensures "Preview Opens" (number) and "Last Opened" (date) columns exist on the Notion Leads DB.
+   * Safe no-op if already present or if Notion token is not configured.
+   */
+  async ensureTrackingColumns(leadsDbId, schemaProps, tokenOverride = null) {
+    const hasOpens = Object.entries(schemaProps || {}).some(
+      ([name, def]) => def.type === 'number' && /preview\s*opens?|opens?\s*count|views/i.test(name)
+    );
+    const hasLastOpened = Object.entries(schemaProps || {}).some(
+      ([name, def]) => def.type === 'date' && /last\s*opened|last\s*viewed/i.test(name)
+    );
+    if (hasOpens && hasLastOpened) return schemaProps;
+
+    const toAdd = {};
+    if (!hasOpens) toAdd['Preview Opens'] = { number: { format: 'number' } };
+    if (!hasLastOpened) toAdd['Last Opened'] = { date: {} };
+
+    try {
+      const updated = await this.notionRequest(`/databases/${leadsDbId}`, {
+        method: 'PATCH',
+        token: tokenOverride,
+        body: { properties: toAdd }
+      });
+      return updated?.properties || schemaProps;
+    } catch (_) {
+      return schemaProps;
+    }
+  }
+
+  /**
+   * Syncs Preview Opens & Last Opened timestamps from Notion Leads DB into local SQLite.
+   * Matches leads by notion_page_id or business_id.
+   */
+  async syncPreviewOpens({ token = null, databaseId = null } = {}) {
+    const resolvedToken = this.resolveToken(token);
+    if (!resolvedToken) {
+      return { configured: false, synced: false, updatedCount: 0, hotCount: 0, updates: [] };
+    }
+
+    const leadsDbId = databaseId || await this.discoverDatabaseId('leads', resolvedToken);
+    if (!leadsDbId) {
+      return { configured: true, synced: false, updatedCount: 0, hotCount: 0, updates: [], error: 'Leads database not found in Notion' };
+    }
+
+    let schemaProps = await this.getDatabaseSchema(leadsDbId, resolvedToken);
+    schemaProps = await this.ensureTrackingColumns(leadsDbId, schemaProps, resolvedToken);
+
+    const opensCol = Object.entries(schemaProps || {}).find(
+      ([name, def]) => def.type === 'number' && /preview\s*opens?|opens?\s*count|views/i.test(name)
+    )?.[0];
+    const lastOpenedCol = Object.entries(schemaProps || {}).find(
+      ([name, def]) => def.type === 'date' && /last\s*opened|last\s*viewed/i.test(name)
+    )?.[0];
+    const bidCol = Object.entries(schemaProps || {}).find(
+      ([name, def]) => def.type === 'rich_text' && /business\s*id/i.test(name)
+    )?.[0];
+
+    if (!opensCol) {
+      return { configured: true, synced: true, updatedCount: 0, hotCount: 0, updates: [] };
+    }
+
+    const res = await this.notionRequest(`/databases/${leadsDbId}/query`, {
+      method: 'POST',
+      token: resolvedToken,
+      body: {
+        filter: { property: opensCol, number: { greater_than: 0 } },
+        page_size: 100
+      }
+    });
+
+    const updates = [];
+    const updateStmt = db.prepare(`
+      UPDATE leads
+      SET preview_opens = ?, last_opened_at = COALESCE(?, last_opened_at)
+      WHERE notion_page_id = ? OR business_id = ?
+    `);
+
+    for (const page of (res.results || [])) {
+      const props = page.properties || {};
+      const opens = Number(props[opensCol]?.number) || 0;
+      const lastOpenedAt = lastOpenedCol ? (props[lastOpenedCol]?.date?.start || null) : null;
+      const bid = bidCol ? this.extractPlainText(props[bidCol]?.rich_text) : null;
+
+      if (opens > 0) {
+        const info = updateStmt.run(opens, lastOpenedAt, page.id, bid || '');
+        updates.push({
+          notionPageId: page.id,
+          businessId: bid,
+          previewOpens: opens,
+          lastOpenedAt,
+          matchedLocal: info.changes > 0
+        });
+      }
+    }
+
+    const hotCount = updates.filter(u => u.previewOpens >= 2).length;
+    return {
+      configured: true,
+      synced: true,
+      updatedCount: updates.length,
+      hotCount,
+      updates
+    };
   }
 }
 

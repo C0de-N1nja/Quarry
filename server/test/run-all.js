@@ -2121,6 +2121,31 @@ async function run() {
     assert.strictEqual(dryRes.results[0].previewUrl, 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-100AAA');
   });
 
+  // Test 57: Preview Opens & Last Opened tracking schema + syncPreviewOpens fallback
+  await testAsync('Preview open tracking columns exist in SQLite and syncPreviewOpens handles unconfigured state cleanly', async () => {
+    const notionService = require('../services/notion-service');
+    const cols = db.prepare('PRAGMA table_info(leads)').all().map(c => c.name);
+    assert(cols.includes('preview_opens'), 'leads table must include preview_opens');
+    assert(cols.includes('last_opened_at'), 'leads table must include last_opened_at');
+
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE leads SET preview_opens = ?, last_opened_at = ? WHERE id = ?').run(3, nowIso, testLeadId);
+    const updated = db.prepare('SELECT preview_opens, last_opened_at FROM leads WHERE id = ?').get(testLeadId);
+    assert.strictEqual(updated.preview_opens, 3);
+    assert.strictEqual(updated.last_opened_at, nowIso);
+
+    const prevKey = process.env.NOTION_API_KEY;
+    delete process.env.NOTION_API_KEY;
+    try {
+      const res = await notionService.syncPreviewOpens();
+      assert.strictEqual(res.configured, false);
+      assert.strictEqual(res.synced, false);
+      assert.strictEqual(res.updatedCount, 0);
+    } finally {
+      if (prevKey !== undefined) process.env.NOTION_API_KEY = prevKey;
+    }
+  });
+
 // Cleanup test lead
   Mockup.deleteByLeadId(testLeadId);
   db.prepare('DELETE FROM leads WHERE id = ?').run(testLeadId);

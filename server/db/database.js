@@ -76,6 +76,8 @@ const leadColumns = [
   'notion_page_id TEXT',
   'notion_page_url TEXT',
   'preview_url TEXT',
+  'preview_opens INTEGER DEFAULT 0',
+  'last_opened_at TEXT',
   'reviews_json TEXT'
 ];
 

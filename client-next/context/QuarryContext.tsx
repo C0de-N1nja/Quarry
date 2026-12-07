@@ -147,6 +147,12 @@ interface QuarryContextType {
     generatedCount: number;
     error?: string;
   }>;
+  syncPreviewOpens: (silent?: boolean) => Promise<{
+    synced: boolean;
+    updatedCount: number;
+    hotCount: number;
+    error?: string;
+  }>;
 
   // Find Business Details (Single & Batch Live Research)
   isOsinting: boolean;
@@ -237,6 +243,8 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     notion_page_id: item.notion_page_id,
     notion_page_url: item.notion_page_url,
     preview_url: item.preview_url,
+    preview_opens: Number(item.preview_opens) || 0,
+    last_opened_at: item.last_opened_at || null,
     executive_summary: `${name} is an active local provider with strong ${rating}★ reputation across ${reviews} authentic Google reviews. However, the operation currently lacks dedicated digital funnel infrastructure, causing high-intent local requests to leak to higher-ranked competitors.`,
     pitch_angle: hasNoWeb
       ? 'Website Absence & AI Voice Search Displacement Angle (ChatGPT/Perplexity recommends competitors)'
@@ -384,7 +392,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           business_id: l.business_id,
           notion_page_id: l.notion_page_id,
           notion_page_url: l.notion_page_url,
-          preview_url: l.preview_url
+          preview_url: l.preview_url,
+          preview_opens: Number(l.preview_opens) || 0,
+          last_opened_at: l.last_opened_at || null
         }));
         if (loadedLeads.length > 0) {
           setLeads(loadedLeads);
@@ -415,7 +425,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       business_id: l.business_id,
       notion_page_id: l.notion_page_id,
       notion_page_url: l.notion_page_url,
-      preview_url: l.preview_url
+      preview_url: l.preview_url,
+      preview_opens: Number(l.preview_opens) || 0,
+      last_opened_at: l.last_opened_at || null
     });
   }, []);
 
@@ -936,6 +948,62 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notionApiKey]);
 
+  const syncPreviewOpens = useCallback(async (silent = false) => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (notionApiKey.trim()) headers['x-notion-key'] = notionApiKey.trim();
+
+      const res = await fetch('/api/notion/sync-opens', { method: 'POST', headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (!silent) toast.error(data.error || 'Could not refresh preview opens');
+        return { synced: false, updatedCount: 0, hotCount: 0, error: data.error };
+      }
+
+      if (Array.isArray(data.updates) && data.updates.length > 0) {
+        const byBid = new Map<string, any>();
+        const byPageId = new Map<string, any>();
+        for (const u of data.updates) {
+          if (u.businessId) byBid.set(u.businessId, u);
+          if (u.notionPageId) byPageId.set(u.notionPageId, u);
+        }
+
+        const patchOpens = (list: BusinessItem[]) => list.map(item => {
+          const hit = (item.business_id && byBid.get(item.business_id))
+            || (item.notion_page_id && byPageId.get(item.notion_page_id));
+          if (!hit) return item;
+          return {
+            ...item,
+            preview_opens: hit.previewOpens,
+            last_opened_at: hit.lastOpenedAt || item.last_opened_at
+          };
+        });
+
+        setSearchResult(prev => prev ? { ...prev, businesses: patchOpens(prev.businesses) } : null);
+        setLeads(prev => patchOpens(prev));
+      }
+
+      if (!silent) {
+        if (!data.configured) {
+          toast.info('Connect Notion in Settings to track client preview opens.');
+        } else if (data.updatedCount > 0) {
+          toast.success(`${data.updatedCount} prospect(s) opened their preview (${data.hotCount} hot)`);
+        } else {
+          toast.info('No preview opens recorded yet.');
+        }
+      }
+
+      return {
+        synced: Boolean(data.synced),
+        updatedCount: data.updatedCount || 0,
+        hotCount: data.hotCount || 0
+      };
+    } catch (err: any) {
+      if (!silent) toast.error(err?.message || 'Failed to refresh preview opens');
+      return { synced: false, updatedCount: 0, hotCount: 0, error: err?.message };
+    }
+  }, [notionApiKey]);
+
   const closeResearchModal = useCallback(() => {
     setResearchState(prev => (prev ? { ...prev, isOpen: false } : null));
   }, []);
@@ -1354,6 +1422,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         isBulkOutreachModalOpen,
         setIsBulkOutreachModalOpen,
         bulkSyncPreviews,
+        syncPreviewOpens,
         isOsinting,
         researchState,
         closeResearchModal,

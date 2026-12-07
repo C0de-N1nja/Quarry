@@ -67,3 +67,6 @@ server/test/fixtures/
 
 # Proprietary Niche Website Templates (kept local, never pushed to GitHub)
 templates/
+
+# Graphify code map
+graphify-out/

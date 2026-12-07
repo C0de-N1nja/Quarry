@@ -112,4 +112,29 @@ router.post('/verify-token', (req, res) => {
   }
 });
 
+// POST /api/notion/sync-opens - Pull Preview Opens & Last Opened from Notion into SQLite
+router.post('/sync-opens', async (req, res) => {
+  try {
+    const { databaseId } = req.body || {};
+    const result = await notionService.syncPreviewOpens({
+      token: getRequestNotionKey(req),
+      databaseId
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message || 'Failed to sync preview opens' });
+  }
+});
+
+router.get('/sync-opens', async (req, res) => {
+  try {
+    const result = await notionService.syncPreviewOpens({
+      token: getRequestNotionKey(req)
+    });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message || 'Failed to sync preview opens' });
+  }
+});
+
 module.exports = router;
