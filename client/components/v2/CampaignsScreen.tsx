@@ -13,6 +13,10 @@ import {
   CheckCircle2,
   Sparkles,
   Download,
+  Users,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -73,6 +77,8 @@ export function CampaignsScreen({
   const [goalCount, setGoalCount] = useState('25');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [campaignLeadsMap, setCampaignLeadsMap] = useState<Record<number, any[]>>({});
 
   const loadCampaigns = async () => {
     try {
@@ -166,7 +172,28 @@ export function CampaignsScreen({
   const fetchCampaignLeads = async (campaignId: number) => {
     const res = await fetch(`/api/campaigns/${campaignId}/leads`);
     const data = await res.json();
-    return Array.isArray(data?.leads) ? data.leads : [];
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || 'Could not load campaign leads');
+    }
+    const list = Array.isArray(data?.leads) ? data.leads : [];
+    setCampaignLeadsMap(prev => ({ ...prev, [campaignId]: list }));
+    return list;
+  };
+
+  const toggleViewLeads = async (c: CampaignItem) => {
+    if (expandedId === c.id) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId(c.id);
+    setBusyId(c.id);
+    try {
+      await fetchCampaignLeads(c.id);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to load campaign leads');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleVerifyCampaign = async (c: CampaignItem) => {
@@ -500,6 +527,17 @@ export function CampaignsScreen({
                   <button
                     type="button"
                     disabled={isBusy || s.total_leads === 0}
+                    onClick={() => toggleViewLeads(c)}
+                    className="q-btn h-8 px-3 rounded-[7px] text-xs font-medium flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>{expandedId === c.id ? 'Hide Leads' : `View Leads (${s.total_leads})`}</span>
+                    {expandedId === c.id ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy || s.total_leads === 0}
                     onClick={() => handleStartOutreach(c)}
                     className="q-cta h-8 px-3.5 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 ml-auto disabled:opacity-40"
                   >
@@ -507,6 +545,78 @@ export function CampaignsScreen({
                     <span>Start Outreach</span>
                   </button>
                 </div>
+
+                {expandedId === c.id && (
+                  <div className="pt-3 overflow-x-auto" style={{ borderTop: '1px solid var(--q-border)' }}>
+                    {(campaignLeadsMap[c.id] || []).length > 0 ? (
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr style={{ color: 'var(--q-muted)', borderBottom: '1px solid var(--q-border)' }}>
+                            <th className="py-2 pr-3 font-medium">Business</th>
+                            <th className="py-2 px-3 font-medium">Rating</th>
+                            <th className="py-2 px-3 font-medium">Website</th>
+                            <th className="py-2 px-3 font-medium">Phone</th>
+                            <th className="py-2 px-3 font-medium">Email</th>
+                            <th className="py-2 px-3 font-medium">Preview</th>
+                            <th className="py-2 pl-3 font-medium">Stage</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(campaignLeadsMap[c.id] || []).map((lead: any) => (
+                            <tr key={lead.id} style={{ borderBottom: '1px solid var(--q-border)' }}>
+                              <td className="py-2 pr-3 font-medium" style={{ color: 'var(--q-ink)' }}>
+                                {lead.business_name}
+                              </td>
+                              <td className="py-2 px-3 font-mono" style={{ color: 'var(--q-muted)' }}>
+                                {lead.rating ? `${Number(lead.rating).toFixed(1)}★ (${lead.reviews_count || 0})` : '—'}
+                              </td>
+                              <td className="py-2 px-3">
+                                {lead.website && !lead.has_no_website ? (
+                                  <a href={lead.website} target="_blank" rel="noreferrer" className="underline" style={{ color: 'var(--q-ink)' }}>
+                                    Has site
+                                  </a>
+                                ) : (
+                                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--q-danger-soft, rgba(239,68,68,0.1))', color: 'var(--q-danger)' }}>
+                                    No website
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 font-mono" style={{ color: 'var(--q-muted)' }}>
+                                {lead.phone || '—'}
+                              </td>
+                              <td className="py-2 px-3" style={{ color: 'var(--q-muted)' }}>
+                                {lead.email || '—'}
+                              </td>
+                              <td className="py-2 px-3">
+                                {lead.preview_url ? (
+                                  <a
+                                    href={lead.preview_url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 font-medium underline"
+                                    style={{ color: 'var(--q-ok)' }}
+                                  >
+                                    <span>Open{lead.preview_opens > 0 ? ` (${lead.preview_opens}x)` : ''}</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                ) : (
+                                  <span style={{ color: 'var(--q-muted)' }}>Not generated</span>
+                                )}
+                              </td>
+                              <td className="py-2 pl-3 capitalize" style={{ color: 'var(--q-muted)' }}>
+                                {String(lead.status || 'new').replace('_', ' ')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <div className="py-4 text-center text-xs" style={{ color: 'var(--q-muted)' }}>
+                        Loading campaign leads...
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

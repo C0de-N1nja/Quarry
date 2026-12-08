@@ -159,7 +159,7 @@ class Campaign {
   static getLeads(campaignId) {
     return db.prepare(`
       SELECT l.*,
-        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY is_primary DESC, id ASC LIMIT 1) AS email
+        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY id ASC LIMIT 1) AS email
       FROM leads l
       WHERE l.campaign_id = ? AND COALESCE(l.is_test, 0) = 0
       ORDER BY l.id DESC
