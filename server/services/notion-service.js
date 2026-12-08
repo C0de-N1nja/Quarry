@@ -351,12 +351,12 @@ class NotionService {
         continue;
       }
 
-      // 16. Preview Opens & Last Opened (tracking)
-      if (/preview\s*opens?|opens?\s*count|views/.test(nameLower) && type === 'number' && typeof lead.preview_opens === 'number') {
+      // 16. Preview Opens & Last Opened (tracking — never match "Reviews"!)
+      if (/^(preview\s*opens?|opens?\s*count|page\s*views?)$/i.test(nameLower) && type === 'number' && typeof lead.preview_opens === 'number') {
         properties[colName] = { number: lead.preview_opens };
         continue;
       }
-      if (/last\s*opened|last\s*viewed/.test(nameLower) && type === 'date' && lead.last_opened_at) {
+      if (/^(last\s*opened|last\s*viewed)$/i.test(nameLower) && type === 'date' && lead.last_opened_at) {
         properties[colName] = { date: { start: lead.last_opened_at } };
         continue;
       }
@@ -715,10 +715,10 @@ class NotionService {
    */
   async ensureTrackingColumns(leadsDbId, schemaProps, tokenOverride = null) {
     const hasOpens = Object.entries(schemaProps || {}).some(
-      ([name, def]) => def.type === 'number' && /preview\s*opens?|opens?\s*count|views/i.test(name)
+      ([name, def]) => def.type === 'number' && /^(preview\s*opens?|opens?\s*count|page\s*views?)$/i.test(name.trim())
     );
     const hasLastOpened = Object.entries(schemaProps || {}).some(
-      ([name, def]) => def.type === 'date' && /last\s*opened|last\s*viewed/i.test(name)
+      ([name, def]) => def.type === 'date' && /^(last\s*opened|last\s*viewed)$/i.test(name.trim())
     );
     if (hasOpens && hasLastOpened) return schemaProps;
 
@@ -760,10 +760,10 @@ class NotionService {
     let schemaProps = await this.ensureTrackingColumns(leadsDbId, rawSchema?.properties || {}, resolvedToken);
 
     const opensCol = Object.entries(schemaProps || {}).find(
-      ([name, def]) => def.type === 'number' && /preview\s*opens?|opens?\s*count|views/i.test(name)
+      ([name, def]) => def.type === 'number' && /^(preview\s*opens?|opens?\s*count|page\s*views?)$/i.test(name.trim())
     )?.[0];
     const lastOpenedCol = Object.entries(schemaProps || {}).find(
-      ([name, def]) => def.type === 'date' && /last\s*opened|last\s*viewed/i.test(name)
+      ([name, def]) => def.type === 'date' && /^(last\s*opened|last\s*viewed)$/i.test(name.trim())
     )?.[0];
     const bidCol = Object.entries(schemaProps || {}).find(
       ([name, def]) => def.type === 'rich_text' && /business\s*id/i.test(name)
