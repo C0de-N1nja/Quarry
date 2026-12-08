@@ -1069,7 +1069,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch(`/api/osint/${encodeURIComponent(String(business.id))}${force ? '?force=true' : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ force })
+        body: JSON.stringify({ force, businessName: business.business_name })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {

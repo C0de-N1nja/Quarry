@@ -19,7 +19,10 @@ class OsintController {
   async enrichLead(req, res) {
     try {
       const leadId = req.params.leadId;
-      const lead = Lead.findById(leadId);
+      let lead = Lead.findById(leadId);
+      if (!lead && req.body?.businessName) {
+        lead = db.prepare('SELECT * FROM leads WHERE business_name = ? LIMIT 1').get(String(req.body.businessName).trim());
+      }
       if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
 
       const forceRefresh = req.query.force === 'true' || req.body?.force === true;
@@ -27,9 +30,9 @@ class OsintController {
       // Run deep social verification & contact enrichment
       const result = await osintService.enrichLead(lead, null, { forceRefresh });
 
-      const updatedLead = Lead.findById(leadId);
+      const updatedLead = Lead.findById(lead.id);
       const Contact = require('../models/Contact');
-      const contact = Contact.findByLeadId(leadId);
+      const contact = Contact.findByLeadId(lead.id);
       res.json({
         success: true,
         lead: updatedLead,
