@@ -1186,10 +1186,13 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     });
 
     try {
+      const businessNames = initialItems
+        .map(it => it.businessName)
+        .filter(n => n && !n.startsWith('Business #'));
       const res = await fetch('/api/osint/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds, forceRefresh })
+        body: JSON.stringify({ leadIds, businessNames, forceRefresh })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {

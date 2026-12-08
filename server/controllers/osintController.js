@@ -102,6 +102,7 @@ class OsintController {
     try {
       const { 
         leadIds = [], 
+        businessNames = [],
         filter = 'all', 
         category = 'all', 
         tier = null, 
@@ -115,9 +116,20 @@ class OsintController {
       } = req.body || {};
 
       let targets = [];
-      if (Array.isArray(leadIds) && leadIds.length > 0) {
-        targets = leadIds.map(id => Lead.findById(id)).filter(Boolean);
-      } else {
+      const cleanIds = Array.isArray(leadIds)
+        ? leadIds.filter(id => id !== null && id !== undefined && id !== '')
+        : [];
+      if (cleanIds.length > 0) {
+        targets = cleanIds.map(id => Lead.findById(id)).filter(Boolean);
+      }
+      if (targets.length === 0 && Array.isArray(businessNames) && businessNames.length > 0) {
+        const cleanNames = businessNames.map(n => String(n || '').trim()).filter(Boolean);
+        if (cleanNames.length > 0) {
+          const placeholders = cleanNames.map(() => '?').join(', ');
+          targets = db.prepare(`SELECT * FROM leads WHERE business_name IN (${placeholders})`).all(...cleanNames);
+        }
+      }
+      if (targets.length === 0 && cleanIds.length === 0 && (!Array.isArray(businessNames) || businessNames.length === 0)) {
         const parsedLimit = (limit === 'all' || !limit || parseInt(limit, 10) >= 5000) ? 50000 : Math.max(1, parseInt(limit, 10) || 50000);
         const finalTier = tier || (focusTier === 'gold' ? 'gold' : null);
         const finalBatchMode = batchMode || (focusTier === 'today' ? 'today' : null);

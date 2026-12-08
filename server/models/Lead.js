@@ -568,8 +568,11 @@ class Lead {
 
           // If duplicate version has more authentic details or backfills missing fields, upgrade!
           if (incomingScore > existingScore || (!existing.phone && item.phone) || (!existing.address && item.address) || (!existing.place_id && item.place_id) || (!existing.reviews_json && item.reviews_json)) {
-            Lead.update(existing.id, mergedFields);
+            const updatedRow = Lead.update(existing.id, mergedFields);
             upgradedCount++;
+            insertedLeads.push(updatedRow || { id: existing.id, ...existing, ...mergedFields });
+          } else {
+            insertedLeads.push(existing);
           }
         }
       }
