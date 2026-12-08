@@ -83,11 +83,13 @@ router.post('/preview-link', (req, res) => {
       });
     }
 
-    const resolvedBaseUrl = baseUrl || templateRegistry.matchTemplateForLead(lead).liveUrl;
+    const matchedTemplate = templateRegistry.matchTemplateForLead(lead);
+    const resolvedBaseUrl = baseUrl || matchedTemplate.liveUrl;
     const preview = previewLinkService.buildPreviewLink(lead, {
       baseUrl: resolvedBaseUrl,
       authMode,
-      ttlDays
+      ttlDays,
+      includeBusinessSlug: matchedTemplate.niche !== 'default'
     });
 
     if (lead.id) {

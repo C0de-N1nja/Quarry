@@ -495,7 +495,8 @@ class NotionService {
     const preview = previewLinkService.buildPreviewLink(lead, {
       baseUrl: resolvedBaseUrl,
       authMode: options.authMode,
-      ttlDays: options.ttlDays
+      ttlDays: options.ttlDays,
+      includeBusinessSlug: matchedTemplate.niche !== 'default'
     });
     const businessId = preview.businessId;
 

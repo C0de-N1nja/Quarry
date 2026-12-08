@@ -162,13 +162,17 @@ function decryptPreviewToken(token, options = {}) {
  */
 function buildPreviewLink(lead, options = {}) {
   const businessId = generateBusinessId(lead);
-  const baseUrl = String(options.baseUrl || process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '');
+  let baseUrl = String(options.baseUrl || process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '');
   const secret = options.secret || process.env.PREVIEW_SIGNING_SECRET;
   const authMode = options.authMode || (secret ? 'token' : 'businessId');
+  const nameSlug = String(lead.business_name || businessId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || businessId.toLowerCase();
+
+  if (options.includeBusinessSlug && !baseUrl.includes('?') && !baseUrl.endsWith(`/${nameSlug}`)) {
+    baseUrl = `${baseUrl}/${nameSlug}`;
+  }
 
   if (authMode === 'static') {
     const catSlug = String(lead.category || 'services').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'services';
-    const nameSlug = String(lead.business_name || businessId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || businessId.toLowerCase();
     return {
       url: `${baseUrl}/${catSlug}/${nameSlug}/`,
       businessId,
