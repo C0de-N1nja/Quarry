@@ -95,10 +95,9 @@ npm run dev
 - **Backend REST API (Express):** [http://localhost:5000](http://localhost:5000)
 
 ### Useful Scripts
-- `npm run dev` — Starts the Express backend (`server`) and Next.js frontend (`client-next`) concurrently.
+- `npm run dev` — Starts the Express backend (`server`) and Next.js frontend (`client`) concurrently.
 - `npm run dev:server` — Starts only the Express API server.
-- `npm run dev:client` — Starts only the Next.js frontend (`client-next`).
-- `npm run dev:vite-legacy` — Starts the legacy Vite client (`client`) if needed.
+- `npm run dev:client` — Starts only the Next.js frontend (`client`).
 - `npm run build:client` — Builds the Next.js frontend for production.
 - `npm run test:server` — Runs the backend & OSINT verification test suite (`node server/test/run-all.js`).
 
