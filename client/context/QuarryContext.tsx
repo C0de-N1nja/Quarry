@@ -587,12 +587,12 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Prefer leads matching the searched city/state/address first
+        // Only merge saved leads that actually match the searched city/address (never mix in other cities)
         const cityMatched = dbList.filter(l => {
           const hay = `${l.city || ''} ${l.address || ''}`.toLowerCase();
           return cityToken && hay.includes(cityToken);
         });
-        const candidates = cityMatched.length > 0 ? cityMatched : dbList;
+        const candidates = cityMatched;
 
         for (const l of candidates) {
           if (rawLeads.length >= Math.max(limit, foundTotal)) break;

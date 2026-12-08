@@ -665,7 +665,7 @@ class MapsScraperService {
       fs.writeFileSync(tempQueryFile, queries.join('\n') + '\n', 'utf8');
 
       const depth = parseInt(process.env.MAPS_DEPTH, 10) || (limit <= 250 ? 5 : (limit <= 1000 ? 8 : 10));
-      const timeoutMs = Math.max(180000, Math.min(600000, queries.length * 30000));
+      const timeoutMs = Math.max(240000, Math.min(600000, queries.length * 45000));
 
       // Dynamic hardware governor: adapts concurrency to user's CPU cores and RAM headroom
       const workerConcurrency = hardwareGovernor.getMapsConcurrency(queries.length);
@@ -752,7 +752,7 @@ class MapsScraperService {
           console.warn(`[MapsScraperService] Scraper binary exceeded timeout (${timeoutMs}ms). Terminating process...`);
           if (limitCheckInterval) clearInterval(limitCheckInterval);
           killProcessTreeGracefully(child, 2000);
-          resolve();
+          setTimeout(resolve, 2500);
         }, timeoutMs);
 
         child.on('error', err => {
