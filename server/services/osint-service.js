@@ -1089,6 +1089,26 @@ class OsintService {
   }
 
   /**
+   * Extract normalized phone candidates from HTML and profile bio text.
+   */
+  extractPhoneNumbers(htmlContent = '', extraText = '') {
+    const combined = `${String(extraText || '')} ${String(htmlContent || '').replace(/<[^>]+>/g, ' ')}`;
+    const matches = combined.match(/(?:\+?\d[\d\s\-().]{7,18}\d)/g) || [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of matches) {
+      const cleaned = raw.trim().replace(/\s+/g, ' ');
+      const digits = cleaned.replace(/\D/g, '');
+      if (digits.length >= 8 && digits.length <= 15 && !seen.has(digits)) {
+        seen.add(digits);
+        out.push(cleaned);
+      }
+      if (out.length >= 5) break;
+    }
+    return out;
+  }
+
+  /**
    * Verify candidate website: DNS lookup, HTTP response, check not parked, check business relevance
    */
   async verifyCandidateWebsite(url, lead) {

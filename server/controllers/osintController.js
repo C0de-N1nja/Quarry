@@ -179,9 +179,9 @@ class OsintController {
               // Immediately register active worker thread
               osintTelemetryService.updateLeadStep(jobId, lead.id, 'finding_profiles', 'Active worker thread assigned...');
 
-              // 45s timeout per lead to guarantee multi-engine search, profile bio inspection, and DNS verification complete
+              // 90s timeout per lead so multi-engine search, profile bio inspection, and DNS verification finish cleanly
               const timeoutPromise = new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Lead processing timed out after 45s')), 45000)
+                setTimeout(() => reject(new Error('Lead processing timed out after 90s')), 90000)
               );
 
               const resultPromise = osintService.enrichLead(lead, (step, message) => {
