@@ -924,6 +924,20 @@ class MapsScraperService {
         const inLocalPack = currentRank <= 3 ? 1 : 0;
         const isUnclaimed = (place.is_claimed === false || place.claimed === false || (isSocialOrNone && reviewsCount < 10)) ? 1 : 0;
 
+        // Extract up to 5 authentic Google Maps reviews when -extra-reviews is active
+        const rawReviewsArr = Array.isArray(place.user_reviews)
+          ? place.user_reviews
+          : (Array.isArray(place.user_reviews_extended) ? place.user_reviews_extended : []);
+        const parsedReviews = rawReviewsArr
+          .map(r => ({
+            author: String(r?.Name || r?.name || r?.author || 'Google Reviewer').trim(),
+            rating: Number(r?.Rating || r?.rating) || 5,
+            text: String(r?.Description || r?.description || r?.text || r?.comment || '').trim(),
+            when: String(r?.When || r?.when || r?.date || '').trim()
+          }))
+          .filter(r => r.text.length > 0)
+          .slice(0, 5);
+
         leads.push({
           business_name: title,
           website: rawWeb || null,
@@ -949,6 +963,7 @@ class MapsScraperService {
           instagram_url: socialUrls.instagram_url,
           rating: rating,
           reviews_count: reviewsCount,
+          reviews_json: parsedReviews.length > 0 ? JSON.stringify(parsedReviews) : null,
           maps_rank: currentRank,
           in_local_pack: inLocalPack,
           is_unclaimed: isUnclaimed,

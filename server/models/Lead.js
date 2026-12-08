@@ -391,7 +391,7 @@ class Lead {
     const insertStmt = db.prepare(`
       INSERT INTO leads (
         business_name, website, maps_link, phone, address, city, category,
-        rating, reviews_count, source, status, has_no_website, website_status, showcase_niche,
+        rating, reviews_count, reviews_json, source, status, has_no_website, website_status, showcase_niche,
         place_id, google_category, search_keyword, business_status,
         country, timezone, facebook_url, instagram_url,
         phone_e164, phone_type, carrier, maps_rank, in_local_pack, is_unclaimed,
@@ -399,7 +399,7 @@ class Lead {
       )
       VALUES (
         @business_name, @website, @maps_link, @phone, @address, @city, @category,
-        @rating, @reviews_count, @source, @status, @has_no_website, @website_status, @showcase_niche,
+        @rating, @reviews_count, @reviews_json, @source, @status, @has_no_website, @website_status, @showcase_niche,
         @place_id, @google_category, @search_keyword, @business_status,
         @country, @timezone, @facebook_url, @instagram_url,
         @phone_e164, @phone_type, @carrier, @maps_rank, @in_local_pack, @is_unclaimed,
@@ -491,6 +491,7 @@ class Lead {
             category: item.category || 'General',
             rating: item.rating !== undefined ? item.rating : 0,
             reviews_count: item.reviews_count !== undefined ? item.reviews_count : 0,
+            reviews_json: item.reviews_json ? (typeof item.reviews_json === 'string' ? item.reviews_json : JSON.stringify(item.reviews_json)) : null,
             source: item.source || 'manual',
             status: normalizeStage(item.status || STAGES.NEW),
             has_no_website: isSocialOrNone ? (item.has_no_website !== undefined ? item.has_no_website : 1) : 0,
@@ -538,6 +539,7 @@ class Lead {
             category: (item.category && item.category !== 'General') ? item.category : existing.category,
             rating: (item.rating && item.rating > (existing.rating || 0)) ? item.rating : existing.rating,
             reviews_count: (item.reviews_count && item.reviews_count > (existing.reviews_count || 0)) ? item.reviews_count : existing.reviews_count,
+            reviews_json: item.reviews_json || existing.reviews_json || null,
             maps_link: item.maps_link || existing.maps_link,
             has_no_website: mergedIsSocial ? (item.has_no_website !== undefined ? item.has_no_website : existing.has_no_website) : 0,
             website_status: !mergedIsSocial
@@ -580,7 +582,7 @@ class Lead {
   static update(id, fields = {}) {
     let {
       business_name, website, maps_link, phone, address, city, category, status,
-      rating, reviews_count,
+      rating, reviews_count, reviews_json,
       has_no_website, no_website_verified, website_status, showcase_niche,
       phone_type, carrier, phone_e164, deal_value, sequence_step,
       place_id, google_category, search_keyword, business_status,
@@ -634,6 +636,7 @@ class Lead {
           status = COALESCE(?, status),
           rating = COALESCE(?, rating),
           reviews_count = COALESCE(?, reviews_count),
+          reviews_json = COALESCE(?, reviews_json),
           has_no_website = COALESCE(?, has_no_website),
           no_website_verified = COALESCE(?, no_website_verified),
           website_status = COALESCE(?, website_status),
@@ -668,6 +671,7 @@ class Lead {
     `).run(
       business_name, website, maps_link, phone, address, city, category, status,
       rating, reviews_count,
+      reviews_json ? (typeof reviews_json === 'string' ? reviews_json : JSON.stringify(reviews_json)) : null,
       has_no_website, no_website_verified, website_status, showcase_niche,
       phone_type, carrier, phone_e164, deal_value, sequence_step,
       place_id, google_category, search_keyword, business_status,
