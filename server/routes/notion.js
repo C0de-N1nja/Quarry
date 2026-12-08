@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const notionService = require('../services/notion-service');
 const previewLinkService = require('../services/preview-link-service');
+const templateRegistry = require('../services/template-registry-service');
 const db = require('../db/database');
 
 // Helper: read per-request runtime override header
@@ -82,8 +83,9 @@ router.post('/preview-link', (req, res) => {
       });
     }
 
+    const resolvedBaseUrl = baseUrl || templateRegistry.matchTemplateForLead(lead).liveUrl;
     const preview = previewLinkService.buildPreviewLink(lead, {
-      baseUrl,
+      baseUrl: resolvedBaseUrl,
       authMode,
       ttlDays
     });

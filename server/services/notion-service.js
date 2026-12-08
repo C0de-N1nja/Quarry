@@ -1,5 +1,6 @@
 const db = require('../db/database');
 const previewLinkService = require('./preview-link-service');
+const templateRegistry = require('./template-registry-service');
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
@@ -485,8 +486,10 @@ class NotionService {
    */
   async pushLead(lead, options = {}) {
     const token = options.token || null;
+    const matchedTemplate = templateRegistry.matchTemplateForLead(lead, options.nicheOverride);
+    const resolvedBaseUrl = options.previewBaseUrl || matchedTemplate.liveUrl;
     const preview = previewLinkService.buildPreviewLink(lead, {
-      baseUrl: options.previewBaseUrl,
+      baseUrl: resolvedBaseUrl,
       authMode: options.authMode,
       ttlDays: options.ttlDays
     });
