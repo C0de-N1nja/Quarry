@@ -487,7 +487,11 @@ class NotionService {
   async pushLead(lead, options = {}) {
     const token = options.token || null;
     const matchedTemplate = templateRegistry.matchTemplateForLead(lead, options.nicheOverride);
-    const resolvedBaseUrl = options.previewBaseUrl || matchedTemplate.liveUrl;
+    const defaultShowcase = (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '');
+    const cleanOptBase = options.previewBaseUrl ? String(options.previewBaseUrl).trim().replace(/\/+$/, '') : '';
+    const resolvedBaseUrl = (matchedTemplate.niche !== 'default' && (!cleanOptBase || cleanOptBase === defaultShowcase))
+      ? matchedTemplate.liveUrl
+      : (cleanOptBase || matchedTemplate.liveUrl);
     const preview = previewLinkService.buildPreviewLink(lead, {
       baseUrl: resolvedBaseUrl,
       authMode: options.authMode,

@@ -839,12 +839,16 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       if (notionApiKey.trim()) {
         headers['x-notion-key'] = notionApiKey.trim();
       }
+      const trimmedBase = previewBaseUrl.trim().replace(/\/+$/, '');
+      const customBaseUrl = trimmedBase && trimmedBase !== 'https://quarry-showcase.vercel.app'
+        ? trimmedBase
+        : undefined;
       const res = await fetch('/api/notion/push-lead', {
         method: 'POST',
         headers,
         body: JSON.stringify({
           lead: business,
-          previewBaseUrl: previewBaseUrl.trim() || undefined
+          previewBaseUrl: customBaseUrl
         })
       });
       const data = await res.json();
