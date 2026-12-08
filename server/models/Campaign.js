@@ -1,0 +1,170 @@
+const db = require('../db/database');
+
+class Campaign {
+  static getStatsMap() {
+    const rows = db.prepare(`
+      SELECT
+        l.campaign_id,
+        COUNT(*) AS total_leads,
+        SUM(CASE WHEN l.has_no_website = 1 OR l.website IS NULL OR l.website = '' THEN 1 ELSE 0 END) AS no_website_leads,
+        SUM(CASE WHEN EXISTS (SELECT 1 FROM contacts c WHERE c.lead_id = l.id AND c.email IS NOT NULL AND c.email != '') THEN 1 ELSE 0 END) AS emails_found,
+        SUM(CASE WHEN l.preview_url IS NOT NULL AND l.preview_url != '' THEN 1 ELSE 0 END) AS preview_ready_leads,
+        SUM(CASE WHEN l.status IN ('messaged', 'replied', 'won') THEN 1 ELSE 0 END) AS contacted_leads,
+        SUM(CASE WHEN COALESCE(l.preview_opens, 0) > 0 THEN 1 ELSE 0 END) AS opened_leads,
+        SUM(COALESCE(l.preview_opens, 0)) AS total_opens,
+        SUM(CASE WHEN l.status = 'won' THEN 1 ELSE 0 END) AS won_leads,
+        SUM(CASE WHEN l.follow_up_at IS NOT NULL AND l.follow_up_at <= date('now') AND l.status NOT IN ('won', 'lost') THEN 1 ELSE 0 END) AS follow_up_due
+      FROM leads l
+      WHERE l.campaign_id IS NOT NULL AND COALESCE(l.is_test, 0) = 0
+      GROUP BY l.campaign_id
+    `).all();
+
+    const map = {};
+    for (const r of rows) {
+      map[r.campaign_id] = {
+        total_leads: r.total_leads || 0,
+        no_website_leads: r.no_website_leads || 0,
+        emails_found: r.emails_found || 0,
+        preview_ready_leads: r.preview_ready_leads || 0,
+        contacted_leads: r.contacted_leads || 0,
+        opened_leads: r.opened_leads || 0,
+        total_opens: r.total_opens || 0,
+        won_leads: r.won_leads || 0,
+        follow_up_due: r.follow_up_due || 0
+      };
+    }
+    return map;
+  }
+
+  static emptyStats() {
+    return {
+      total_leads: 0,
+      no_website_leads: 0,
+      emails_found: 0,
+      preview_ready_leads: 0,
+      contacted_leads: 0,
+      opened_leads: 0,
+      total_opens: 0,
+      won_leads: 0,
+      follow_up_due: 0
+    };
+  }
+
+  static list() {
+    const rows = db.prepare('SELECT * FROM campaigns ORDER BY updated_at DESC, id DESC').all();
+    const statsMap = this.getStatsMap();
+    return rows.map(c => ({
+      ...c,
+      stats: statsMap[c.id] || this.emptyStats()
+    }));
+  }
+
+  static findById(id) {
+    const row = db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id);
+    if (!row) return null;
+    const statsMap = this.getStatsMap();
+    return {
+      ...row,
+      stats: statsMap[row.id] || this.emptyStats()
+    };
+  }
+
+  static create({ name, niche = '', location = '', channel = 'whatsapp', status = 'active', goal_count = 25, notes = '' }) {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) throw new Error('Campaign name is required');
+    const info = db.prepare(`
+      INSERT INTO campaigns (name, niche, location, channel, status, goal_count, notes)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      cleanName,
+      String(niche || '').trim(),
+      String(location || '').trim(),
+      String(channel || 'whatsapp').toLowerCase().trim(),
+      String(status || 'active').toLowerCase().trim(),
+      Math.max(1, parseInt(goal_count, 10) || 25),
+      String(notes || '')
+    );
+    return this.findById(info.lastInsertRowid);
+  }
+
+  static update(id, fields = {}) {
+    const existing = this.findById(id);
+    if (!existing) return null;
+    db.prepare(`
+      UPDATE campaigns
+      SET name = COALESCE(?, name),
+          niche = COALESCE(?, niche),
+          location = COALESCE(?, location),
+          channel = COALESCE(?, channel),
+          status = COALESCE(?, status),
+          goal_count = COALESCE(?, goal_count),
+          notes = COALESCE(?, notes),
+          updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(
+      fields.name !== undefined ? String(fields.name).trim() : null,
+      fields.niche !== undefined ? String(fields.niche).trim() : null,
+      fields.location !== undefined ? String(fields.location).trim() : null,
+      fields.channel !== undefined ? String(fields.channel).toLowerCase().trim() : null,
+      fields.status !== undefined ? String(fields.status).toLowerCase().trim() : null,
+      fields.goal_count !== undefined ? Math.max(1, parseInt(fields.goal_count, 10) || 25) : null,
+      fields.notes !== undefined ? String(fields.notes) : null,
+      id
+    );
+    return this.findById(id);
+  }
+
+  static delete(id) {
+    db.prepare('UPDATE leads SET campaign_id = NULL WHERE campaign_id = ?').run(id);
+    const info = db.prepare('DELETE FROM campaigns WHERE id = ?').run(id);
+    return info.changes > 0;
+  }
+
+  static assignLeads(campaignId, leadIds = []) {
+    const cleanIds = Array.isArray(leadIds) ? leadIds.map(id => Number(id)).filter(Boolean) : [];
+    if (cleanIds.length === 0) return { assigned: 0 };
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    const info = db.prepare(`UPDATE leads SET campaign_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(campaignId, ...cleanIds);
+    db.prepare('UPDATE campaigns SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(campaignId);
+    return { assigned: info.changes || 0 };
+  }
+
+  static autoAssignMatching(campaignId, { niche = '', location = '', limit = 50 } = {}) {
+    const campaign = this.findById(campaignId);
+    if (!campaign) throw new Error('Campaign not found');
+    const kw = String(niche || campaign.niche || '').trim().toLowerCase();
+    const loc = String(location || campaign.location || '').split(',')[0].trim().toLowerCase();
+
+    const conditions = ['COALESCE(is_test, 0) = 0'];
+    const params = [];
+    if (kw) {
+      conditions.push('(LOWER(COALESCE(category, "")) LIKE ? OR LOWER(COALESCE(search_keyword, "")) LIKE ? OR LOWER(business_name) LIKE ?)');
+      params.push(`%${kw}%`, `%${kw}%`, `%${kw}%`);
+    }
+    if (loc) {
+      conditions.push('(LOWER(COALESCE(city, "")) LIKE ? OR LOWER(COALESCE(address, "")) LIKE ?)');
+      params.push(`%${loc}%`, `%${loc}%`);
+    }
+
+    const rows = db.prepare(`
+      SELECT id FROM leads
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY id DESC
+      LIMIT ?
+    `).all(...params, Math.max(1, parseInt(limit, 10) || 50));
+
+    return this.assignLeads(campaignId, rows.map(r => r.id));
+  }
+
+  static getLeads(campaignId) {
+    return db.prepare(`
+      SELECT l.*,
+        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY is_primary DESC, id ASC LIMIT 1) AS email
+      FROM leads l
+      WHERE l.campaign_id = ? AND COALESCE(l.is_test, 0) = 0
+      ORDER BY l.id DESC
+    `).all(campaignId);
+  }
+}
+
+module.exports = Campaign;

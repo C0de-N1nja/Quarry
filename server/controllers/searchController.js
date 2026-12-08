@@ -67,13 +67,17 @@ class SearchController {
 
   async searchMaps(req, res) {
     try {
-      const { keyword, location, limit = 20, jobId, country = 'US' } = req.body;
+      const { keyword, location, limit = 20, jobId, country = 'US', campaignId } = req.body;
       if (!keyword || !location) {
         return res.status(400).json({ success: false, error: 'Both keyword (niche) and location (city) are required' });
       }
 
       const mapsScraperService = require('../services/maps-scraper-service');
       const result = await mapsScraperService.searchMapsLeads(keyword, location, parseInt(limit, 10), jobId, country);
+      if (campaignId && Array.isArray(result.leads) && result.leads.length > 0) {
+        const Campaign = require('../models/Campaign');
+        Campaign.assignLeads(Number(campaignId), result.leads.map(l => l.id).filter(Boolean));
+      }
       res.json(result);
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });

@@ -8,6 +8,7 @@ import { ProspectsScreen } from './ProspectsScreen';
 import { FindDetailsScreen } from './FindDetailsScreen';
 import { OutreachScreen } from './OutreachScreen';
 import { PipelineScreen } from './PipelineScreen';
+import { CampaignsScreen } from './CampaignsScreen';
 import { TemplatesScreen } from './TemplatesScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { BusinessProfileScreen } from './BusinessProfileScreen';
@@ -22,12 +23,14 @@ import {
   Settings,
   Sun,
   Moon,
-  ChevronRight
+  ChevronRight,
+  Target
 } from 'lucide-react';
 
-type ScreenId = 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
+type ScreenId = 'campaigns' | 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
 
 const SCREEN_LABELS: Record<ScreenId, string> = {
+  campaigns: 'Campaigns',
   discover: 'Find prospects',
   prospects: 'Prospects',
   research: 'Find business details',
@@ -64,7 +67,8 @@ export function QuarryShell() {
     fetch('/api/templates')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (Array.isArray(d?.templates)) setTemplateCount(d.templates.length);
+        if (Array.isArray(d?.nicheTemplates)) setTemplateCount(d.nicheTemplates.length);
+        else if (Array.isArray(d?.templates)) setTemplateCount(d.templates.length);
       })
       .catch(() => {});
   }, []);
@@ -111,6 +115,7 @@ export function QuarryShell() {
             Pipeline
           </div>
           {[
+            { id: 'campaigns', label: 'Campaigns', icon: Target },
             { id: 'discover', label: 'Find prospects', icon: Search, count: discoverCount > 0 ? discoverCount : undefined },
             { id: 'prospects', label: 'Prospects', icon: Users, count: prospectsCount },
             { id: 'research', label: 'Find details', icon: Radar, count: queueCount > 0 ? queueCount : undefined },
@@ -266,6 +271,16 @@ export function QuarryShell() {
             />
           ) : (
             <>
+              {screen === 'campaigns' && (
+                <CampaignsScreen
+                  onGoToDiscover={() => setScreen('discover')}
+                  onBulkResearch={(ids) => {
+                    setScreen('research');
+                    runBatchOsint(ids, false);
+                  }}
+                  onBulkOutreach={() => setScreen('outreach')}
+                />
+              )}
               {screen === 'discover' && (
                 <DiscoverScreen
                   onInspect={(b) => setInspectedLeadId(b.id)}

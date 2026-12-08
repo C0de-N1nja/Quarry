@@ -135,6 +135,8 @@ interface QuarryContextType {
   }>;
 
   // Bulk Selection & Multi-Channel Outreach Queue
+  activeCampaignId: number | null;
+  setActiveCampaignId: (id: number | null) => void;
   bulkSelectedIds: Set<string | number>;
   toggleBulkSelect: (id: string | number, e?: React.MouseEvent) => void;
   selectAllBulk: (ids: Array<string | number>) => void;
@@ -312,6 +314,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://quarry-showcase.vercel.app');
 
   // Bulk Selection & Multi-Channel Queue State
+  const [activeCampaignId, setActiveCampaignId] = useState<number | null>(null);
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
   const [isOsinting, setIsOsinting] = useState<boolean>(false);
@@ -551,7 +554,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           keyword: cat,
           location: reg,
           limit,
-          jobId
+          jobId,
+          campaignId: activeCampaignId || undefined
         })
       });
 
@@ -632,7 +636,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       setIsScanning(false);
       setScanProgress(null);
     }
-  }, [regionInput, category, radiusKm, scanLimit, mapDbLead, fetchQuarryLeads]);
+  }, [regionInput, category, radiusKm, scanLimit, activeCampaignId, mapDbLead, fetchQuarryLeads]);
 
   // Startup behavior: runs strictly ONCE on mount (loads saved history + existing DB leads without triggering a scrape or resetting inputs)
   useEffect(() => {
@@ -1422,6 +1426,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         previewBaseUrl,
         setPreviewBaseUrl,
         pushToNotion,
+        activeCampaignId,
+        setActiveCampaignId,
         bulkSelectedIds,
         toggleBulkSelect,
         selectAllBulk,
