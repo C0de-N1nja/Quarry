@@ -1223,7 +1223,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (jobId) {
-        for (let attempt = 0; attempt < 300; attempt++) {
+        const maxAttempts = Math.max(600, leadIds.length * 30);
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
           await new Promise(r => setTimeout(r, 1000));
           const tRes = await fetch(`/api/osint/telemetry/${encodeURIComponent(jobId)}`);
           if (!tRes.ok) break;
