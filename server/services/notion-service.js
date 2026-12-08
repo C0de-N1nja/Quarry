@@ -753,8 +753,11 @@ class NotionService {
       return { configured: true, synced: false, updatedCount: 0, hotCount: 0, updates: [], error: 'Leads database not found in Notion' };
     }
 
-    let schemaProps = await this.getDatabaseSchema(leadsDbId, resolvedToken);
-    schemaProps = await this.ensureTrackingColumns(leadsDbId, schemaProps, resolvedToken);
+    const rawSchema = await this.notionRequest(`/databases/${leadsDbId}`, {
+      method: 'GET',
+      token: resolvedToken
+    });
+    let schemaProps = await this.ensureTrackingColumns(leadsDbId, rawSchema?.properties || {}, resolvedToken);
 
     const opensCol = Object.entries(schemaProps || {}).find(
       ([name, def]) => def.type === 'number' && /preview\s*opens?|opens?\s*count|views/i.test(name)
