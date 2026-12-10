@@ -64,6 +64,8 @@ export function QuarryShell() {
   type NavEntry = { screen: ScreenId; leadId: string | number | null };
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ screen: 'discover', leadId: null }]);
   const [navIndex, setNavIndex] = useState(0);
+  const navHistoryRef = React.useRef<NavEntry[]>([{ screen: 'discover', leadId: null }]);
+  const navIndexRef = React.useRef(0);
 
   const buildNavUrl = React.useCallback((s: ScreenId, leadId: string | number | null) => {
     const params = new URLSearchParams();
@@ -73,55 +75,65 @@ export function QuarryShell() {
   }, []);
 
   const navigateTo = React.useCallback((nextScreen: ScreenId, nextLeadId: string | number | null = null) => {
+    const curHist = navHistoryRef.current;
+    const curIdx = navIndexRef.current;
+    const current = curHist[curIdx];
     setScreen(nextScreen);
     setInspectedLeadId(nextLeadId);
-    setNavHistory(prev => {
-      const current = prev[navIndex];
-      if (current && current.screen === nextScreen && String(current.leadId ?? '') === String(nextLeadId ?? '')) {
-        return prev;
-      }
-      const sliced = prev.slice(0, navIndex + 1);
-      const updated = [...sliced, { screen: nextScreen, leadId: nextLeadId }];
-      setNavIndex(updated.length - 1);
-      try {
-        window.history.pushState(
-          { quarryNav: true, index: updated.length - 1, screen: nextScreen, leadId: nextLeadId },
-          '',
-          buildNavUrl(nextScreen, nextLeadId)
-        );
-      } catch {}
-      return updated;
-    });
-  }, [navIndex, buildNavUrl]);
+
+    if (current && current.screen === nextScreen && String(current.leadId ?? '') === String(nextLeadId ?? '')) {
+      return;
+    }
+
+    const updated = [...curHist.slice(0, curIdx + 1), { screen: nextScreen, leadId: nextLeadId }];
+    const nextIdx = updated.length - 1;
+    navHistoryRef.current = updated;
+    navIndexRef.current = nextIdx;
+    setNavHistory(updated);
+    setNavIndex(nextIdx);
+
+    try {
+      window.history.pushState(
+        { quarryNav: true, index: nextIdx, screen: nextScreen, leadId: nextLeadId },
+        '',
+        buildNavUrl(nextScreen, nextLeadId)
+      );
+    } catch {}
+  }, [buildNavUrl]);
 
   const canGoBack = navIndex > 0;
   const canGoForward = navIndex < navHistory.length - 1;
 
   const goBack = React.useCallback(() => {
-    if (navIndex <= 0) return;
-    const targetIdx = navIndex - 1;
-    const entry = navHistory[targetIdx];
+    const curIdx = navIndexRef.current;
+    if (curIdx <= 0) return;
+    const targetIdx = curIdx - 1;
+    const entry = navHistoryRef.current[targetIdx];
     if (!entry) return;
+    navIndexRef.current = targetIdx;
     setNavIndex(targetIdx);
     setScreen(entry.screen);
     setInspectedLeadId(entry.leadId);
     try {
       window.history.replaceState({ quarryNav: true, index: targetIdx, ...entry }, '', buildNavUrl(entry.screen, entry.leadId));
     } catch {}
-  }, [navIndex, navHistory, buildNavUrl]);
+  }, [buildNavUrl]);
 
   const goForward = React.useCallback(() => {
-    if (navIndex >= navHistory.length - 1) return;
-    const targetIdx = navIndex + 1;
-    const entry = navHistory[targetIdx];
+    const curIdx = navIndexRef.current;
+    const curHist = navHistoryRef.current;
+    if (curIdx >= curHist.length - 1) return;
+    const targetIdx = curIdx + 1;
+    const entry = curHist[targetIdx];
     if (!entry) return;
+    navIndexRef.current = targetIdx;
     setNavIndex(targetIdx);
     setScreen(entry.screen);
     setInspectedLeadId(entry.leadId);
     try {
       window.history.replaceState({ quarryNav: true, index: targetIdx, ...entry }, '', buildNavUrl(entry.screen, entry.leadId));
     } catch {}
-  }, [navIndex, navHistory, buildNavUrl]);
+  }, [buildNavUrl]);
 
   // Restore URL view/lead on mount & sync browser Back/Forward (popstate) + Alt+Left/Right
   useEffect(() => {
@@ -130,9 +142,12 @@ export function QuarryShell() {
       const v = params.get('view') as ScreenId | null;
       const l = params.get('lead');
       if (v && v in SCREEN_LABELS) {
+        const initEntry: NavEntry = { screen: v, leadId: l || null };
+        navHistoryRef.current = [initEntry];
+        navIndexRef.current = 0;
         setScreen(v);
         setInspectedLeadId(l || null);
-        setNavHistory([{ screen: v, leadId: l || null }]);
+        setNavHistory([initEntry]);
         setNavIndex(0);
       }
       window.history.replaceState(
@@ -147,6 +162,7 @@ export function QuarryShell() {
         setScreen(e.state.screen);
         setInspectedLeadId(e.state.leadId ?? null);
         if (typeof e.state.index === 'number') {
+          navIndexRef.current = e.state.index;
           setNavIndex(e.state.index);
         }
       } else {
