@@ -26,7 +26,9 @@ import {
   ChevronRight,
   Target,
   PanelLeftClose,
-  PanelLeftOpen
+  PanelLeftOpen,
+  ArrowLeft,
+  ArrowRight
 } from 'lucide-react';
 
 type ScreenId = 'campaigns' | 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
@@ -58,6 +60,121 @@ export function QuarryShell() {
   const [inspectedLeadId, setInspectedLeadId] = useState<string | number | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  type NavEntry = { screen: ScreenId; leadId: string | number | null };
+  const [navHistory, setNavHistory] = useState<NavEntry[]>([{ screen: 'discover', leadId: null }]);
+  const [navIndex, setNavIndex] = useState(0);
+
+  const buildNavUrl = React.useCallback((s: ScreenId, leadId: string | number | null) => {
+    const params = new URLSearchParams();
+    params.set('view', s);
+    if (leadId !== null && leadId !== undefined) params.set('lead', String(leadId));
+    return `${window.location.pathname}?${params.toString()}`;
+  }, []);
+
+  const navigateTo = React.useCallback((nextScreen: ScreenId, nextLeadId: string | number | null = null) => {
+    setScreen(nextScreen);
+    setInspectedLeadId(nextLeadId);
+    setNavHistory(prev => {
+      const current = prev[navIndex];
+      if (current && current.screen === nextScreen && String(current.leadId ?? '') === String(nextLeadId ?? '')) {
+        return prev;
+      }
+      const sliced = prev.slice(0, navIndex + 1);
+      const updated = [...sliced, { screen: nextScreen, leadId: nextLeadId }];
+      setNavIndex(updated.length - 1);
+      try {
+        window.history.pushState(
+          { quarryNav: true, index: updated.length - 1, screen: nextScreen, leadId: nextLeadId },
+          '',
+          buildNavUrl(nextScreen, nextLeadId)
+        );
+      } catch {}
+      return updated;
+    });
+  }, [navIndex, buildNavUrl]);
+
+  const canGoBack = navIndex > 0;
+  const canGoForward = navIndex < navHistory.length - 1;
+
+  const goBack = React.useCallback(() => {
+    if (navIndex <= 0) return;
+    const targetIdx = navIndex - 1;
+    const entry = navHistory[targetIdx];
+    if (!entry) return;
+    setNavIndex(targetIdx);
+    setScreen(entry.screen);
+    setInspectedLeadId(entry.leadId);
+    try {
+      window.history.replaceState({ quarryNav: true, index: targetIdx, ...entry }, '', buildNavUrl(entry.screen, entry.leadId));
+    } catch {}
+  }, [navIndex, navHistory, buildNavUrl]);
+
+  const goForward = React.useCallback(() => {
+    if (navIndex >= navHistory.length - 1) return;
+    const targetIdx = navIndex + 1;
+    const entry = navHistory[targetIdx];
+    if (!entry) return;
+    setNavIndex(targetIdx);
+    setScreen(entry.screen);
+    setInspectedLeadId(entry.leadId);
+    try {
+      window.history.replaceState({ quarryNav: true, index: targetIdx, ...entry }, '', buildNavUrl(entry.screen, entry.leadId));
+    } catch {}
+  }, [navIndex, navHistory, buildNavUrl]);
+
+  // Restore URL view/lead on mount & sync browser Back/Forward (popstate) + Alt+Left/Right
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const v = params.get('view') as ScreenId | null;
+      const l = params.get('lead');
+      if (v && v in SCREEN_LABELS) {
+        setScreen(v);
+        setInspectedLeadId(l || null);
+        setNavHistory([{ screen: v, leadId: l || null }]);
+        setNavIndex(0);
+      }
+      window.history.replaceState(
+        { quarryNav: true, index: 0, screen: v && v in SCREEN_LABELS ? v : 'discover', leadId: l || null },
+        '',
+        window.location.href
+      );
+    } catch {}
+
+    const onPopState = (e: PopStateEvent) => {
+      if (e.state?.quarryNav && e.state.screen) {
+        setScreen(e.state.screen);
+        setInspectedLeadId(e.state.leadId ?? null);
+        if (typeof e.state.index === 'number') {
+          setNavIndex(e.state.index);
+        }
+      } else {
+        const params = new URLSearchParams(window.location.search);
+        const v = params.get('view') as ScreenId | null;
+        if (v && v in SCREEN_LABELS) {
+          setScreen(v);
+          setInspectedLeadId(params.get('lead') || null);
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const onAltNav = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goBack();
+      } else if (e.altKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        goForward();
+      }
+    };
+    window.addEventListener('keydown', onAltNav);
+    return () => window.removeEventListener('keydown', onAltNav);
+  }, [goBack, goForward]);
 
   // Restore saved sidebar state after mount (avoids SSR hydration mismatch)
   useEffect(() => {
@@ -158,7 +275,7 @@ export function QuarryShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
+                onClick={() => navigateTo(item.id as ScreenId, null)}
                 title={sidebarCollapsed ? item.label : undefined}
                 aria-label={item.label}
                 className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'} py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors`}
@@ -200,7 +317,7 @@ export function QuarryShell() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
+                onClick={() => navigateTo(item.id as ScreenId, null)}
                 title={sidebarCollapsed ? item.label : undefined}
                 aria-label={item.label}
                 className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'} py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors`}
@@ -248,23 +365,56 @@ export function QuarryShell() {
           className="h-[52px] shrink-0 px-6 flex items-center justify-between gap-3 relative z-[1100]"
           style={{ backgroundColor: 'var(--q-card)', borderBottom: '1px solid var(--q-border)' }}
         >
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 text-xs">
             <button
               type="button"
               onClick={toggleSidebar}
               title={sidebarCollapsed ? 'Show sidebar (Ctrl+B)' : 'Hide sidebar (Ctrl+B)'}
               aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
               aria-pressed={sidebarCollapsed}
-              className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center mr-1"
+              className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center"
               style={{ color: 'var(--q-muted)' }}
             >
               {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
             </button>
-            <span style={{ color: 'var(--q-muted)' }}>Quarry</span>
+
+            <div className="flex items-center gap-1 mr-1.5">
+              <button
+                type="button"
+                disabled={!canGoBack}
+                onClick={goBack}
+                title="Go back (Alt+Left)"
+                aria-label="Go back"
+                className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed"
+                style={{ color: 'var(--q-ink)' }}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={!canGoForward}
+                onClick={goForward}
+                title="Go forward (Alt+Right)"
+                aria-label="Go forward"
+                className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center disabled:opacity-35 disabled:cursor-not-allowed"
+                style={{ color: 'var(--q-ink)' }}
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => navigateTo('campaigns', null)}
+              className="hover:underline"
+              style={{ color: 'var(--q-muted)' }}
+            >
+              Quarry
+            </button>
             <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--q-muted)' }} />
             <button
               type="button"
-              onClick={() => setInspectedLeadId(null)}
+              onClick={() => navigateTo(screen, null)}
               className={inspectedLead ? 'hover:underline' : 'font-semibold'}
               style={{ color: inspectedLead ? 'var(--q-muted)' : 'var(--q-ink)' }}
             >
@@ -317,51 +467,51 @@ export function QuarryShell() {
             <BusinessProfileScreen
               business={inspectedLead}
               backLabel={SCREEN_LABELS[screen]}
-              onBack={() => setInspectedLeadId(null)}
-              onGoToResearch={() => { setInspectedLeadId(null); setScreen('research'); }}
-              onGoToOutreach={() => { setInspectedLeadId(null); setScreen('outreach'); }}
+              onBack={() => (canGoBack ? goBack() : navigateTo(screen, null))}
+              onGoToResearch={() => navigateTo('research', null)}
+              onGoToOutreach={() => navigateTo('outreach', null)}
             />
           ) : (
             <>
               {screen === 'campaigns' && (
                 <CampaignsScreen
-                  onGoToDiscover={() => setScreen('discover')}
-                  onOpenCampaignProspects={() => setScreen('prospects')}
+                  onGoToDiscover={() => navigateTo('discover', null)}
+                  onOpenCampaignProspects={() => navigateTo('prospects', null)}
                   onBulkResearch={(ids) => {
-                    setScreen('research');
+                    navigateTo('research', null);
                     runBatchOsint(ids, false);
                   }}
-                  onBulkOutreach={() => setScreen('outreach')}
+                  onBulkOutreach={() => navigateTo('outreach', null)}
                 />
               )}
               {screen === 'discover' && (
                 <DiscoverScreen
-                  onInspect={(b) => setInspectedLeadId(b.id)}
+                  onInspect={(b) => navigateTo('discover', b.id)}
                   onOpenAddLead={() => setIsAddModalOpen(true)}
                   onBulkResearch={(ids) => {
-                    setScreen('research');
+                    navigateTo('research', null);
                     runBatchOsint(ids, false);
                   }}
-                  onBulkOutreach={() => setScreen('outreach')}
+                  onBulkOutreach={() => navigateTo('outreach', null)}
                 />
               )}
               {screen === 'prospects' && (
                 <ProspectsScreen
-                  onInspect={(b) => setInspectedLeadId(b.id)}
-                  onGoToDiscover={() => setScreen('discover')}
+                  onInspect={(b) => navigateTo('prospects', b.id)}
+                  onGoToDiscover={() => navigateTo('discover', null)}
                   onBulkResearch={(ids) => {
-                    setScreen('research');
+                    navigateTo('research', null);
                     runBatchOsint(ids, false);
                   }}
-                  onBulkOutreach={() => setScreen('outreach')}
+                  onBulkOutreach={() => navigateTo('outreach', null)}
                 />
               )}
               {screen === 'research' && (
-                <FindDetailsScreen onGoToOutreach={() => setScreen('outreach')} />
+                <FindDetailsScreen onGoToOutreach={() => navigateTo('outreach', null)} />
               )}
               {screen === 'outreach' && <OutreachScreen />}
-              {screen === 'pipeline' && <PipelineScreen onInspect={(b) => setInspectedLeadId(b.id)} />}
-              {screen === 'templates' && <TemplatesScreen onUseTemplate={() => setScreen('outreach')} />}
+              {screen === 'pipeline' && <PipelineScreen onInspect={(b) => navigateTo('pipeline', b.id)} />}
+              {screen === 'templates' && <TemplatesScreen onUseTemplate={() => navigateTo('outreach', null)} />}
               {screen === 'settings' && <SettingsScreen />}
             </>
           )}
