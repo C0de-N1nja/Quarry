@@ -439,7 +439,7 @@ export function ProspectsScreen({
           </button>
           <button
             type="button"
-            onClick={() => window.open('/api/export?format=csv', '_blank')}
+            onClick={() => window.open('/api/export/csv?filter=all', '_blank')}
             className="q-btn h-8 px-3 rounded-[9px] text-xs font-medium flex items-center gap-1.5"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
