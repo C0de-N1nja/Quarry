@@ -251,6 +251,7 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     preview_url: item.preview_url,
     preview_opens: Number(item.preview_opens) || 0,
     last_opened_at: item.last_opened_at || null,
+    campaign_id: item.campaign_id ?? null,
     executive_summary: `${name} is an active local provider with strong ${rating}★ reputation across ${reviews} authentic Google reviews. However, the operation currently lacks dedicated digital funnel infrastructure, causing high-intent local requests to leak to higher-ranked competitors.`,
     pitch_angle: hasNoWeb
       ? 'Website Absence & AI Voice Search Displacement Angle (ChatGPT/Perplexity recommends competitors)'
