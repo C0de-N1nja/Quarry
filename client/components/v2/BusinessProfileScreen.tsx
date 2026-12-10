@@ -45,6 +45,9 @@ export function BusinessProfileScreen({
   const [copiedPitch, setCopiedPitch] = useState(false);
 
   const hasNoWeb = business.has_no_website === true || business.has_no_website === 1 || !business.website;
+  const existingSiteUrl = !hasNoWeb && business.website
+    ? (business.website.startsWith('http') ? business.website : `https://${business.website}`)
+    : null;
 
   const defaultPitch = `Hi ${business.business_name} team,\n\nI noticed your listing on Google Maps has ${business.rating}★ across ${business.reviews_count} reviews${hasNoWeb ? ', with no official website linked yet' : ''}.\n\nI built a working website preview for your business using your real details:\n${business.preview_url || '[Click Generate link above to insert unique preview URL]'}\n\nWould you like me to connect it to your domain this week?`;
 
@@ -140,6 +143,18 @@ export function BusinessProfileScreen({
             <span>Google Maps</span>
           </a>
 
+          {existingSiteUrl && (
+            <a
+              href={existingSiteUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="q-btn h-8 px-3 rounded-[8px] text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Open website</span>
+            </a>
+          )}
+
           <button
             type="button"
             disabled={isOsinting}
@@ -195,7 +210,19 @@ export function BusinessProfileScreen({
             <Globe className="w-3 h-3" /> Website
           </div>
           <div className="text-sm font-semibold mt-1 truncate" style={{ color: hasNoWeb ? 'var(--q-danger)' : 'var(--q-info)' }}>
-            {hasNoWeb ? 'No official website' : business.website?.replace(/^https?:\/\/(www\.)?/, '')}
+            {existingSiteUrl ? (
+              <a
+                href={existingSiteUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 hover:underline max-w-full"
+              >
+                <span className="truncate">{business.website?.replace(/^https?:\/\/(www\.)?/, '')}</span>
+                <ExternalLink className="w-3 h-3 shrink-0" />
+              </a>
+            ) : (
+              'No official website'
+            )}
           </div>
         </div>
 

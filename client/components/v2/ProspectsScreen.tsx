@@ -85,7 +85,7 @@ export function ProspectsScreen({
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [nicheFilter, setNicheFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_email' | 'preview_live' | 'opened'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
@@ -117,6 +117,7 @@ export function ProspectsScreen({
       if (cityFilter !== 'all' && (b.city || '').trim() !== cityFilter) return false;
       if (nicheFilter !== 'all' && (b.category || '').trim() !== nicheFilter) return false;
       if (quickFilter === 'no_website' && !hasNoWeb) return false;
+      if (quickFilter === 'has_website' && hasNoWeb) return false;
       if (quickFilter === 'has_email' && !b.email) return false;
       if (quickFilter === 'preview_live' && !b.preview_url) return false;
       if (quickFilter === 'opened' && !(Number(b.preview_opens) > 0)) return false;
@@ -125,6 +126,7 @@ export function ProspectsScreen({
   }, [allProspects, fuse, query, cityFilter, nicheFilter, quickFilter]);
 
   const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
+  const hasWebCount = allProspects.length - noWebCount;
   const emailCount = allProspects.filter(b => Boolean(b.email)).length;
   const previewCount = allProspects.filter(b => Boolean(b.preview_url)).length;
   const openedCount = allProspects.filter(b => Number(b.preview_opens) > 0).length;
@@ -511,6 +513,7 @@ export function ProspectsScreen({
             { id: 'all', label: `All (${allProspects.length})` },
             { id: 'opened', label: `Opened (${openedCount})` },
             { id: 'no_website', label: `No website (${noWebCount})` },
+            { id: 'has_website', label: `Has website (${hasWebCount})` },
             { id: 'has_email', label: `Has email (${emailCount})` },
             { id: 'preview_live', label: `Preview live (${previewCount})` }
           ].map(ch => (
