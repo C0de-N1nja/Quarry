@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -89,6 +89,13 @@ export function ProspectsScreen({
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
+  const didAutoSyncOpensRef = useRef(false);
+
+  useEffect(() => {
+    if (didAutoSyncOpensRef.current) return;
+    didAutoSyncOpensRef.current = true;
+    syncPreviewOpens(true);
+  }, [syncPreviewOpens]);
 
   const uniqueCities = useMemo(() => {
     const set = new Set<string>();
