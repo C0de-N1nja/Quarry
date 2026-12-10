@@ -24,7 +24,9 @@ import {
   Sun,
   Moon,
   ChevronRight,
-  Target
+  Target,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 
 type ScreenId = 'campaigns' | 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
@@ -55,6 +57,34 @@ export function QuarryShell() {
   const [screen, setScreen] = useState<ScreenId>('discover');
   const [inspectedLeadId, setInspectedLeadId] = useState<string | number | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  // Restore saved sidebar state after mount (avoids SSR hydration mismatch)
+  useEffect(() => {
+    try {
+      if (localStorage.getItem('quarry_sidebar_collapsed') === '1') setSidebarCollapsed(true);
+    } catch {}
+  }, []);
+
+  const toggleSidebar = React.useCallback(() => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try { localStorage.setItem('quarry_sidebar_collapsed', next ? '1' : '0'); } catch {}
+      return next;
+    });
+  }, []);
+
+  // Ctrl+B / Cmd+B toggles the sidebar (same shortcut as VS Code, Notion, Slack)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSidebar]);
 
   const inspectedLead = inspectedLeadId != null
     ? (searchResult?.businesses.find(b => String(b.id) === String(inspectedLeadId))
@@ -84,22 +114,22 @@ export function QuarryShell() {
 
   return (
     <div className="q-app h-screen w-screen overflow-hidden flex">
-      {/* LEFT SIDEBAR (224px — WarmyBiz / Linear Precision) */}
+      {/* LEFT SIDEBAR (224px expanded / 60px icon rail collapsed) */}
       <aside
-        className="w-[224px] shrink-0 flex flex-col justify-between px-3 py-3.5"
+        className={`${sidebarCollapsed ? 'w-[60px] px-2' : 'w-[224px] px-3'} shrink-0 flex flex-col justify-between py-3.5 overflow-hidden transition-[width] duration-200 ease-out`}
         style={{ backgroundColor: 'var(--q-surface)', borderRight: '1px solid var(--q-border)' }}
       >
         <div>
           {/* Workspace Header */}
-          <div className="px-2 pb-3 mb-3 flex items-center justify-between" style={{ borderBottom: '1px solid var(--q-border)' }}>
-            <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`${sidebarCollapsed ? 'justify-center px-0' : 'px-2'} pb-3 mb-3 flex items-center justify-between`} style={{ borderBottom: '1px solid var(--q-border)' }}>
+            <div className="flex items-center gap-2.5 min-w-0" title={sidebarCollapsed ? 'Quarry' : undefined}>
               <div
                 className="w-7 h-7 rounded-[7px] flex items-center justify-center text-xs font-bold shrink-0"
                 style={{ backgroundColor: 'var(--q-cta-bg)', color: 'var(--q-cta-fg)' }}
               >
                 Q
               </div>
-              <div className="min-w-0">
+              <div className={`${sidebarCollapsed ? 'hidden' : ''} min-w-0`}>
                 <div className="text-[13px] font-semibold tracking-tight truncate" style={{ color: 'var(--q-ink)' }}>
                   Quarry
                 </div>
@@ -111,7 +141,7 @@ export function QuarryShell() {
           </div>
 
           {/* Pipeline Section */}
-          <div className="px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--q-muted)' }}>
+          <div className={`${sidebarCollapsed ? 'hidden' : ''} px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em]`} style={{ color: 'var(--q-muted)' }}>
             Pipeline
           </div>
           {[
@@ -129,7 +159,9 @@ export function QuarryShell() {
                 key={item.id}
                 type="button"
                 onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors"
+                title={sidebarCollapsed ? item.label : undefined}
+                aria-label={item.label}
+                className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'} py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors`}
                 style={{
                   backgroundColor: active ? 'var(--q-card)' : 'transparent',
                   border: `1px solid ${active ? 'var(--q-border)' : 'transparent'}`,
@@ -138,10 +170,10 @@ export function QuarryShell() {
                 }}
               >
                 <span className="flex items-center gap-2">
-                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
-                  <span>{item.label}</span>
+                  <Icon className={sidebarCollapsed ? 'w-4 h-4' : 'w-3.5 h-3.5'} style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
+                  {!sidebarCollapsed && <span>{item.label}</span>}
                 </span>
-                {item.count !== undefined && (
+                {!sidebarCollapsed && item.count !== undefined && (
                   <span
                     className="text-[11px] font-mono px-1.5 py-0.5 rounded-full"
                     style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}
@@ -154,9 +186,10 @@ export function QuarryShell() {
           })}
 
           {/* Outreach Assets */}
-          <div className="px-2 mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em]" style={{ color: 'var(--q-muted)' }}>
+          <div className={`${sidebarCollapsed ? 'hidden' : ''} px-2 mt-4 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em]`} style={{ color: 'var(--q-muted)' }}>
             Assets
           </div>
+          {sidebarCollapsed && <div className="my-2 mx-2" style={{ borderTop: '1px solid var(--q-border)' }} />}
           {[
             { id: 'templates', label: 'Preview pages', icon: LayoutTemplate, badge: templateCount > 0 ? String(templateCount) : undefined },
             { id: 'settings', label: 'Settings', icon: Settings }
@@ -168,7 +201,9 @@ export function QuarryShell() {
                 key={item.id}
                 type="button"
                 onClick={() => { setInspectedLeadId(null); setScreen(item.id as ScreenId); }}
-                className="w-full flex items-center justify-between px-2.5 py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors"
+                title={sidebarCollapsed ? item.label : undefined}
+                aria-label={item.label}
+                className={`w-full flex items-center ${sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5'} py-2 rounded-[8px] text-[13px] mb-0.5 transition-colors`}
                 style={{
                   backgroundColor: active ? 'var(--q-card)' : 'transparent',
                   border: `1px solid ${active ? 'var(--q-border)' : 'transparent'}`,
@@ -177,10 +212,10 @@ export function QuarryShell() {
                 }}
               >
                 <span className="flex items-center gap-2">
-                  <Icon className="w-3.5 h-3.5" style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
-                  <span>{item.label}</span>
+                  <Icon className={sidebarCollapsed ? 'w-4 h-4' : 'w-3.5 h-3.5'} style={{ color: active ? 'var(--q-ok)' : 'var(--q-muted)' }} />
+                  {!sidebarCollapsed && <span>{item.label}</span>}
                 </span>
-                {item.badge && (
+                {!sidebarCollapsed && item.badge && (
                   <span
                     className="text-[10px] font-mono px-1.5 py-0.5 rounded-full"
                     style={{ backgroundColor: 'var(--q-ok-soft)', color: 'var(--q-ok)', border: '1px solid var(--q-ok-border)' }}
@@ -194,9 +229,15 @@ export function QuarryShell() {
         </div>
 
         {/* Clean Footer Status */}
-        <div className="pt-3 px-2 flex items-center justify-between text-[11px]" style={{ borderTop: '1px solid var(--q-border)', color: 'var(--q-muted)' }}>
-          <span>Quarry OS</span>
-          <span className="font-mono">v2</span>
+        <div className={`pt-3 ${sidebarCollapsed ? 'justify-center' : 'px-2 justify-between'} flex items-center text-[11px]`} style={{ borderTop: '1px solid var(--q-border)', color: 'var(--q-muted)' }}>
+          {sidebarCollapsed ? (
+            <span className="font-mono">v2</span>
+          ) : (
+            <>
+              <span>Quarry OS</span>
+              <span className="font-mono">v2</span>
+            </>
+          )}
         </div>
       </aside>
 
@@ -208,6 +249,17 @@ export function QuarryShell() {
           style={{ backgroundColor: 'var(--q-card)', borderBottom: '1px solid var(--q-border)' }}
         >
           <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={toggleSidebar}
+              title={sidebarCollapsed ? 'Show sidebar (Ctrl+B)' : 'Hide sidebar (Ctrl+B)'}
+              aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
+              aria-pressed={sidebarCollapsed}
+              className="q-btn h-8 w-8 rounded-[8px] flex items-center justify-center mr-1"
+              style={{ color: 'var(--q-muted)' }}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+            </button>
             <span style={{ color: 'var(--q-muted)' }}>Quarry</span>
             <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--q-muted)' }} />
             <button
