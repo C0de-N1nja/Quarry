@@ -29,6 +29,7 @@ export interface BusinessItem {
   preview_url?: string;
   preview_opens?: number;
   last_opened_at?: string | null;
+  campaign_id?: number | null;
   executive_summary?: string;
   pitch_angle?: string;
   targets?: string[];

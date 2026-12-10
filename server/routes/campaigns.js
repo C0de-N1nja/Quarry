@@ -41,8 +41,9 @@ router.put('/:id', (req, res) => {
 
 router.delete('/:id', (req, res) => {
   try {
-    const ok = Campaign.delete(req.params.id);
-    res.json({ success: ok });
+    const deleteLeads = req.query.deleteLeads === 'true' || req.body?.deleteLeads === true;
+    const result = Campaign.delete(req.params.id, { deleteLeads });
+    res.json({ success: result.deleted, ...result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -46,12 +46,14 @@ interface CampaignItem {
 
 interface CampaignsScreenProps {
   onGoToDiscover: () => void;
+  onOpenCampaignProspects: () => void;
   onBulkResearch: (ids: Array<string | number>) => void;
   onBulkOutreach: () => void;
 }
 
 export function CampaignsScreen({
   onGoToDiscover,
+  onOpenCampaignProspects,
   onBulkResearch,
   onBulkOutreach,
 }: CampaignsScreenProps) {
@@ -64,6 +66,9 @@ export function CampaignsScreen({
     bulkSyncPreviews,
     setOutreachChannel,
     leads,
+    fetchQuarryLeads,
+    refreshCampaigns,
+    removeCampaignLeadsLocally,
   } = useQuarry();
 
   const [campaigns, setCampaigns] = useState<CampaignItem[]>([]);
@@ -77,6 +82,8 @@ export function CampaignsScreen({
   const [goalCount, setGoalCount] = useState('25');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleteWithLeads, setDeleteWithLeads] = useState(true);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [campaignLeadsMap, setCampaignLeadsMap] = useState<Record<number, any[]>>({});
 
@@ -127,7 +134,7 @@ export function CampaignsScreen({
       setNiche('');
       setLocation('');
       setShowCreate(false);
-      await loadCampaigns();
+      await Promise.all([loadCampaigns(), refreshCampaigns()]);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to create campaign');
     } finally {
@@ -161,7 +168,7 @@ export function CampaignsScreen({
       const data = await res.json();
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Auto-pull failed');
       toast.success(`Added ${data.assigned || 0} matching leads to "${c.name}"`);
-      await loadCampaigns();
+      await Promise.all([loadCampaigns(), fetchQuarryLeads(), refreshCampaigns()]);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to pull leads');
     } finally {
@@ -258,10 +265,20 @@ export function CampaignsScreen({
   const handleDelete = async (c: CampaignItem) => {
     setBusyId(c.id);
     try {
-      await fetch(`/api/campaigns/${c.id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/campaigns/${c.id}?deleteLeads=${deleteWithLeads ? 'true' : 'false'}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
       if (activeCampaignId === c.id) setActiveCampaignId(null);
-      toast.success(`Deleted campaign "${c.name}" (leads kept in Prospects)`);
-      await loadCampaigns();
+      if (deleteWithLeads) {
+        removeCampaignLeadsLocally(c.id);
+        await fetchQuarryLeads();
+        toast.success(`Deleted "${c.name}" and removed ${data.deletedLeadsCount ?? c.stats.total_leads} leads`);
+      } else {
+        toast.success(`Deleted campaign "${c.name}" (leads kept in Prospects)`);
+      }
+      setConfirmDeleteId(null);
+      await Promise.all([loadCampaigns(), refreshCampaigns()]);
     } catch {
       toast.error('Could not delete campaign');
     } finally {
@@ -443,8 +460,11 @@ export function CampaignsScreen({
                     <button
                       type="button"
                       disabled={isBusy}
-                      onClick={() => handleDelete(c)}
-                      title="Delete campaign (leads stay in Prospects)"
+                      onClick={() => {
+                        setDeleteWithLeads(true);
+                        setConfirmDeleteId(confirmDeleteId === c.id ? null : c.id);
+                      }}
+                      title="Delete campaign"
                       className="q-btn h-7 w-7 rounded-[6px] flex items-center justify-center"
                       style={{ color: 'var(--q-muted)' }}
                     >
@@ -452,6 +472,42 @@ export function CampaignsScreen({
                     </button>
                   </div>
                 </div>
+
+                {confirmDeleteId === c.id && (
+                  <div
+                    className="rounded-[8px] p-3 flex flex-wrap items-center justify-between gap-3"
+                    style={{ backgroundColor: 'var(--q-danger-soft, rgba(239,68,68,0.08))', border: '1px solid var(--q-danger-border, rgba(239,68,68,0.25))' }}
+                  >
+                    <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: 'var(--q-ink)' }}>
+                      <input
+                        type="checkbox"
+                        checked={deleteWithLeads}
+                        onChange={(e) => setDeleteWithLeads(e.target.checked)}
+                      />
+                      <span>
+                        Also permanently delete all <strong>{s.total_leads}</strong> leads in this campaign
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="q-btn h-7 px-2.5 rounded-[6px] text-xs font-medium"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleDelete(c)}
+                        className="h-7 px-3 rounded-[6px] text-xs font-semibold text-white"
+                        style={{ backgroundColor: 'var(--q-danger, #dc2626)' }}
+                      >
+                        {isBusy ? 'Deleting...' : 'Confirm Delete'}
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Funnel Stats */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
@@ -527,11 +583,24 @@ export function CampaignsScreen({
                   <button
                     type="button"
                     disabled={isBusy || s.total_leads === 0}
+                    onClick={() => {
+                      activateCampaign(c);
+                      onOpenCampaignProspects();
+                    }}
+                    className="q-btn h-8 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40"
+                    style={{ borderColor: 'var(--q-ok-border)', color: 'var(--q-ok)' }}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Open in Prospects ({s.total_leads})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy || s.total_leads === 0}
                     onClick={() => toggleViewLeads(c)}
                     className="q-btn h-8 px-3 rounded-[7px] text-xs font-medium flex items-center gap-1.5 disabled:opacity-40"
                   >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>{expandedId === c.id ? 'Hide Leads' : `View Leads (${s.total_leads})`}</span>
+                    <span>{expandedId === c.id ? 'Hide Quick List' : 'Quick List'}</span>
                     {expandedId === c.id ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                   </button>
 

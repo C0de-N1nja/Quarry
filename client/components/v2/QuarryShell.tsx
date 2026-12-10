@@ -274,6 +274,7 @@ export function QuarryShell() {
               {screen === 'campaigns' && (
                 <CampaignsScreen
                   onGoToDiscover={() => setScreen('discover')}
+                  onOpenCampaignProspects={() => setScreen('prospects')}
                   onBulkResearch={(ids) => {
                     setScreen('research');
                     runBatchOsint(ids, false);

@@ -24,7 +24,9 @@ import {
   Plus,
   ExternalLink,
   RefreshCw,
-  Eye
+  Eye,
+  Target,
+  X
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -55,18 +57,30 @@ export function ProspectsScreen({
     selectAllBulk,
     clearBulkSelection,
     bulkSyncPreviews,
-    syncPreviewOpens
+    syncPreviewOpens,
+    campaigns,
+    activeCampaignId,
+    setActiveCampaignId
   } = useQuarry();
 
-  // Merge saved DB leads + current scan results (deduplicated by id)
+  // Merge saved DB leads + current scan results (deduplicated by id), then scope by activeCampaignId if selected
   const allProspects = useMemo(() => {
     const map = new Map<string, BusinessItem>();
     for (const b of (searchResult?.businesses || [])) map.set(String(b.id), b);
     for (const l of leads) {
       if (!map.has(String(l.id))) map.set(String(l.id), l);
     }
-    return Array.from(map.values());
-  }, [leads, searchResult]);
+    const merged = Array.from(map.values());
+    if (activeCampaignId !== null) {
+      return merged.filter(b => Number(b.campaign_id) === Number(activeCampaignId));
+    }
+    return merged;
+  }, [leads, searchResult, activeCampaignId]);
+
+  const activeCampaignObj = useMemo(
+    () => campaigns.find(c => Number(c.id) === Number(activeCampaignId)) || null,
+    [campaigns, activeCampaignId]
+  );
 
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
@@ -356,14 +370,51 @@ export function ProspectsScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
-            Prospects
+            {activeCampaignObj ? activeCampaignObj.name : 'Prospects'}
           </h1>
           <p className="text-xs" style={{ color: 'var(--q-muted)' }}>
-            All discovered businesses with full contact, website, email, and preview link details.
+            {activeCampaignObj
+              ? `Showing ${allProspects.length} leads in this campaign.`
+              : 'All discovered businesses with full contact, website, email, and preview link details.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {campaigns.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <div
+                className="h-8 px-2.5 rounded-[9px] flex items-center gap-1.5 text-xs"
+                style={{ backgroundColor: 'var(--q-card)', border: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
+              >
+                <Target className="w-3.5 h-3.5" style={{ color: activeCampaignId ? 'var(--q-ok)' : 'var(--q-muted)' }} />
+                <select
+                  value={activeCampaignId !== null ? String(activeCampaignId) : 'all'}
+                  onChange={(e) => setActiveCampaignId(e.target.value === 'all' ? null : Number(e.target.value))}
+                  aria-label="Filter prospects by campaign"
+                  className="bg-transparent text-xs font-medium outline-none cursor-pointer"
+                  style={{ color: 'var(--q-ink)' }}
+                >
+                  <option value="all">All Leads</option>
+                  {campaigns.map(c => (
+                    <option key={c.id} value={String(c.id)}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {activeCampaignId !== null && (
+                <button
+                  type="button"
+                  onClick={() => setActiveCampaignId(null)}
+                  title="Show all leads"
+                  className="q-btn h-8 px-2 rounded-[9px] text-xs flex items-center gap-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>All</span>
+                </button>
+              )}
+            </div>
+          )}
           <button
             type="button"
             disabled={isRefreshingOpens}

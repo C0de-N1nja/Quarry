@@ -114,10 +114,25 @@ class Campaign {
     return this.findById(id);
   }
 
-  static delete(id) {
-    db.prepare('UPDATE leads SET campaign_id = NULL WHERE campaign_id = ?').run(id);
-    const info = db.prepare('DELETE FROM campaigns WHERE id = ?').run(id);
-    return info.changes > 0;
+  static delete(id, { deleteLeads = false } = {}) {
+    const runDelete = db.transaction(() => {
+      let deletedLeadsCount = 0;
+      if (deleteLeads) {
+        try {
+          db.prepare('DELETE FROM contacts WHERE lead_id IN (SELECT id FROM leads WHERE campaign_id = ?)').run(id);
+        } catch (_) {}
+        try {
+          db.prepare('DELETE FROM website_audits WHERE lead_id IN (SELECT id FROM leads WHERE campaign_id = ?)').run(id);
+        } catch (_) {}
+        const leadDel = db.prepare('DELETE FROM leads WHERE campaign_id = ?').run(id);
+        deletedLeadsCount = leadDel.changes || 0;
+      } else {
+        db.prepare('UPDATE leads SET campaign_id = NULL WHERE campaign_id = ?').run(id);
+      }
+      const info = db.prepare('DELETE FROM campaigns WHERE id = ?').run(id);
+      return { deleted: info.changes > 0, deletedLeadsCount };
+    });
+    return runDelete();
   }
 
   static assignLeads(campaignId, leadIds = []) {

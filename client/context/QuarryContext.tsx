@@ -135,6 +135,10 @@ interface QuarryContextType {
   }>;
 
   // Bulk Selection & Multi-Channel Outreach Queue
+  fetchQuarryLeads: () => Promise<void>;
+  campaigns: Array<{ id: number; name: string; niche?: string; location?: string }>;
+  refreshCampaigns: () => Promise<void>;
+  removeCampaignLeadsLocally: (campaignId: number) => void;
   activeCampaignId: number | null;
   setActiveCampaignId: (id: number | null) => void;
   bulkSelectedIds: Set<string | number>;
@@ -314,6 +318,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://quarry-showcase.vercel.app');
 
   // Bulk Selection & Multi-Channel Queue State
+  const [campaigns, setCampaigns] = useState<Array<{ id: number; name: string; niche?: string; location?: string }>>([]);
   const [activeCampaignId, setActiveCampaignId] = useState<number | null>(null);
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
@@ -430,8 +435,28 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       notion_page_url: l.notion_page_url,
       preview_url: l.preview_url,
       preview_opens: Number(l.preview_opens) || 0,
-      last_opened_at: l.last_opened_at || null
+      last_opened_at: l.last_opened_at || null,
+      campaign_id: l.campaign_id ?? null
     });
+  }, []);
+
+  const refreshCampaigns = useCallback(async () => {
+    try {
+      const res = await fetch('/api/campaigns');
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.campaigns)) {
+        setCampaigns(data.campaigns);
+      }
+    } catch {}
+  }, []);
+
+  const removeCampaignLeadsLocally = useCallback((campaignId: number) => {
+    setLeads(prev => prev.filter(l => Number(l.campaign_id) !== Number(campaignId)));
+    setSearchResult(prev => prev ? {
+      ...prev,
+      businesses: prev.businesses.filter(b => Number(b.campaign_id) !== Number(campaignId))
+    } : null);
+    setCampaigns(prev => prev.filter(c => Number(c.id) !== Number(campaignId)));
   }, []);
 
   const computeCenter = (businesses: BusinessItem[]): [number, number] => {
@@ -656,6 +681,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {}
 
+    refreshCampaigns();
     (async () => {
       try {
         const res = await fetch('/api/leads?limit=all');
@@ -1427,6 +1453,10 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         previewBaseUrl,
         setPreviewBaseUrl,
         pushToNotion,
+        fetchQuarryLeads,
+        campaigns,
+        refreshCampaigns,
+        removeCampaignLeadsLocally,
         activeCampaignId,
         setActiveCampaignId,
         bulkSelectedIds,
