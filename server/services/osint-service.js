@@ -1109,6 +1109,94 @@ class OsintService {
   }
 
   /**
+   * Crawl a verified business website (/, /contact, /contact-us, /about) via Scrapling/HTTP
+   * to extract authentic emails and WhatsApp/social links without hitting search-engine rate limits.
+   */
+  async crawlWebsiteForContacts(siteUrl) {
+    const found = { emails: [], emailSources: {}, whatsapp: null };
+    if (!siteUrl) return found;
+
+    let origin;
+    try {
+      const parsed = new URL(siteUrl.startsWith('http') ? siteUrl : `https://${siteUrl}`);
+      origin = parsed.origin;
+    } catch {
+      return found;
+    }
+
+    const candidatePaths = ['/', '/contact', '/contact-us', '/about'];
+    const urls = Array.from(new Set([
+      siteUrl.startsWith('http') ? siteUrl : `https://${siteUrl}`,
+      ...candidatePaths.map(p => `${origin}${p}`)
+    ])).slice(0, 4);
+
+    const results = await Promise.allSettled(
+      urls.map(async (pageUrl) => {
+        let html = '';
+        if (stealthService.isAvailable()) {
+          const stealth = await stealthService.fetch(pageUrl, { timeout: 6000 });
+          if (stealth && stealth.html) html = stealth.html;
+        }
+        if (!html) {
+          const resp = await axios.get(pageUrl, {
+            timeout: 5000,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
+            },
+            maxRedirects: 3,
+            validateStatus: (s) => s < 400
+          });
+          html = typeof resp.data === 'string' ? resp.data : '';
+        }
+        return { pageUrl, html };
+      })
+    );
+
+    for (const r of results) {
+      if (r.status !== 'fulfilled' || !r.value?.html) continue;
+      const { pageUrl, html } = r.value;
+      try {
+        const $ = cheerio.load(html);
+        $('a[href^="mailto:"]').each((_, el) => {
+          const raw = ($(el).attr('href') || '').replace(/^mailto:/i, '').split('?')[0].trim().toLowerCase();
+          for (const valid of this.extractEmails(raw)) {
+            if (!found.emails.includes(valid)) {
+              found.emails.push(valid);
+              found.emailSources[valid] = {
+                source: 'website_contact_crawl',
+                confidence: 'high',
+                found_at: new Date().toISOString(),
+                source_url: pageUrl
+              };
+            }
+          }
+        });
+        if (!found.whatsapp) {
+          $('a[href*="wa.me/"], a[href*="api.whatsapp.com/send"]').each((_, el) => {
+            const href = $(el).attr('href');
+            if (href && !found.whatsapp) found.whatsapp = href;
+          });
+        }
+      } catch {}
+
+      for (const e of this.extractEmails(html)) {
+        const lower = e.toLowerCase();
+        if (!found.emails.includes(lower)) {
+          found.emails.push(lower);
+          found.emailSources[lower] = {
+            source: 'website_contact_crawl',
+            confidence: 'high',
+            found_at: new Date().toISOString(),
+            source_url: pageUrl
+          };
+        }
+      }
+    }
+
+    return found;
+  }
+
+  /**
    * Verify candidate website: DNS lookup, HTTP response, check not parked, check business relevance
    */
   async verifyCandidateWebsite(url, lead) {
@@ -1557,6 +1645,24 @@ class OsintService {
       evidence.reason = evidence.profiles_inspected.length > 0
         ? `Inspected ${evidence.profiles_inspected.length} social profile(s); only social/bio pages found with zero independent website`
         : 'Zero website or social profiles found in public place records';
+    }
+
+    // Step 3.5: Direct Scrapling crawl on /, /contact, /contact-us, /about for verified websites
+    const targetSiteForCrawl = verifiedWebsiteUrl || evidence.website_found;
+    if (targetSiteForCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
+      safeOnStep('enriching_contacts', 'Crawling website /contact & /about pages for emails...');
+      try {
+        const siteContacts = await this.crawlWebsiteForContacts(targetSiteForCrawl);
+        for (const em of siteContacts.emails) {
+          collectedEmails.add(em);
+          if (!emailSources[em] && siteContacts.emailSources[em]) {
+            emailSources[em] = siteContacts.emailSources[em];
+          }
+        }
+        if (siteContacts.whatsapp && !socialProfiles.whatsapp) {
+          socialProfiles.whatsapp = siteContacts.whatsapp;
+        }
+      } catch {}
     }
 
     // Step 4: Contact Enrichment with parallel MX verification & priority ranking
