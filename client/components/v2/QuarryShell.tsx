@@ -52,6 +52,8 @@ export function QuarryShell() {
     leads,
     bulkSelectedIds,
     runBatchOsint,
+    previewSyncState,
+    cancelPreviewSync,
     theme,
     toggleTheme
   } = useQuarry();
@@ -536,6 +538,46 @@ export function QuarryShell() {
 
       {/* ADD LEAD MODAL */}
       <AddLeadModal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} />
+
+      {/* NON-BLOCKING BACKGROUND PREVIEW SYNC PROGRESS (Enterprise SaaS style) */}
+      {previewSyncState?.active && (
+        <div
+          className="fixed bottom-5 right-5 z-[1200] w-[320px] rounded-xl p-3.5 shadow-lg space-y-2"
+          style={{
+            backgroundColor: 'var(--q-card)',
+            border: '1px solid var(--q-border-strong)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
+                {previewSyncState.label}
+              </div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--q-muted)' }}>
+                {previewSyncState.completed} / {previewSyncState.total} ({Math.round((previewSyncState.completed / Math.max(1, previewSyncState.total)) * 100)}%)
+                {previewSyncState.currentBusiness ? ` · ${previewSyncState.currentBusiness}` : ''}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={cancelPreviewSync}
+              className="q-btn h-7 px-2.5 rounded-[6px] text-[11px] font-semibold shrink-0"
+              style={{ color: 'var(--q-danger)' }}
+            >
+              Stop
+            </button>
+          </div>
+          <div className="w-full h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--q-muted-bg)' }}>
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(5, Math.round((previewSyncState.completed / Math.max(1, previewSyncState.total)) * 100))}%`,
+                backgroundColor: 'var(--q-ok)',
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

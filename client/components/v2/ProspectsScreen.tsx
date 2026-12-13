@@ -145,11 +145,16 @@ export function ProspectsScreen({
     const targets = allProspects.filter(b => bulkSelectedIds.has(b.id));
     if (targets.length === 0) return;
     setIsSyncingBulk(true);
-    const tid = toast.loading(`Generating ${targets.length} unique preview links...`);
-    const res = await bulkSyncPreviews(targets);
+    const res = await bulkSyncPreviews(targets, undefined, { label: 'Generating selected previews' });
     setIsSyncingBulk(false);
-    if (res.error) toast.error(res.error, { id: tid });
-    else toast.success(`Generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion)`, { id: tid });
+    if (res.error) toast.error(res.error);
+    else if (res.generatedCount === 0 && (res.skippedCount || 0) > 0) {
+      toast.success(`All ${res.skippedCount} selected leads already have preview links.`);
+    } else if (res.cancelled) {
+      toast.info(`Stopped: generated ${res.generatedCount} preview links.`);
+    } else {
+      toast.success(`Generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion)`);
+    }
   };
 
   const columns = useMemo(() => [

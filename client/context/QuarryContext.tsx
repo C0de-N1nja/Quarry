@@ -51,6 +51,17 @@ export interface ResearchProgressState {
   error?: string | null;
 }
 
+export interface PreviewSyncState {
+  active: boolean;
+  label: string;
+  total: number;
+  completed: number;
+  generatedCount: number;
+  syncedCount: number;
+  skippedCount: number;
+  currentBusiness: string;
+}
+
 interface QuarryContextType {
   // Navigation & Workspace
   activeWorkspace: 'scanner' | 'leads';
@@ -147,12 +158,20 @@ interface QuarryContextType {
   clearBulkSelection: () => void;
   isBulkOutreachModalOpen: boolean;
   setIsBulkOutreachModalOpen: (open: boolean) => void;
-  bulkSyncPreviews: (businesses: BusinessItem[], nicheOverride?: string) => Promise<{
+  bulkSyncPreviews: (
+    businesses: BusinessItem[],
+    nicheOverride?: string,
+    options?: { label?: string; force?: boolean; onChunk?: () => void }
+  ) => Promise<{
     total: number;
     syncedCount: number;
     generatedCount: number;
+    skippedCount?: number;
+    cancelled?: boolean;
     error?: string;
   }>;
+  previewSyncState: PreviewSyncState | null;
+  cancelPreviewSync: () => void;
   syncPreviewOpens: (silent?: boolean) => Promise<{
     synced: boolean;
     updatedCount: number;
@@ -325,6 +344,12 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
   const [isOsinting, setIsOsinting] = useState<boolean>(false);
   const [researchState, setResearchState] = useState<ResearchProgressState | null>(null);
+  const [previewSyncState, setPreviewSyncState] = useState<PreviewSyncState | null>(null);
+  const previewSyncCancelledRef = useRef<boolean>(false);
+
+  const cancelPreviewSync = useCallback(() => {
+    previewSyncCancelledRef.current = true;
+  }, []);
 
   useEffect(() => {
     try {
@@ -935,51 +960,144 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     setBulkSelectedIds(new Set());
   }, []);
 
-  const bulkSyncPreviews = useCallback(async (businesses: BusinessItem[], nicheOverride?: string) => {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (notionApiKey.trim()) headers['x-notion-key'] = notionApiKey.trim();
+  const bulkSyncPreviews = useCallback(async (
+    businesses: BusinessItem[],
+    nicheOverride?: string,
+    options?: { label?: string; force?: boolean; onChunk?: () => void }
+  ) => {
+    const targets = options?.force
+      ? businesses
+      : businesses.filter(b => !b.preview_url);
+    const skippedCount = businesses.length - targets.length;
 
-      const res = await fetch('/api/templates/bulk-sync-preview', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          leads: businesses,
-          nicheOverride
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        return { total: businesses.length, syncedCount: 0, generatedCount: 0, error: data.error || `HTTP ${res.status}` };
-      }
-
-      const byId = new Map<string | number, any>();
-      for (const r of (data.results || [])) {
-        byId.set(r.id, r);
-      }
-
-      const patchList = (list: BusinessItem[]) => list.map(item => {
-        const hit = byId.get(item.id);
-        if (!hit || !hit.success) return item;
-        return {
-          ...item,
-          business_id: hit.businessId || item.business_id,
-          preview_url: hit.previewUrl || item.preview_url,
-          notion_page_id: hit.notionPageId || item.notion_page_id,
-          notion_page_url: hit.notionPageUrl || item.notion_page_url
-        };
-      });
-
-      setSearchResult(prev => prev ? { ...prev, businesses: patchList(prev.businesses) } : null);
-      setLeads(prev => patchList(prev));
-
+    if (targets.length === 0) {
       return {
-        total: data.total || businesses.length,
-        syncedCount: data.syncedCount || 0,
-        generatedCount: data.generatedCount || 0
+        total: businesses.length,
+        syncedCount: 0,
+        generatedCount: 0,
+        skippedCount,
+      };
+    }
+
+    previewSyncCancelledRef.current = false;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (notionApiKey.trim()) headers['x-notion-key'] = notionApiKey.trim();
+
+    let totalSynced = 0;
+    let totalGenerated = 0;
+    let completed = 0;
+    const CHUNK_SIZE = 3;
+
+    setPreviewSyncState({
+      active: true,
+      label: options?.label || 'Generating preview links',
+      total: targets.length,
+      completed: 0,
+      generatedCount: 0,
+      syncedCount: 0,
+      skippedCount,
+      currentBusiness: targets[0]?.business_name || '',
+    });
+
+    try {
+      for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+        if (previewSyncCancelledRef.current) break;
+
+        const chunk = targets.slice(i, i + CHUNK_SIZE).map(b => ({
+          id: b.id,
+          business_name: b.business_name,
+          category: b.category,
+          city: b.city,
+          address: b.address,
+          phone: b.phone,
+          email: b.email,
+          website: b.website,
+          has_no_website: b.has_no_website,
+          rating: b.rating,
+          reviews_count: b.reviews_count,
+          business_id: b.business_id,
+          notion_page_id: b.notion_page_id,
+          status: b.status,
+          pitch_angle: b.pitch_angle,
+          opportunity_score: b.opportunity_score,
+        }));
+
+        const res = await fetch('/api/templates/bulk-sync-preview', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            leads: chunk,
+            nicheOverride
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          setPreviewSyncState(null);
+          return {
+            total: targets.length,
+            syncedCount: totalSynced,
+            generatedCount: totalGenerated,
+            skippedCount,
+            error: data.error || `HTTP ${res.status}`
+          };
+        }
+
+        const byId = new Map<string | number, any>();
+        for (const r of (data.results || [])) {
+          byId.set(r.id, r);
+        }
+
+        const patchList = (list: BusinessItem[]) => list.map(item => {
+          const hit = byId.get(item.id);
+          if (!hit || !hit.success) return item;
+          return {
+            ...item,
+            business_id: hit.businessId || item.business_id,
+            preview_url: hit.previewUrl || item.preview_url,
+            notion_page_id: hit.notionPageId || item.notion_page_id,
+            notion_page_url: hit.notionPageUrl || item.notion_page_url
+          };
+        });
+
+        setSearchResult(prev => prev ? { ...prev, businesses: patchList(prev.businesses) } : null);
+        setLeads(prev => patchList(prev));
+
+        totalSynced += Number(data.syncedCount) || 0;
+        totalGenerated += Number(data.generatedCount) || 0;
+        completed += chunk.length;
+
+        setPreviewSyncState({
+          active: true,
+          label: options?.label || 'Generating preview links',
+          total: targets.length,
+          completed,
+          generatedCount: totalGenerated,
+          syncedCount: totalSynced,
+          skippedCount,
+          currentBusiness: chunk[chunk.length - 1]?.business_name || '',
+        });
+
+        if (options?.onChunk) options.onChunk();
+      }
+
+      const wasCancelled = previewSyncCancelledRef.current;
+      setPreviewSyncState(null);
+      return {
+        total: targets.length,
+        syncedCount: totalSynced,
+        generatedCount: totalGenerated,
+        skippedCount,
+        cancelled: wasCancelled
       };
     } catch (err: any) {
-      return { total: businesses.length, syncedCount: 0, generatedCount: 0, error: err?.message || 'Bulk sync failed' };
+      setPreviewSyncState(null);
+      return {
+        total: targets.length,
+        syncedCount: totalSynced,
+        generatedCount: totalGenerated,
+        skippedCount,
+        error: err?.message || 'Bulk sync failed'
+      };
     }
   }, [notionApiKey]);
 
@@ -1467,6 +1585,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         isBulkOutreachModalOpen,
         setIsBulkOutreachModalOpen,
         bulkSyncPreviews,
+        previewSyncState,
+        cancelPreviewSync,
         syncPreviewOpens,
         isOsinting,
         researchState,

@@ -221,26 +221,34 @@ export function CampaignsScreen({
   };
 
   const handleGeneratePreviews = async (c: CampaignItem) => {
-    setBusyId(c.id);
-    const tid = toast.loading(`Generating preview links for "${c.name}"...`);
     try {
       const cLeads = await fetchCampaignLeads(c.id);
       if (cLeads.length === 0) {
-        toast.info('No leads in this campaign yet.', { id: tid });
+        toast.info('No leads in this campaign yet.');
         return;
       }
       const mapped = cLeads.map((l: any) => leads.find(x => String(x.id) === String(l.id)) || l);
-      const res = await bulkSyncPreviews(mapped, c.niche || undefined);
-      if (res.error) {
-        toast.error(res.error, { id: tid });
-      } else {
-        toast.success(`Generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion)`, { id: tid });
-        await loadCampaigns();
+      const missingCount = mapped.filter((l: any) => !l.preview_url).length;
+      if (missingCount === 0) {
+        toast.success(`All ${mapped.length} leads in "${c.name}" already have preview links.`);
+        return;
       }
+      toast.info(`Generating ${missingCount} preview links in the background...`);
+      const res = await bulkSyncPreviews(mapped, c.niche || undefined, {
+        label: `Previews: ${c.name}`,
+        onChunk: () => { loadCampaigns(); },
+      });
+      if (res.error) {
+        toast.error(res.error);
+      } else if (res.cancelled) {
+        toast.info(`Stopped: generated ${res.generatedCount} preview links.`);
+      } else {
+        const skippedMsg = res.skippedCount ? ` (${res.skippedCount} already ready)` : '';
+        toast.success(`Generated ${res.generatedCount} preview links${skippedMsg}`);
+      }
+      await loadCampaigns();
     } catch (err: any) {
-      toast.error(err?.message || 'Preview generation failed', { id: tid });
-    } finally {
-      setBusyId(null);
+      toast.error(err?.message || 'Preview generation failed');
     }
   };
 

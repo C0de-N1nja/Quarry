@@ -51,30 +51,37 @@ router.post('/bulk-sync-preview', async (req, res) => {
 
     const token = getRequestNotionKey(req);
     const results = [];
+    const CONCURRENCY = 3;
 
-    for (const lead of leads) {
-      try {
-        const matchedTpl = templateRegistry.matchTemplateForLead(lead, nicheOverride);
-        const baseUrl = previewBaseUrl || matchedTpl.liveUrl;
-        const pushRes = await notionService.pushLead(lead, {
-          token,
-          previewBaseUrl: baseUrl
-        });
-        results.push({
-          id: lead.id,
-          business_name: lead.business_name,
-          matchedNiche: matchedTpl.niche,
-          success: true,
-          ...pushRes
-        });
-      } catch (err) {
-        results.push({
-          id: lead.id,
-          business_name: lead.business_name,
-          success: false,
-          error: err.message
-        });
-      }
+    for (let i = 0; i < leads.length; i += CONCURRENCY) {
+      const chunk = leads.slice(i, i + CONCURRENCY);
+      const chunkResults = await Promise.all(
+        chunk.map(async (lead) => {
+          try {
+            const matchedTpl = templateRegistry.matchTemplateForLead(lead, nicheOverride);
+            const baseUrl = previewBaseUrl || matchedTpl.liveUrl;
+            const pushRes = await notionService.pushLead(lead, {
+              token,
+              previewBaseUrl: baseUrl
+            });
+            return {
+              id: lead.id,
+              business_name: lead.business_name,
+              matchedNiche: matchedTpl.niche,
+              success: true,
+              ...pushRes
+            };
+          } catch (err) {
+            return {
+              id: lead.id,
+              business_name: lead.business_name,
+              success: false,
+              error: err.message
+            };
+          }
+        })
+      );
+      results.push(...chunkResults);
     }
 
     res.json({
