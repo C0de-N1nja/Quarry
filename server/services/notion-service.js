@@ -273,12 +273,12 @@ class NotionService {
         continue;
       }
 
-      // 9. Rating & Reviews
+      // 9. Rating & Reviews (use word boundary \b so "Preview Opens" never matches "review"!)
       if (/rating/.test(nameLower) && type === 'number' && lead.rating !== undefined && lead.rating !== null) {
         properties[colName] = { number: Number(lead.rating) };
         continue;
       }
-      if (/review/.test(nameLower) && type === 'number' && lead.reviews_count !== undefined && lead.reviews_count !== null) {
+      if (/\breviews?\b/.test(nameLower) && !/preview|open/.test(nameLower) && type === 'number' && lead.reviews_count !== undefined && lead.reviews_count !== null) {
         properties[colName] = { number: Number(lead.reviews_count) };
         continue;
       }
@@ -803,7 +803,9 @@ class NotionService {
       const lastOpenedAt = lastOpenedCol ? (props[lastOpenedCol]?.date?.start || null) : null;
       const bid = bidCol ? this.extractPlainText(props[bidCol]?.rich_text) : null;
 
-      if (opens > 0) {
+      // Real opens from api/lead.js always record Last Opened alongside Preview Opens.
+      // Ignore legacy rows where Preview Opens had a stray number but Last Opened is empty.
+      if (opens > 0 && (!lastOpenedCol || lastOpenedAt)) {
         const info = updateStmt.run(opens, lastOpenedAt, page.id, bid || '');
         updates.push({
           notionPageId: page.id,
