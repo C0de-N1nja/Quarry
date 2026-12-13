@@ -153,11 +153,11 @@ class Campaign {
     const conditions = ['COALESCE(is_test, 0) = 0'];
     const params = [];
     if (kw) {
-      conditions.push('(LOWER(COALESCE(category, "")) LIKE ? OR LOWER(COALESCE(search_keyword, "")) LIKE ? OR LOWER(business_name) LIKE ?)');
+      conditions.push("(LOWER(COALESCE(category, '')) LIKE ? OR LOWER(COALESCE(search_keyword, '')) LIKE ? OR LOWER(business_name) LIKE ?)");
       params.push(`%${kw}%`, `%${kw}%`, `%${kw}%`);
     }
     if (loc) {
-      conditions.push('(LOWER(COALESCE(city, "")) LIKE ? OR LOWER(COALESCE(address, "")) LIKE ?)');
+      conditions.push("(LOWER(COALESCE(city, '')) LIKE ? OR LOWER(COALESCE(address, '')) LIKE ?)");
       params.push(`%${loc}%`, `%${loc}%`);
     }
 
