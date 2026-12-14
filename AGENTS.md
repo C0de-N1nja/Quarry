@@ -1,27 +1,28 @@
-# Quarry — Agent Instructions
+# Quarry - Agent Entry
 
-## Overview
-- **Product:** Quarry — Autonomous Local Business Client Hunting, OSINT Intelligence, Preview-Site & Pitch Engine.
-- **Architecture:** Monorepo with Node.js backend (`server/`), Next.js frontend (`client/`), shared modules (`shared/`), and outreach/site templates (`templates/`).
+Monorepo for local business discovery, OSINT verification, Notion-backed preview sites, and multi-channel outreach.
+
+## Where To Go
+
+| Task | Read first |
+|---|---|
+| Understand the repo layout, live vs leftover files, or impact | [map/AGENTS.md](map/AGENTS.md) |
+| Frontend dashboard (v2 screens, context, state) | `client/components/v2/` and `client/context/QuarryContext.tsx` |
+| Backend API, SQLite, OSINT, Notion sync, Campaigns | `server/server.js`, `server/routes/`, `server/models/`, `server/services/` |
+| Local niche preview templates (gitignored) | `templates/registry.json` and `templates/dentist/orvessa-dental-clinic/` |
+| External Vercel preview API (`/api/lead`) | `/home/beast/Projects/quarry-previews/api/lead.js` |
 
 ## Key Commands
-- Install all: `npm run install:all`
+
 - Full dev (server + Next.js client): `npm run dev`
-- Server only: `npm run dev:server`
-- Client only: `npm run dev:client`
-- Build client: `npm run build:client`
-- Run server tests: `npm run test:server` (`node server/test/run-all.js`)
+- Build Next.js client: `npm run build:client`
+- Run backend test suite: `npm run test:server`
+- Rebuild map indexes: `python3 map/_tools/index.py`
+- Verify map links: `python3 -I map/_tools/links.py`
 
-## Repo Map
-- `server/` — Express/Node backend, lead discovery, OSINT enrichment, pitch & audit generation
-- `client/` — Active Next.js dashboard UI
-- `client/` — Legacy Vite frontend (do not modify unless explicitly requested)
-- `shared/` — Shared types/utilities
-- `templates/` — Industry website & pitch templates
-- `docs/` — Architecture and setup documentation
+## Rules
 
-## Working Rules
-- **OSINT & Evidence:** Never hallucinate emails, phone numbers, or social handles; cite verifiable public sources.
-- **Scraping Hierarchy:** Use local/free tools first (`only-cli`, Jina Reader, local headless Chromium, installed OSINT CLIs in `/home/beast/github-tools`) before escalating to paid APIs/Firecrawl.
-- **Token Hygiene:** Query `graphify-out/graph.json` if present before brute-force grepping across `server/` and `client/`.
-- **Verification:** Run `npm run test:server` or `npm run build:client` after changes. Never commit `.env` secrets or leave temporary screenshots in `~/` or `~/Desktop`.
+- Never commit `.env`, `server/db/*.db*`, or `templates/` (proprietary templates stay gitignored).
+- Never hallucinate emails, phone numbers, or social profiles; use local/free tools first.
+- If you add, rename, or move a route, model, screen, or template, update `map/` and run `links.py`.
+- Verify code changes with `npm run build:client` and/or `npm run test:server` before reporting completion.
