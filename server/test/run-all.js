@@ -1939,6 +1939,213 @@ async function run() {
     assert.notStrictEqual(resF.state, 'verified', 'NZ profile must not verify against AU lead');
   });
 
+  // Test 54: Notion Sync Service & AES-256-GCM Preview Link Pipeline
+  await testAsync('NotionService and PreviewLinkService handle deterministic IDs, AES-256-GCM tokens, schema-adaptive mapping, and graceful fallback', async () => {
+    const previewLinkService = require('../services/preview-link-service');
+    const notionService = require('../services/notion-service');
+
+    // 1. Deterministic Business ID
+    const leadSample = {
+      id: testLeadId,
+      business_name: 'Finer Floors',
+      city: 'Hobart',
+      address: '120 Elizabeth St, Hobart TAS',
+      phone: '+61 418 540 887',
+      rating: 5.0,
+      reviews_count: 6,
+      category: 'Flooring & Tiling',
+      has_no_website: 1,
+      status: 'new'
+    };
+    const bid1 = previewLinkService.generateBusinessId(leadSample);
+    const bid2 = previewLinkService.generateBusinessId({ ...leadSample, business_name: '  finer floors  ' });
+    assert(/^QRY-HOB-[A-F0-9]{6}$/.test(bid1), `Business ID must match QRY-HOB-<6HEX>, got ${bid1}`);
+    assert.strictEqual(bid1, bid2, 'Business ID must be deterministic across casing/whitespace');
+
+    // 2. AES-256-GCM Encrypt & Decrypt Round-Trip
+    const testSecret = 'unit-test-preview-signing-secret-32chars';
+    const nowSec = 1700000000;
+    const { token, iat, exp } = previewLinkService.encryptPreviewToken(bid1, {
+      secret: testSecret,
+      ttlDays: 14,
+      nowSeconds: nowSec
+    });
+    assert.strictEqual(exp - iat, 14 * 86400, 'Default TTL must be 14 days');
+
+    const verified = previewLinkService.decryptPreviewToken(token, { secret: testSecret, nowSeconds: nowSec + 100 });
+    assert.strictEqual(verified.valid, true, 'Valid token must decrypt cleanly');
+    assert.strictEqual(verified.expired, false, 'Active token must not be expired');
+    assert.strictEqual(verified.bid, bid1, 'Decrypted bid must match original Business ID');
+
+    // 3. Tampered & Expired Token Rejection
+    const tampered = token.slice(0, -4) + 'AAAA';
+    const tamperedRes = previewLinkService.decryptPreviewToken(tampered, { secret: testSecret, nowSeconds: nowSec + 100 });
+    assert.strictEqual(tamperedRes.valid, false, 'Tampered token must be rejected');
+
+    const expiredRes = previewLinkService.decryptPreviewToken(token, { secret: testSecret, nowSeconds: exp + 10 });
+    assert.strictEqual(expiredRes.valid, false, 'Expired token must be rejected');
+    assert.strictEqual(expiredRes.expired, true, 'Expired token must set expired=true');
+
+    // 4. buildPreviewLink modes (signed token vs plain fallback)
+    const signedLink = previewLinkService.buildPreviewLink(leadSample, {
+      baseUrl: 'https://quarry-showcase.vercel.app',
+      secret: testSecret
+    });
+    assert.strictEqual(signedLink.mode, 'token', 'Must use token mode when secret is provided');
+    assert(signedLink.url.startsWith('https://quarry-showcase.vercel.app?token='), 'Signed URL must contain ?token=');
+
+    const prevSecretEnv = process.env.PREVIEW_SIGNING_SECRET;
+    delete process.env.PREVIEW_SIGNING_SECRET;
+    const fallbackLink = previewLinkService.buildPreviewLink(leadSample, {
+      baseUrl: 'https://quarry-showcase.vercel.app'
+    });
+    if (prevSecretEnv) process.env.PREVIEW_SIGNING_SECRET = prevSecretEnv;
+    assert.strictEqual(fallbackLink.mode, 'businessId', 'Must fall back to businessId mode without secret');
+    assert(fallbackLink.url.includes(`businessId=${bid1}`), 'Fallback URL must contain businessId');
+
+    // 5. Schema-Adaptive Property Mapping (handles renamed Notion columns)
+    const mockNotionSchema = {
+      'Lead / Campaign Name': { type: 'title' },
+      'Business ID': { type: 'rich_text' },
+      'Phone Number': { type: 'phone_number' },
+      'Preview Link': { type: 'url' },
+      'Google Rating': { type: 'number' },
+      'Reviews Count': { type: 'number' },
+      'Region / City': { type: 'select' },
+      'Pipeline Stage': { type: 'status', status: { options: [{ name: 'Researching' }, { name: 'Outreach Sent' }] } }
+    };
+    const mappedProps = notionService.buildAdaptiveProperties(leadSample, bid1, signedLink.url, mockNotionSchema);
+    assert.strictEqual(mappedProps['Lead / Campaign Name'].title[0].text.content, 'Finer Floors');
+    assert.strictEqual(mappedProps['Business ID'].rich_text[0].text.content, bid1);
+    assert.strictEqual(mappedProps['Phone Number'].phone_number, '+61 418 540 887');
+    assert.strictEqual(mappedProps['Preview Link'].url, signedLink.url);
+    assert.strictEqual(mappedProps['Google Rating'].number, 5);
+    assert.strictEqual(mappedProps['Pipeline Stage'].status.name, 'Researching');
+
+    // 6. Graceful local_only degradation + SQLite mirror when NOTION_API_KEY is unset
+    const prevNotionKey = process.env.NOTION_API_KEY;
+    delete process.env.NOTION_API_KEY;
+    const pushRes = await notionService.pushLead(leadSample, { previewBaseUrl: 'https://quarry-showcase.vercel.app' });
+    const pitchAssets = await notionService.getPitchAssets();
+    if (prevNotionKey) process.env.NOTION_API_KEY = prevNotionKey;
+
+    assert.strictEqual(pushRes.synced, false, 'Without Notion key, pushLead must degrade gracefully');
+    assert.strictEqual(pushRes.mode, 'local_only');
+    assert.strictEqual(pushRes.businessId, bid1);
+    assert(pushRes.previewUrl.includes('quarry-showcase.vercel.app'), 'Must still return a valid preview URL');
+
+    const mirroredRow = db.prepare('SELECT business_id, preview_url FROM leads WHERE id = ?').get(testLeadId);
+    assert.strictEqual(mirroredRow.business_id, bid1, 'SQLite leads table must mirror business_id');
+    assert.strictEqual(mirroredRow.preview_url, pushRes.previewUrl, 'SQLite leads table must mirror preview_url');
+    assert(Array.isArray(pitchAssets.templates) && pitchAssets.templates.length >= 1, 'getPitchAssets must fall back to built-in templates');
+  });
+
+  // Test 55: Niche Template Registry & Multi-Channel Bulk Rendering
+  test('TemplateRegistryService discovers local templates, matches niches, and renders unique per-lead links across all 5 channels', () => {
+    const templateRegistry = require('../services/template-registry-service');
+
+    const nicheTemplates = templateRegistry.listNicheTemplates();
+    assert(nicheTemplates.some(t => t.niche === 'dentist'), 'Must discover dentist template from gitignored /templates');
+
+    const dentistLeadA = {
+      id: 'dent-a',
+      business_name: 'Manhattan Bright Dental',
+      category: 'Dentist',
+      city: 'New York',
+      phone: '+1 212-555-0101',
+      email: 'info@manhattanbright.com',
+      rating: 4.9,
+      reviews_count: 85,
+      preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-111AAA'
+    };
+    const dentistLeadB = {
+      id: 'dent-b',
+      business_name: 'SoHo Smile Studio',
+      category: 'Dental Clinic',
+      city: 'New York',
+      phone: '+1 212-555-0202',
+      instagram_url: 'https://instagram.com/sohosmilestudio',
+      rating: 4.7,
+      reviews_count: 32,
+      preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-222BBB'
+    };
+
+    const matchedA = templateRegistry.matchTemplateForLead(dentistLeadA);
+    assert.strictEqual(matchedA.niche, 'dentist', 'Must match Dentist category to dentist niche template');
+
+    const waA = templateRegistry.renderForLead('whatsapp', dentistLeadA);
+    const waB = templateRegistry.renderForLead('whatsapp', dentistLeadB);
+    assert(waA.body.includes('QRY-NEW-111AAA'), 'Lead A WhatsApp must include Lead A unique preview URL');
+    assert(waB.body.includes('QRY-NEW-222BBB'), 'Lead B WhatsApp must include Lead B unique preview URL');
+    assert.notStrictEqual(waA.body, waB.body, 'Lead A and Lead B messages must be uniquely personalized');
+
+    const emailA = templateRegistry.renderForLead('email', dentistLeadA);
+    assert(emailA.subject.includes('Manhattan Bright Dental'), 'Email subject must include business name');
+    assert(emailA.actionUrl.startsWith('mailto:info@manhattanbright.com'), 'Email actionUrl must target lead email');
+
+    const igB = templateRegistry.renderForLead('instagram', dentistLeadB);
+    assert.strictEqual(igB.actionUrl, 'https://instagram.com/sohosmilestudio', 'Instagram actionUrl must open lead IG profile');
+    assert(igB.body.includes('QRY-NEW-222BBB'), 'Instagram DM must embed Lead B preview link');
+  });
+
+  // Test 56: Wave 1 BulkEmailService (Nodemailer SMTP dry-run + graceful unconfigured check)
+  await testAsync('BulkEmailService validates SMTP status, renders personalized emails per lead, and handles dry-run cleanly', async () => {
+    const bulkEmailService = require('../services/bulk-email-service');
+    const status = bulkEmailService.getStatus();
+    assert.strictEqual(typeof status.configured, 'boolean');
+
+    const sampleBatch = [
+      {
+        id: 'em-1',
+        business_name: 'Bright Dental NY',
+        category: 'Dentist',
+        city: 'New York',
+        email: 'hello@brightdental.example',
+        rating: 4.9,
+        reviews_count: 52,
+        preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-100AAA'
+      },
+      {
+        id: 'em-2',
+        business_name: 'No Email Clinic',
+        category: 'Dentist',
+        city: 'New York',
+        email: '',
+        preview_url: 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-200BBB'
+      }
+    ];
+
+    const dryRes = await bulkEmailService.sendBulk(sampleBatch, { dryRun: true });
+    assert.strictEqual(dryRes.sentCount, 1, 'Dry-run must queue 1 valid email');
+    assert.strictEqual(dryRes.skippedCount, 1, 'Dry-run must skip 1 lead without email');
+    assert.strictEqual(dryRes.results[0].previewUrl, 'https://dentist-demo.vercel.app/?businessId=QRY-NEW-100AAA');
+  });
+
+  // Test 57: Preview Opens & Last Opened tracking schema + syncPreviewOpens fallback
+  await testAsync('Preview open tracking columns exist in SQLite and syncPreviewOpens handles unconfigured state cleanly', async () => {
+    const notionService = require('../services/notion-service');
+    const cols = db.prepare('PRAGMA table_info(leads)').all().map(c => c.name);
+    assert(cols.includes('preview_opens'), 'leads table must include preview_opens');
+    assert(cols.includes('last_opened_at'), 'leads table must include last_opened_at');
+
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE leads SET preview_opens = ?, last_opened_at = ? WHERE id = ?').run(3, nowIso, testLeadId);
+    const updated = db.prepare('SELECT preview_opens, last_opened_at FROM leads WHERE id = ?').get(testLeadId);
+    assert.strictEqual(updated.preview_opens, 3);
+    assert.strictEqual(updated.last_opened_at, nowIso);
+
+    const prevKey = process.env.NOTION_API_KEY;
+    delete process.env.NOTION_API_KEY;
+    try {
+      const res = await notionService.syncPreviewOpens();
+      assert.strictEqual(res.configured, false);
+      assert.strictEqual(res.synced, false);
+      assert.strictEqual(res.updatedCount, 0);
+    } finally {
+      if (prevKey !== undefined) process.env.NOTION_API_KEY = prevKey;
+    }
+  });
+
 // Cleanup test lead
   Mockup.deleteByLeadId(testLeadId);
   db.prepare('DELETE FROM leads WHERE id = ?').run(testLeadId);

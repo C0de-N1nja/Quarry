@@ -15,14 +15,17 @@ const osintRouter = require('./routes/osint');
 const settingsRouter = require('./routes/settings');
 const radarRouter = require('./routes/radar');
 const exportRouter = require('./routes/export');
+const notionRouter = require('./routes/notion');
+const templatesRouter = require('./routes/templates');
+const campaignsRouter = require('./routes/campaigns');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Robots.txt explicit allow-all for web inspection and tunnels
 app.get('/robots.txt', (req, res) => {
@@ -37,6 +40,9 @@ app.use('/api/osint', osintRouter);
 app.use('/api/settings', settingsRouter);
 app.use('/api/radar', radarRouter);
 app.use('/api/export', exportRouter);
+app.use('/api/notion', notionRouter);
+app.use('/api/templates', templatesRouter);
+app.use('/api/campaigns', campaignsRouter);
 
 // Root health endpoint
 app.get('/api/health', (req, res) => {

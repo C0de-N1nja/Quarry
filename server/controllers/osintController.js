@@ -19,7 +19,10 @@ class OsintController {
   async enrichLead(req, res) {
     try {
       const leadId = req.params.leadId;
-      const lead = Lead.findById(leadId);
+      let lead = Lead.findById(leadId);
+      if (!lead && req.body?.businessName) {
+        lead = db.prepare('SELECT * FROM leads WHERE business_name = ? LIMIT 1').get(String(req.body.businessName).trim());
+      }
       if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
 
       const forceRefresh = req.query.force === 'true' || req.body?.force === true;
@@ -27,9 +30,9 @@ class OsintController {
       // Run deep social verification & contact enrichment
       const result = await osintService.enrichLead(lead, null, { forceRefresh });
 
-      const updatedLead = Lead.findById(leadId);
+      const updatedLead = Lead.findById(lead.id);
       const Contact = require('../models/Contact');
-      const contact = Contact.findByLeadId(leadId);
+      const contact = Contact.findByLeadId(lead.id);
       res.json({
         success: true,
         lead: updatedLead,
@@ -102,6 +105,7 @@ class OsintController {
     try {
       const { 
         leadIds = [], 
+        businessNames = [],
         filter = 'all', 
         category = 'all', 
         tier = null, 
@@ -115,9 +119,20 @@ class OsintController {
       } = req.body || {};
 
       let targets = [];
-      if (Array.isArray(leadIds) && leadIds.length > 0) {
-        targets = leadIds.map(id => Lead.findById(id)).filter(Boolean);
-      } else {
+      const cleanIds = Array.isArray(leadIds)
+        ? leadIds.filter(id => id !== null && id !== undefined && id !== '')
+        : [];
+      if (cleanIds.length > 0) {
+        targets = cleanIds.map(id => Lead.findById(id)).filter(Boolean);
+      }
+      if (targets.length === 0 && Array.isArray(businessNames) && businessNames.length > 0) {
+        const cleanNames = businessNames.map(n => String(n || '').trim()).filter(Boolean);
+        if (cleanNames.length > 0) {
+          const placeholders = cleanNames.map(() => '?').join(', ');
+          targets = db.prepare(`SELECT * FROM leads WHERE business_name IN (${placeholders})`).all(...cleanNames);
+        }
+      }
+      if (targets.length === 0 && cleanIds.length === 0 && (!Array.isArray(businessNames) || businessNames.length === 0)) {
         const parsedLimit = (limit === 'all' || !limit || parseInt(limit, 10) >= 5000) ? 50000 : Math.max(1, parseInt(limit, 10) || 50000);
         const finalTier = tier || (focusTier === 'gold' ? 'gold' : null);
         const finalBatchMode = batchMode || (focusTier === 'today' ? 'today' : null);
@@ -164,9 +179,9 @@ class OsintController {
               // Immediately register active worker thread
               osintTelemetryService.updateLeadStep(jobId, lead.id, 'finding_profiles', 'Active worker thread assigned...');
 
-              // 45s timeout per lead to guarantee multi-engine search, profile bio inspection, and DNS verification complete
+              // 90s timeout per lead so multi-engine search, profile bio inspection, and DNS verification finish cleanly
               const timeoutPromise = new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Lead processing timed out after 45s')), 45000)
+                setTimeout(() => reject(new Error('Lead processing timed out after 90s')), 90000)
               );
 
               const resultPromise = osintService.enrichLead(lead, (step, message) => {

@@ -71,7 +71,16 @@ const leadColumns = [
   'follow_up_at DATE',
   'follow_up_note TEXT',
   'last_contact_channel TEXT',
-  'social_evidence TEXT'
+  'social_evidence TEXT',
+  'business_id TEXT',
+  'notion_page_id TEXT',
+  'notion_page_url TEXT',
+  'preview_url TEXT',
+  'preview_opens INTEGER DEFAULT 0',
+  'last_opened_at TEXT',
+  'reviews_json TEXT',
+  'campaign_id INTEGER',
+  'is_interested INTEGER DEFAULT 0'
 ];
 
 for (const col of leadColumns) {
@@ -125,6 +134,21 @@ try {
     UPDATE leads SET status = 'lost' WHERE status IN ('archived', 'Archived', 'Lost');
   `);
 } catch (e) {}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS campaigns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    niche TEXT DEFAULT '',
+    location TEXT DEFAULT '',
+    channel TEXT DEFAULT 'whatsapp',
+    status TEXT DEFAULT 'active',
+    goal_count INTEGER DEFAULT 25,
+    notes TEXT DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`);
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS runs (

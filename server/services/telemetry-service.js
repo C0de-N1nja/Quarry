@@ -34,6 +34,7 @@ class TelemetryService {
       startTime: Date.now(),
       elapsedSeconds: 0,
       recentPlaces: [],
+      streamedPlaces: [],
       subscribers: existingSubscribers,
       seenTitles: new Set(),
       lastReadOffset: 0,
@@ -68,6 +69,7 @@ class TelemetryService {
       isCancelled: !!job.isCancelled,
       elapsedSeconds: Math.floor((Date.now() - job.startTime) / 1000),
       recentPlaces: job.recentPlaces,
+      streamedPlaces: job.streamedPlaces || [],
       error: job.error
     };
   }
@@ -161,6 +163,26 @@ class TelemetryService {
 
           const rating = place.review_rating ? parseFloat(place.review_rating) : null;
           const reviews = place.review_count ? parseInt(place.review_count, 10) : 0;
+          const lat = place.latitude ?? place.lat ?? null;
+          const lng = place.longitude ?? place.long ?? place.lng ?? null;
+
+          // Append unique business to live streamedPlaces feed for instant UI rendering
+          if (job.streamedPlaces && !job.streamedPlaces.some(p => p.business_name.toLowerCase() === titleKey)) {
+            job.streamedPlaces.push({
+              id: `live-${job.jobId}-${job.streamedPlaces.length + 1}`,
+              business_name: title,
+              category: job.keyword,
+              city: job.currentSubRegion || job.city,
+              address: place.address || '',
+              rating: rating || 4.2,
+              reviews_count: reviews || 0,
+              phone: place.phone || null,
+              website: rawWeb || null,
+              has_no_website: isNoWeb,
+              latitude: lat ? parseFloat(lat) : null,
+              longitude: lng ? parseFloat(lng) : null
+            });
+          }
 
           // Maintain recent places queue (newest first, max 6 items)
           job.recentPlaces.unshift({

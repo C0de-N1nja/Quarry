@@ -9,6 +9,7 @@ router.get('/activities/all', leadController.getAllActivities);
 router.post('/purge-all', leadController.purgeAll);
 router.post('/auto-resolve-websites', leadController.autoResolveAll);
 router.patch('/batch-stage', leadController.updateBatchStage);
+router.patch('/batch-interested', leadController.updateBatchInterested);
 router.get('/:id', leadController.getLeadById);
 router.post('/', leadController.createLead);
 router.put('/:id', leadController.updateLead);

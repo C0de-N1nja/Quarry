@@ -665,7 +665,7 @@ class MapsScraperService {
       fs.writeFileSync(tempQueryFile, queries.join('\n') + '\n', 'utf8');
 
       const depth = parseInt(process.env.MAPS_DEPTH, 10) || (limit <= 250 ? 5 : (limit <= 1000 ? 8 : 10));
-      const timeoutMs = Math.max(180000, Math.min(600000, queries.length * 30000));
+      const timeoutMs = Math.max(240000, Math.min(600000, queries.length * 45000));
 
       // Dynamic hardware governor: adapts concurrency to user's CPU cores and RAM headroom
       const workerConcurrency = hardwareGovernor.getMapsConcurrency(queries.length);
@@ -678,6 +678,11 @@ class MapsScraperService {
         '-c', String(workerConcurrency),
         '-browser-pool-size', String(workerConcurrency)
       ];
+
+      // Enable authentic Google Maps reviews extraction when enabled (used to hydrate personalized previews)
+      if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
+        args.push('-extra-reviews');
+      }
 
       // Robust spawn execution with detached process group and SIGKILL cleanup
       await new Promise((resolve) => {
@@ -747,7 +752,7 @@ class MapsScraperService {
           console.warn(`[MapsScraperService] Scraper binary exceeded timeout (${timeoutMs}ms). Terminating process...`);
           if (limitCheckInterval) clearInterval(limitCheckInterval);
           killProcessTreeGracefully(child, 2000);
-          resolve();
+          setTimeout(resolve, 2500);
         }, timeoutMs);
 
         child.on('error', err => {
@@ -919,6 +924,20 @@ class MapsScraperService {
         const inLocalPack = currentRank <= 3 ? 1 : 0;
         const isUnclaimed = (place.is_claimed === false || place.claimed === false || (isSocialOrNone && reviewsCount < 10)) ? 1 : 0;
 
+        // Extract up to 5 authentic Google Maps reviews when -extra-reviews is active
+        const rawReviewsArr = Array.isArray(place.user_reviews)
+          ? place.user_reviews
+          : (Array.isArray(place.user_reviews_extended) ? place.user_reviews_extended : []);
+        const parsedReviews = rawReviewsArr
+          .map(r => ({
+            author: String(r?.Name || r?.name || r?.author || 'Google Reviewer').trim(),
+            rating: Number(r?.Rating || r?.rating) || 5,
+            text: String(r?.Description || r?.description || r?.text || r?.comment || '').trim(),
+            when: String(r?.When || r?.when || r?.date || '').trim()
+          }))
+          .filter(r => r.text.length > 0)
+          .slice(0, 5);
+
         leads.push({
           business_name: title,
           website: rawWeb || null,
@@ -944,6 +963,7 @@ class MapsScraperService {
           instagram_url: socialUrls.instagram_url,
           rating: rating,
           reviews_count: reviewsCount,
+          reviews_json: parsedReviews.length > 0 ? JSON.stringify(parsedReviews) : null,
           maps_rank: currentRank,
           in_local_pack: inLocalPack,
           is_unclaimed: isUnclaimed,

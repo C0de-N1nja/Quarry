@@ -20,9 +20,21 @@ class Lead {
         c.whatsapp,
         c.avatar_url,
         c.gravatar_data,
-        c.social_links AS contact_social_links
+        c.social_links AS contact_social_links,
+        wa.overall_score AS audit_overall_score,
+        CAST(json_extract(wa.audit_data, '$.problems_count') AS INTEGER) AS audit_problems_count,
+        json_extract(wa.audit_data, '$.signals.ad_spend_leaking.status') AS sig_ad_leaking,
+        json_extract(wa.audit_data, '$.signals.no_secure_connection.status') AS sig_no_ssl,
+        json_extract(wa.audit_data, '$.signals.not_mobile_friendly.status') AS sig_not_mobile,
+        json_extract(wa.audit_data, '$.signals.outdated_site.status') AS sig_outdated,
+        json_extract(wa.audit_data, '$.signals.no_online_booking.status') AS sig_no_booking,
+        json_extract(wa.audit_data, '$.signals.no_contact_form.status') AS sig_no_form,
+        json_extract(wa.audit_data, '$.signals.no_click_to_call.status') AS sig_no_call,
+        json_extract(wa.audit_data, '$.signals.built_with_diy_builder.status') AS sig_diy_builder,
+        json_extract(wa.audit_data, '$.signals.blocks_ai_search.status') AS sig_blocks_ai
       FROM leads l
       LEFT JOIN contacts c ON l.id = c.lead_id
+      LEFT JOIN website_audits wa ON l.id = wa.lead_id
       WHERE 1=1
     `;
     const params = [];
@@ -391,7 +403,7 @@ class Lead {
     const insertStmt = db.prepare(`
       INSERT INTO leads (
         business_name, website, maps_link, phone, address, city, category,
-        rating, reviews_count, source, status, has_no_website, website_status, showcase_niche,
+        rating, reviews_count, reviews_json, source, status, has_no_website, website_status, showcase_niche,
         place_id, google_category, search_keyword, business_status,
         country, timezone, facebook_url, instagram_url,
         phone_e164, phone_type, carrier, maps_rank, in_local_pack, is_unclaimed,
@@ -399,7 +411,7 @@ class Lead {
       )
       VALUES (
         @business_name, @website, @maps_link, @phone, @address, @city, @category,
-        @rating, @reviews_count, @source, @status, @has_no_website, @website_status, @showcase_niche,
+        @rating, @reviews_count, @reviews_json, @source, @status, @has_no_website, @website_status, @showcase_niche,
         @place_id, @google_category, @search_keyword, @business_status,
         @country, @timezone, @facebook_url, @instagram_url,
         @phone_e164, @phone_type, @carrier, @maps_rank, @in_local_pack, @is_unclaimed,
@@ -491,6 +503,7 @@ class Lead {
             category: item.category || 'General',
             rating: item.rating !== undefined ? item.rating : 0,
             reviews_count: item.reviews_count !== undefined ? item.reviews_count : 0,
+            reviews_json: item.reviews_json ? (typeof item.reviews_json === 'string' ? item.reviews_json : JSON.stringify(item.reviews_json)) : null,
             source: item.source || 'manual',
             status: normalizeStage(item.status || STAGES.NEW),
             has_no_website: isSocialOrNone ? (item.has_no_website !== undefined ? item.has_no_website : 1) : 0,
@@ -538,6 +551,7 @@ class Lead {
             category: (item.category && item.category !== 'General') ? item.category : existing.category,
             rating: (item.rating && item.rating > (existing.rating || 0)) ? item.rating : existing.rating,
             reviews_count: (item.reviews_count && item.reviews_count > (existing.reviews_count || 0)) ? item.reviews_count : existing.reviews_count,
+            reviews_json: item.reviews_json || existing.reviews_json || null,
             maps_link: item.maps_link || existing.maps_link,
             has_no_website: mergedIsSocial ? (item.has_no_website !== undefined ? item.has_no_website : existing.has_no_website) : 0,
             website_status: !mergedIsSocial
@@ -565,9 +579,12 @@ class Lead {
           };
 
           // If duplicate version has more authentic details or backfills missing fields, upgrade!
-          if (incomingScore > existingScore || (!existing.phone && item.phone) || (!existing.address && item.address) || (!existing.place_id && item.place_id)) {
-            Lead.update(existing.id, mergedFields);
+          if (incomingScore > existingScore || (!existing.phone && item.phone) || (!existing.address && item.address) || (!existing.place_id && item.place_id) || (!existing.reviews_json && item.reviews_json)) {
+            const updatedRow = Lead.update(existing.id, mergedFields);
             upgradedCount++;
+            insertedLeads.push(updatedRow || { id: existing.id, ...existing, ...mergedFields });
+          } else {
+            insertedLeads.push(existing);
           }
         }
       }
@@ -580,14 +597,14 @@ class Lead {
   static update(id, fields = {}) {
     let {
       business_name, website, maps_link, phone, address, city, category, status,
-      rating, reviews_count,
+      rating, reviews_count, reviews_json,
       has_no_website, no_website_verified, website_status, showcase_niche,
       phone_type, carrier, phone_e164, deal_value, sequence_step,
       place_id, google_category, search_keyword, business_status,
       country, timezone, facebook_url, instagram_url,
       maps_rank, in_local_pack, is_unclaimed,
       latitude, longitude, lat, lng,
-      social_profiles, social_evidence, osint_evidence, notes, tags
+      social_profiles, social_evidence, osint_evidence, notes, tags, is_interested
     } = fields;
 
     if (status !== undefined && status !== null) {
@@ -634,6 +651,7 @@ class Lead {
           status = COALESCE(?, status),
           rating = COALESCE(?, rating),
           reviews_count = COALESCE(?, reviews_count),
+          reviews_json = COALESCE(?, reviews_json),
           has_no_website = COALESCE(?, has_no_website),
           no_website_verified = COALESCE(?, no_website_verified),
           website_status = COALESCE(?, website_status),
@@ -663,11 +681,13 @@ class Lead {
           osint_evidence = COALESCE(?, osint_evidence),
           notes = COALESCE(?, notes),
           tags = COALESCE(?, tags),
+          is_interested = COALESCE(?, is_interested),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
       business_name, website, maps_link, phone, address, city, category, status,
       rating, reviews_count,
+      reviews_json ? (typeof reviews_json === 'string' ? reviews_json : JSON.stringify(reviews_json)) : null,
       has_no_website, no_website_verified, website_status, showcase_niche,
       phone_type, carrier, phone_e164, deal_value, sequence_step,
       place_id, google_category, search_keyword, business_status,
@@ -681,6 +701,7 @@ class Lead {
       osint_evidence ? (typeof osint_evidence==='string'?osint_evidence:JSON.stringify(osint_evidence)):null,
       notes !== undefined ? notes : null,
       tags !== undefined ? (Array.isArray(tags) ? tags.join(',') : tags) : null,
+      is_interested !== undefined && is_interested !== null ? (is_interested ? 1 : 0) : null,
       id
     );
 
@@ -858,6 +879,15 @@ class Lead {
     }
 
     return { updated: info.changes };
+  }
+
+  static updateBatchInterested(ids = [], isInterested = true) {
+    const cleanIds = Array.isArray(ids) ? ids.map(id => Number(id)).filter(Boolean) : [];
+    if (cleanIds.length === 0) return { updated: 0, is_interested: Boolean(isInterested) };
+    const val = isInterested ? 1 : 0;
+    const placeholders = cleanIds.map(() => '?').join(',');
+    const info = db.prepare(`UPDATE leads SET is_interested = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(val, ...cleanIds);
+    return { updated: info.changes || 0, is_interested: Boolean(isInterested) };
   }
 
   static updateSequence(id, step, sentAt = null, nextDate = null) {
