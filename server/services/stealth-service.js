@@ -24,12 +24,19 @@ function spawnKill(cmd, args, timeoutMs) {
 
 class HostRateLimiter {
   constructor() {
-    this.hostQueues = new Map();
+    this.activeSlots = new Map();
+    this.waitQueues = new Map();
     this.hostDelays = new Map();
     this.degradedUntil = new Map(); // registrable domain -> timestamp
-    this.baseDelayMs = process.env.NODE_ENV === 'test' ? 25 : (parseInt(process.env.SCRAPER_HOST_COOLDOWN_MS, 10) || 1500);
+    this.baseDelayMs = process.env.NODE_ENV === 'test' ? 25 : (parseInt(process.env.SCRAPER_HOST_COOLDOWN_MS, 10) || 250);
     this.degradedCooldownMs = process.env.NODE_ENV === 'test' ? 200 : (parseInt(process.env.SCRAPER_DEGRADED_COOLDOWN_MS, 10) || 10 * 60 * 1000); // 10 minutes default
-    this.maxDelayMs = 15000;
+    this.maxDelayMs = 6000;
+  }
+
+  getMaxConcurrentForHost(domain) {
+    if (/^(yahoo\.com|bing\.com|duckduckgo\.com|google\.com)$/.test(domain)) return 4;
+    if (/^(facebook\.com|instagram\.com|linkedin\.com|tiktok\.com|x\.com|twitter\.com)$/.test(domain)) return 2;
+    return 3;
   }
 
   getRegistrableDomain(urlString) {
@@ -91,19 +98,38 @@ class HostRateLimiter {
   }
 
   async acquire(domain) {
-    const prev = this.hostQueues.get(domain) || Promise.resolve();
-    let release;
-    const current = new Promise(resolve => { release = resolve; });
-    this.hostQueues.set(domain, current);
+    const maxConcurrent = this.getMaxConcurrentForHost(domain);
+    const active = this.activeSlots.get(domain) || 0;
 
-    await prev;
+    if (active >= maxConcurrent) {
+      await new Promise(resolve => {
+        const queue = this.waitQueues.get(domain) || [];
+        queue.push(resolve);
+        this.waitQueues.set(domain, queue);
+      });
+    }
+
+    this.activeSlots.set(domain, (this.activeSlots.get(domain) || 0) + 1);
     const delay = this.getDelay(domain);
     if (delay > 0) {
       await new Promise(r => setTimeout(r, delay));
     }
+
+    let released = false;
     return {
       degraded: this.isHostDegraded(domain),
-      release: () => release()
+      release: () => {
+        if (released) return;
+        released = true;
+        const curr = this.activeSlots.get(domain) || 1;
+        const nextActive = Math.max(0, curr - 1);
+        this.activeSlots.set(domain, nextActive);
+        const queue = this.waitQueues.get(domain);
+        if (queue && queue.length > 0) {
+          const nextResolve = queue.shift();
+          if (nextResolve) nextResolve();
+        }
+      }
     };
   }
 }
@@ -219,7 +245,8 @@ class StealthService {
       const jsonEnd = stdout.lastIndexOf('}');
       if (jsonStart !== -1 && jsonEnd !== -1) {
         const parsed = JSON.parse(stdout.slice(jsonStart, jsonEnd + 1));
-        this.rateLimiter.recordResult(host, parsed.success ? 200 : 429);
+        const isLimited = parsed.status === 429 || parsed.status === 403 || /429|rate.?limit|blocked/i.test(parsed.error || '');
+        this.rateLimiter.recordResult(host, isLimited ? 429 : 200);
         return {
           success: Boolean(parsed.success),
           engine: parsed.engine || `scrapling_${engine}`,

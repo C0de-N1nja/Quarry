@@ -79,7 +79,8 @@ const leadColumns = [
   'preview_opens INTEGER DEFAULT 0',
   'last_opened_at TEXT',
   'reviews_json TEXT',
-  'campaign_id INTEGER'
+  'campaign_id INTEGER',
+  'is_interested INTEGER DEFAULT 0'
 ];
 
 for (const col of leadColumns) {

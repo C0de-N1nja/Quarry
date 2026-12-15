@@ -162,7 +162,7 @@ function decryptPreviewToken(token, options = {}) {
  */
 function buildPreviewLink(lead, options = {}) {
   const businessId = generateBusinessId(lead);
-  let baseUrl = String(options.baseUrl || process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '');
+  let baseUrl = String(options.baseUrl || process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app').replace(/\/+$/, '');
   const secret = options.secret || process.env.PREVIEW_SIGNING_SECRET;
   const authMode = options.authMode || (secret ? 'token' : 'businessId');
   const nameSlug = String(lead.business_name || businessId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || businessId.toLowerCase();

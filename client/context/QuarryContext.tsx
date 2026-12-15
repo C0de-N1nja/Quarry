@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
+import { resolveCityCoords, geocodeCity } from '@/constants/presets';
 import { BusinessItem, SearchResult, TargetSpace } from '@/types/quarry';
 
 export interface ScanProgressState {
@@ -98,6 +99,9 @@ interface QuarryContextType {
   runScan: (region?: string, cat?: string, rad?: number) => Promise<void>;
   selectBusiness: (id: string | number) => void;
   toggleReviewed: (id: string | number, e?: React.MouseEvent) => void;
+  toggleInterested: (id: string | number, nextValue?: boolean) => Promise<void>;
+  bulkSetInterested: (ids: Array<string | number>, nextValue: boolean) => Promise<void>;
+  updateLeadNotes: (id: string | number, notes: string) => Promise<void>;
   scanAdjacentSector: (dir: 'N' | 'S' | 'E' | 'W') => Promise<void>;
   lookupProfile: (input: string) => Promise<BusinessItem | null>;
   pushToLeads: (business: BusinessItem) => Promise<void>;
@@ -202,11 +206,37 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
   const rating = Number(item.rating) || 4.2;
   const reviews = Number(item.reviews_count) || 12;
 
-  // Calculate opportunity score (0–100)
-  let oppScore = 50;
-  if (hasNoWeb) oppScore += 30;
-  if (reviews < 15) oppScore += 15;
-  if (rating >= 4.0 && rating <= 4.8) oppScore += 5;
+  const hasReachableContact = Boolean(item.email || (item as any).whatsapp);
+  const opens = Number(item.preview_opens) || 0;
+  const hasAudit = item.audit_problems_count !== null && item.audit_problems_count !== undefined;
+  const problemsCount = Number(item.audit_problems_count) || 0;
+
+  // Calculate opportunity score (25-99) driven by the 26 Commercial Sales Signals when audited
+  let oppScore: number;
+  if (hasNoWeb) {
+    oppScore = 65;
+    if (reviews < 20) oppScore += 10;
+    if (rating >= 4.0) oppScore += 10;
+    if (hasReachableContact) oppScore += 5;
+    if (opens > 0) oppScore += 5;
+  } else if (hasAudit) {
+    oppScore = 30 + Math.min(32, problemsCount * 2);
+    if (item.sig_ad_leaking === 'problem') oppScore += 12;
+    if (item.sig_no_ssl === 'problem') oppScore += 6;
+    if (item.sig_not_mobile === 'problem') oppScore += 6;
+    if (item.sig_outdated === 'problem') oppScore += 5;
+    if (item.sig_diy_builder === 'problem') oppScore += 5;
+    if (item.sig_no_booking === 'problem' || item.sig_no_form === 'problem') oppScore += 4;
+    if (hasReachableContact) oppScore += 5;
+    if (reviews < 20) oppScore += 5;
+    if (opens > 0) oppScore += 5;
+  } else {
+    oppScore = 40;
+    if (reviews < 15) oppScore += 10;
+    if (rating >= 4.0 && rating <= 4.8) oppScore += 5;
+    if (hasReachableContact) oppScore += 5;
+    if (opens > 0) oppScore += 5;
+  }
   oppScore = Math.min(99, Math.max(25, oppScore));
 
   const gaps: BusinessItem['gaps'] = [];
@@ -260,10 +290,15 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     longitude: item.longitude || item.lng || -97.7431 + (Math.random() - 0.5) * 0.08,
     opportunity_score: oppScore,
     is_reviewed: Boolean(item.is_reviewed),
+    is_interested: Boolean(item.is_interested),
+    notes: item.notes || '',
     status: item.status || 'new',
     source: item.source || 'Google Maps',
     maturity: reviews > 50 ? 'Veteran' : (reviews > 15 ? 'Established' : 'New Listing'),
     hours: item.hours || 'Mon–Fri 8:00 AM – 6:00 PM',
+    facebook_url: item.facebook_url || undefined,
+    instagram_url: item.instagram_url || undefined,
+    social_profiles: item.social_profiles || null,
     business_id: item.business_id,
     notion_page_id: item.notion_page_id,
     notion_page_url: item.notion_page_url,
@@ -271,6 +306,17 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     preview_opens: Number(item.preview_opens) || 0,
     last_opened_at: item.last_opened_at || null,
     campaign_id: item.campaign_id ?? null,
+    audit_overall_score: item.audit_overall_score ?? null,
+    audit_problems_count: item.audit_problems_count ?? null,
+    sig_ad_leaking: item.sig_ad_leaking ?? null,
+    sig_no_ssl: item.sig_no_ssl ?? null,
+    sig_not_mobile: item.sig_not_mobile ?? null,
+    sig_outdated: item.sig_outdated ?? null,
+    sig_no_booking: item.sig_no_booking ?? null,
+    sig_no_form: item.sig_no_form ?? null,
+    sig_no_call: item.sig_no_call ?? null,
+    sig_diy_builder: item.sig_diy_builder ?? null,
+    sig_blocks_ai: item.sig_blocks_ai ?? null,
     executive_summary: `${name} is an active local provider with strong ${rating}★ reputation across ${reviews} authentic Google reviews. However, the operation currently lacks dedicated digital funnel infrastructure, causing high-intent local requests to leak to higher-ranked competitors.`,
     pitch_angle: hasNoWeb
       ? 'Website Absence & AI Voice Search Displacement Angle (ChatGPT/Perplexity recommends competitors)'
@@ -335,7 +381,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
   // Notion & Preview Pipeline State
   const [notionApiKey, setNotionApiKeyState] = useState<string>('');
-  const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://quarry-showcase.vercel.app');
+  const [previewBaseUrl, setPreviewBaseUrlState] = useState<string>('https://your-preview-site.vercel.app');
 
   // Bulk Selection & Multi-Channel Queue State
   const [campaigns, setCampaigns] = useState<Array<{ id: number; name: string; niche?: string; location?: string }>>([]);
@@ -441,6 +487,14 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const mapDbLead = useCallback((l: any, fallbackCat?: string): BusinessItem => {
+    let parsedSocials: Record<string, any> | null = null;
+    const rawSocials = l.social_profiles || l.contact_social_links;
+    if (rawSocials && typeof rawSocials === 'object') {
+      parsedSocials = rawSocials;
+    } else if (typeof rawSocials === 'string' && rawSocials.trim().startsWith('{')) {
+      try { parsedSocials = JSON.parse(rawSocials); } catch {}
+    }
+
     return enrichBusinessDetails({
       id: l.id,
       business_name: l.business_name,
@@ -456,13 +510,29 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       latitude: l.latitude || l.lat,
       longitude: l.longitude || l.lng,
       status: l.status,
+      is_interested: l.is_interested === 1 || l.is_interested === true,
+      notes: l.notes || '',
+      facebook_url: l.facebook_url || parsedSocials?.facebook || undefined,
+      instagram_url: l.instagram_url || parsedSocials?.instagram || undefined,
+      social_profiles: parsedSocials,
       business_id: l.business_id,
       notion_page_id: l.notion_page_id,
       notion_page_url: l.notion_page_url,
       preview_url: l.preview_url,
       preview_opens: Number(l.preview_opens) || 0,
       last_opened_at: l.last_opened_at || null,
-      campaign_id: l.campaign_id ?? null
+      campaign_id: l.campaign_id ?? null,
+      audit_overall_score: l.audit_overall_score ?? null,
+      audit_problems_count: l.audit_problems_count ?? null,
+      sig_ad_leaking: l.sig_ad_leaking ?? null,
+      sig_no_ssl: l.sig_no_ssl ?? null,
+      sig_not_mobile: l.sig_not_mobile ?? null,
+      sig_outdated: l.sig_outdated ?? null,
+      sig_no_booking: l.sig_no_booking ?? null,
+      sig_no_form: l.sig_no_form ?? null,
+      sig_no_call: l.sig_no_call ?? null,
+      sig_diy_builder: l.sig_diy_builder ?? null,
+      sig_blocks_ai: l.sig_blocks_ai ?? null
     });
   }, []);
 
@@ -485,9 +555,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     setCampaigns(prev => prev.filter(c => Number(c.id) !== Number(campaignId)));
   }, []);
 
-  const computeCenter = (businesses: BusinessItem[]): [number, number] => {
+  const computeCenter = (businesses: BusinessItem[], fallbackRegion?: string): [number, number] => {
     const valid = businesses.filter(b => Number.isFinite(b.latitude) && Number.isFinite(b.longitude) && (b.latitude !== 0 || b.longitude !== 0));
-    if (valid.length === 0) return [30.2672, -97.7431];
+    if (valid.length === 0) return resolveCityCoords(fallbackRegion) || [40.7128, -74.006];
     // Anchor to the first (most recent) lead and only average nearby leads so cross-continent DB rows never average into the ocean
     const anchorLat = Number(valid[0].latitude);
     const anchorLng = Number(valid[0].longitude);
@@ -521,15 +591,26 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     const startMs = Date.now();
     setIsScanning(true);
     setSelectedId(null);
+    const instantCenter = resolveCityCoords(reg);
     setSearchResult({
       regionLabel: reg,
-      center: [25.2048, 55.2708],
+      center: instantCenter || [40.7128, -74.006],
       radiusKm,
       businesses: [],
       total: 0,
       reviewedCount: 0,
       leftCount: 0
     });
+    if (!instantCenter) {
+      geocodeCity(reg).then(coords => {
+        if (!coords) return;
+        setSearchResult(prev =>
+          prev && prev.regionLabel === reg && prev.businesses.length === 0
+            ? { ...prev, center: coords }
+            : prev
+        );
+      });
+    }
     setScanProgress({
       jobId,
       keyword: cat,
@@ -578,7 +659,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             const liveBusinesses: BusinessItem[] = t.streamedPlaces.map((p: any) => mapDbLead(p, cat));
             setSearchResult({
               regionLabel: reg,
-              center: computeCenter(liveBusinesses),
+              center: computeCenter(liveBusinesses, reg),
               radiusKm,
               businesses: liveBusinesses,
               total: liveBusinesses.length,
@@ -658,7 +739,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
       const businesses: BusinessItem[] = rawLeads.map(l => mapDbLead(l, cat));
       const total = businesses.length;
-      const center = computeCenter(businesses);
+      const center = computeCenter(businesses, reg);
 
       setSearchResult({
         regionLabel: reg,
@@ -896,7 +977,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         headers['x-notion-key'] = notionApiKey.trim();
       }
       const trimmedBase = previewBaseUrl.trim().replace(/\/+$/, '');
-      const customBaseUrl = trimmedBase && trimmedBase !== 'https://quarry-showcase.vercel.app'
+      const customBaseUrl = trimmedBase && trimmedBase !== 'https://your-preview-site.vercel.app'
         ? trimmedBase
         : undefined;
       const res = await fetch('/api/notion/push-lead', {
@@ -1510,6 +1591,75 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     try { localStorage.removeItem('quarry_scan_history'); } catch {}
   }, []);
 
+  const toggleInterested = useCallback(async (id: string | number, nextValue?: boolean) => {
+    const existing = leads.find(l => String(l.id) === String(id))
+      || searchResult?.businesses.find(b => String(b.id) === String(id));
+    const targetVal = nextValue !== undefined ? Boolean(nextValue) : !Boolean(existing?.is_interested);
+
+    const applyPatch = (list: BusinessItem[]) =>
+      list.map(b => (String(b.id) === String(id) ? { ...b, is_interested: targetVal } : b));
+
+    setLeads(applyPatch);
+    setSearchResult(prev => (prev ? { ...prev, businesses: applyPatch(prev.businesses) } : null));
+
+    try {
+      const res = await fetch(`/api/leads/${encodeURIComponent(String(id))}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_interested: targetVal ? 1 : 0 }),
+      });
+      if (!res.ok) throw new Error('Failed to update starred status');
+      toast.success(targetVal ? 'Starred for research' : 'Removed from Starred');
+    } catch {
+      const rollback = (list: BusinessItem[]) =>
+        list.map(b => (String(b.id) === String(id) ? { ...b, is_interested: !targetVal } : b));
+      setLeads(rollback);
+      setSearchResult(prev => (prev ? { ...prev, businesses: rollback(prev.businesses) } : null));
+      toast.error('Could not update starred status');
+    }
+  }, [leads, searchResult]);
+
+  const bulkSetInterested = useCallback(async (ids: Array<string | number>, nextValue: boolean) => {
+    if (!ids || ids.length === 0) return;
+    const idSet = new Set(ids.map(String));
+    const applyPatch = (list: BusinessItem[]) =>
+      list.map(b => (idSet.has(String(b.id)) ? { ...b, is_interested: nextValue } : b));
+
+    setLeads(applyPatch);
+    setSearchResult(prev => (prev ? { ...prev, businesses: applyPatch(prev.businesses) } : null));
+
+    try {
+      const res = await fetch('/api/leads/batch-interested', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids, is_interested: nextValue }),
+      });
+      if (!res.ok) throw new Error('Batch update failed');
+      toast.success(nextValue ? `Starred ${ids.length} leads` : `Unstarred ${ids.length} leads`);
+    } catch {
+      toast.error('Failed to update starred leads');
+    }
+  }, []);
+
+  const updateLeadNotes = useCallback(async (id: string | number, notes: string) => {
+    const applyPatch = (list: BusinessItem[]) =>
+      list.map(b => (String(b.id) === String(id) ? { ...b, notes } : b));
+    setLeads(applyPatch);
+    setSearchResult(prev => (prev ? { ...prev, businesses: applyPatch(prev.businesses) } : null));
+
+    try {
+      const res = await fetch(`/api/leads/${encodeURIComponent(String(id))}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notes }),
+      });
+      if (!res.ok) throw new Error('Failed to save notes');
+      toast.success('Research notes saved');
+    } catch {
+      toast.error('Could not save research notes');
+    }
+  }, []);
+
   const selectedBusiness = searchResult?.businesses.find(b => b.id === selectedId) || null;
 
   return (
@@ -1543,6 +1693,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         runScan,
         selectBusiness,
         toggleReviewed,
+        toggleInterested,
+        bulkSetInterested,
+        updateLeadNotes,
         scanAdjacentSector,
         lookupProfile,
         pushToLeads,

@@ -20,9 +20,21 @@ class Lead {
         c.whatsapp,
         c.avatar_url,
         c.gravatar_data,
-        c.social_links AS contact_social_links
+        c.social_links AS contact_social_links,
+        wa.overall_score AS audit_overall_score,
+        CAST(json_extract(wa.audit_data, '$.problems_count') AS INTEGER) AS audit_problems_count,
+        json_extract(wa.audit_data, '$.signals.ad_spend_leaking.status') AS sig_ad_leaking,
+        json_extract(wa.audit_data, '$.signals.no_secure_connection.status') AS sig_no_ssl,
+        json_extract(wa.audit_data, '$.signals.not_mobile_friendly.status') AS sig_not_mobile,
+        json_extract(wa.audit_data, '$.signals.outdated_site.status') AS sig_outdated,
+        json_extract(wa.audit_data, '$.signals.no_online_booking.status') AS sig_no_booking,
+        json_extract(wa.audit_data, '$.signals.no_contact_form.status') AS sig_no_form,
+        json_extract(wa.audit_data, '$.signals.no_click_to_call.status') AS sig_no_call,
+        json_extract(wa.audit_data, '$.signals.built_with_diy_builder.status') AS sig_diy_builder,
+        json_extract(wa.audit_data, '$.signals.blocks_ai_search.status') AS sig_blocks_ai
       FROM leads l
       LEFT JOIN contacts c ON l.id = c.lead_id
+      LEFT JOIN website_audits wa ON l.id = wa.lead_id
       WHERE 1=1
     `;
     const params = [];
@@ -592,7 +604,7 @@ class Lead {
       country, timezone, facebook_url, instagram_url,
       maps_rank, in_local_pack, is_unclaimed,
       latitude, longitude, lat, lng,
-      social_profiles, social_evidence, osint_evidence, notes, tags
+      social_profiles, social_evidence, osint_evidence, notes, tags, is_interested
     } = fields;
 
     if (status !== undefined && status !== null) {
@@ -669,6 +681,7 @@ class Lead {
           osint_evidence = COALESCE(?, osint_evidence),
           notes = COALESCE(?, notes),
           tags = COALESCE(?, tags),
+          is_interested = COALESCE(?, is_interested),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
@@ -688,6 +701,7 @@ class Lead {
       osint_evidence ? (typeof osint_evidence==='string'?osint_evidence:JSON.stringify(osint_evidence)):null,
       notes !== undefined ? notes : null,
       tags !== undefined ? (Array.isArray(tags) ? tags.join(',') : tags) : null,
+      is_interested !== undefined && is_interested !== null ? (is_interested ? 1 : 0) : null,
       id
     );
 
@@ -865,6 +879,15 @@ class Lead {
     }
 
     return { updated: info.changes };
+  }
+
+  static updateBatchInterested(ids = [], isInterested = true) {
+    const cleanIds = Array.isArray(ids) ? ids.map(id => Number(id)).filter(Boolean) : [];
+    if (cleanIds.length === 0) return { updated: 0, is_interested: Boolean(isInterested) };
+    const val = isInterested ? 1 : 0;
+    const placeholders = cleanIds.map(() => '?').join(',');
+    const info = db.prepare(`UPDATE leads SET is_interested = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(val, ...cleanIds);
+    return { updated: info.changes || 0, is_interested: Boolean(isInterested) };
   }
 
   static updateSequence(id, step, sentAt = null, nextDate = null) {

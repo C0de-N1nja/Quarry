@@ -527,7 +527,7 @@ export function QuarryShell() {
               {screen === 'research' && (
                 <FindDetailsScreen onGoToOutreach={() => navigateTo('outreach', null)} />
               )}
-              {screen === 'outreach' && <OutreachScreen />}
+              {screen === 'outreach' && <OutreachScreen onEditTemplates={() => navigateTo('templates', null)} />}
               {screen === 'pipeline' && <PipelineScreen onInspect={(b) => navigateTo('pipeline', b.id)} />}
               {screen === 'templates' && <TemplatesScreen onUseTemplate={() => navigateTo('outreach', null)} />}
               {screen === 'settings' && <SettingsScreen />}

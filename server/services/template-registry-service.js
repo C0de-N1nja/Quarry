@@ -73,7 +73,7 @@ class TemplateRegistryService {
           label: item.label || item.niche,
           keywords: Array.isArray(item.keywords) ? item.keywords : [String(item.niche).toLowerCase()],
           localPath: item.localPath || `templates/${item.niche}`,
-          liveUrl: item.liveUrl || (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app'),
+          liveUrl: item.liveUrl || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app'),
           authMode: item.authMode || 'auto',
           existsLocally: fs.existsSync(path.join(__dirname, '../..', item.localPath || `templates/${item.niche}`))
         });
@@ -93,7 +93,7 @@ class TemplateRegistryService {
               label: entry.name.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
               keywords: [nicheKey],
               localPath: `templates/${entry.name}`,
-              liveUrl: process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app',
+              liveUrl: process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app',
               authMode: 'auto',
               existsLocally: true
             });
@@ -121,7 +121,7 @@ class TemplateRegistryService {
         ? keywords
         : (idx >= 0 ? current[idx].keywords : [cleanNiche]),
       localPath: localPath || (idx >= 0 ? current[idx].localPath : `templates/${cleanNiche}`),
-      liveUrl: String(liveUrl || '').trim().replace(/\/+$/, '') || (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app'),
+      liveUrl: String(liveUrl || '').trim().replace(/\/+$/, '') || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app'),
       authMode
     };
 
@@ -153,7 +153,7 @@ class TemplateRegistryService {
     return {
       niche: 'default',
       label: 'Default Showcase',
-      liveUrl: process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app',
+      liveUrl: process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app',
       authMode: 'auto'
     };
   }
@@ -212,7 +212,7 @@ class TemplateRegistryService {
       CATEGORY: lead.category || 'local services',
       RATING: lead.rating ? `${Number(lead.rating).toFixed(1)}★` : '5.0★',
       REVIEWS: lead.reviews_count !== undefined && lead.reviews_count !== null ? String(lead.reviews_count) : '0',
-      PREVIEW_URL: lead.preview_url || (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app')
+      PREVIEW_URL: lead.preview_url || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app')
     };
 
     const interpolate = (str) => String(str || '').replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] !== undefined ? vars[key] : '');

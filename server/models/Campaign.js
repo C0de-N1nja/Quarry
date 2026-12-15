@@ -174,8 +174,20 @@ class Campaign {
   static getLeads(campaignId) {
     return db.prepare(`
       SELECT l.*,
-        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY id ASC LIMIT 1) AS email
+        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY id ASC LIMIT 1) AS email,
+        wa.overall_score AS audit_overall_score,
+        CAST(json_extract(wa.audit_data, '$.problems_count') AS INTEGER) AS audit_problems_count,
+        json_extract(wa.audit_data, '$.signals.ad_spend_leaking.status') AS sig_ad_leaking,
+        json_extract(wa.audit_data, '$.signals.no_secure_connection.status') AS sig_no_ssl,
+        json_extract(wa.audit_data, '$.signals.not_mobile_friendly.status') AS sig_not_mobile,
+        json_extract(wa.audit_data, '$.signals.outdated_site.status') AS sig_outdated,
+        json_extract(wa.audit_data, '$.signals.no_online_booking.status') AS sig_no_booking,
+        json_extract(wa.audit_data, '$.signals.no_contact_form.status') AS sig_no_form,
+        json_extract(wa.audit_data, '$.signals.no_click_to_call.status') AS sig_no_call,
+        json_extract(wa.audit_data, '$.signals.built_with_diy_builder.status') AS sig_diy_builder,
+        json_extract(wa.audit_data, '$.signals.blocks_ai_search.status') AS sig_blocks_ai
       FROM leads l
+      LEFT JOIN website_audits wa ON l.id = wa.lead_id
       WHERE l.campaign_id = ? AND COALESCE(l.is_test, 0) = 0
       ORDER BY l.id DESC
     `).all(campaignId);

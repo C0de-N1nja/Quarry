@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 import Fuse from 'fuse.js';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
+import { PRESET_CITIES, PRESET_NICHES } from '@/constants/presets';
 import {
   Search,
   MapPin,
@@ -16,7 +17,8 @@ import {
   Plus,
   Eye,
   Loader2,
-  StopCircle
+  StopCircle,
+  Star
 } from 'lucide-react';
 
 const MapView = dynamic(() => import('../scanner/MapView'), {
@@ -30,39 +32,6 @@ const MapView = dynamic(() => import('../scanner/MapView'), {
     </div>
   )
 });
-
-const PRESET_CITIES = [
-  'Dubai, UAE',
-  'New York, NY',
-  'Austin, TX',
-  'Dallas, TX',
-  'Houston, TX',
-  'Los Angeles, CA',
-  'Miami, FL',
-  'Chicago, IL',
-  'London, UK',
-  'Sydney, AU',
-  'Melbourne, AU',
-  'Hobart, TAS',
-  'Toronto, CA'
-];
-
-const PRESET_NICHES = [
-  'Dentist',
-  'Roofing',
-  'Plumbing',
-  'HVAC',
-  'Flooring & Tiling',
-  'Electrician',
-  'Landscaping',
-  'Chiropractor',
-  'Med Spa',
-  'Auto Detailing',
-  'Law Firm',
-  'Real Estate',
-  'Solar Installation',
-  'Kitchen Remodeling'
-];
 
 interface DiscoverScreenProps {
   onInspect: (b: BusinessItem) => void;
@@ -97,7 +66,8 @@ export function DiscoverScreen({
     bulkSelectedIds,
     toggleBulkSelect,
     selectAllBulk,
-    clearBulkSelection
+    clearBulkSelection,
+    toggleInterested
   } = useQuarry();
 
   const [websiteFilter, setWebsiteFilter] = useState<'any' | 'no_website' | 'has_website'>('any');
@@ -175,7 +145,7 @@ export function DiscoverScreen({
 
   const targetIdsForAction = bulkSelectedIds.size > 0
     ? Array.from(bulkSelectedIds)
-    : filtered.slice(0, 10).map(b => b.id);
+    : filtered.map(b => b.id);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -573,15 +543,27 @@ export function DiscoverScreen({
                       <span className="text-[13px] font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
                         {b.business_name}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); onInspect(b); }}
-                        title="Inspect business details"
-                        className="p-1 rounded hover:bg-[var(--q-hover)] shrink-0"
-                        style={{ color: 'var(--q-muted)' }}
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); toggleInterested(b.id); }}
+                          title={b.is_interested ? 'Remove from Starred' : 'Star for later research'}
+                          aria-label={b.is_interested ? `Unstar ${b.business_name}` : `Star ${b.business_name}`}
+                          className="p-1 rounded hover:bg-[var(--q-hover)] shrink-0"
+                          style={{ color: b.is_interested ? '#f59e0b' : 'var(--q-muted)' }}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${b.is_interested ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); onInspect(b); }}
+                          title="Inspect business details"
+                          className="p-1 rounded hover:bg-[var(--q-hover)] shrink-0"
+                          style={{ color: 'var(--q-muted)' }}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-0.5">
                       <span className="text-[11px] truncate" style={{ color: 'var(--q-muted)' }}>

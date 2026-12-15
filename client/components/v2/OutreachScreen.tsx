@@ -11,7 +11,10 @@ import {
   Send,
   Mail,
   Loader2,
-  ArrowRight
+  ArrowRight,
+  Star,
+  RotateCcw,
+  FileEdit
 } from 'lucide-react';
 
 const CHANNELS = [
@@ -24,31 +27,78 @@ const CHANNELS = [
 
 type ChannelId = typeof CHANNELS[number]['id'];
 
-export function OutreachScreen() {
+interface OutreachScreenProps {
+  onEditTemplates?: () => void;
+}
+
+export function OutreachScreen({ onEditTemplates }: OutreachScreenProps) {
   const {
     searchResult,
     leads,
+    activeCampaignId,
     bulkSelectedIds,
     bulkSyncPreviews,
     logOutreachEvent
   } = useQuarry();
 
-  const allLeads = searchResult?.businesses || leads;
-  const queueLeads = useMemo(() => {
+  const allLeads = useMemo(() => {
     if (bulkSelectedIds.size > 0) {
-      return allLeads.filter(b => bulkSelectedIds.has(b.id));
+      const merged = [...(searchResult?.businesses || []), ...leads];
+      const seen = new Set<string>();
+      return merged.filter(b => {
+        const key = String(b.id);
+        if (!bulkSelectedIds.has(b.id) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
     }
-    return allLeads.slice(0, 10);
-  }, [allLeads, bulkSelectedIds]);
+    if (searchResult?.businesses && searchResult.businesses.length > 0) {
+      return searchResult.businesses;
+    }
+    if (activeCampaignId) {
+      return leads.filter(l => Number(l.campaign_id) === Number(activeCampaignId));
+    }
+    return leads;
+  }, [searchResult, leads, activeCampaignId, bulkSelectedIds]);
+
+  const baseQueueLeads = allLeads;
+
+  const hasChannelContact = (b: any, ch: ChannelId) => {
+    const sp = (b?.social_profiles && typeof b.social_profiles === 'object' ? b.social_profiles : {}) as Record<string, any>;
+    if (ch === 'whatsapp') return Boolean(b?.phone);
+    if (ch === 'email') return Boolean(b?.email);
+    if (ch === 'instagram') return Boolean(b?.instagram_url || sp.instagram);
+    if (ch === 'facebook') return Boolean(b?.facebook_url || sp.facebook);
+    if (ch === 'linkedin') return Boolean(sp.linkedin);
+    return true;
+  };
 
   const [channel, setChannel] = useState<ChannelId>('whatsapp');
+  const [queueFilter, setQueueFilter] = useState<'all' | 'ready' | 'starred' | 'not_sent' | 'needs_sync'>('all');
+
+  const queueLeads = useMemo(() => {
+    return baseQueueLeads.filter(b => {
+      if (queueFilter === 'ready' && !hasChannelContact(b, channel)) return false;
+      if (queueFilter === 'starred' && !b.is_interested) return false;
+      if (queueFilter === 'not_sent' && (b.status === 'messaged' || b.status === 'replied' || b.status === 'won')) return false;
+      if (queueFilter === 'needs_sync' && Boolean(b.preview_url)) return false;
+      return true;
+    });
+  }, [baseQueueLeads, queueFilter, channel]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [renderedMap, setRenderedMap] = useState<Record<string, any>>({});
+  const [draftSubject, setDraftSubject] = useState('');
   const [draftText, setDraftText] = useState('');
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSendingBulk, setIsSendingBulk] = useState(false);
   const [smtpReady, setSmtpReady] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (activeIndex >= queueLeads.length && queueLeads.length > 0) {
+      setActiveIndex(0);
+    }
+  }, [activeIndex, queueLeads.length]);
 
   const activeLead = queueLeads[activeIndex] || queueLeads[0] || null;
 
@@ -78,21 +128,28 @@ export function OutreachScreen() {
       .catch(() => {});
   }, [queueLeads, channel]);
 
+  const getInitialDraft = (lead: any) => {
+    if (!lead) return { subject: '', body: '' };
+    const hit = renderedMap[String(lead.id)];
+    const subject = hit?.subject || `Quick website preview for ${lead.business_name}`;
+    const link = lead.preview_url || '[Click Sync Previews to generate unique link]';
+    const body = hit?.body || `Hi ${lead.business_name} team,\n\nI noticed your listing has ${lead.rating}★ across ${lead.reviews_count} Google reviews, and I built a custom website preview for your business:\n${link}\n\nWould you like me to connect it to your domain this week?`;
+    return { subject, body };
+  };
+
   useEffect(() => {
-    if (!activeLead) {
-      setDraftText('');
-      return;
-    }
-    const hit = renderedMap[String(activeLead.id)];
-    if (hit?.body) {
-      setDraftText(hit.body);
-    } else {
-      const link = activeLead.preview_url || '[Click Sync Previews to generate unique link]';
-      setDraftText(
-        `Hi ${activeLead.business_name} team,\n\nI noticed your listing has ${activeLead.rating}★ across ${activeLead.reviews_count} Google reviews, and I built a custom website preview for your business:\n${link}\n\nWould you like me to connect it to your domain this week?`
-      );
-    }
+    const { subject, body } = getInitialDraft(activeLead);
+    setDraftSubject(subject);
+    setDraftText(body);
   }, [activeLead, renderedMap]);
+
+  const handleResetDraft = () => {
+    if (!activeLead) return;
+    const { subject, body } = getInitialDraft(activeLead);
+    setDraftSubject(subject);
+    setDraftText(body);
+    toast.success('Draft restored to template');
+  };
 
   const handleSyncAll = async () => {
     if (queueLeads.length === 0) return;
@@ -104,6 +161,19 @@ export function OutreachScreen() {
       toast.error(res.error, { id: tid });
     } else {
       toast.success(`Generated ${res.generatedCount} unique preview links (${res.syncedCount} synced to Notion)`, { id: tid });
+    }
+  };
+
+  const handleSyncActiveLead = async () => {
+    if (!activeLead) return;
+    setIsSyncing(true);
+    const tid = toast.loading(`Generating preview link for ${activeLead.business_name}...`);
+    const res = await bulkSyncPreviews([activeLead], activeLead.category || undefined);
+    setIsSyncing(false);
+    if (res.error) {
+      toast.error(res.error, { id: tid });
+    } else {
+      toast.success(`Preview link ready for ${activeLead.business_name}`, { id: tid });
     }
   };
 
@@ -139,18 +209,58 @@ export function OutreachScreen() {
     setTimeout(() => setCopied(false), 1600);
   };
 
-  const handleOpenChannel = () => {
+  const getSocialUrlForChannel = (lead: any, ch: ChannelId): string | null => {
+    if (!lead) return null;
+    const sp = (lead.social_profiles && typeof lead.social_profiles === 'object' ? lead.social_profiles : {}) as Record<string, any>;
+    const raw =
+      ch === 'instagram' ? (lead.instagram_url || sp.instagram)
+      : ch === 'facebook' ? (lead.facebook_url || sp.facebook)
+      : ch === 'linkedin' ? sp.linkedin
+      : null;
+    if (!raw || typeof raw !== 'string') return null;
+    return raw.startsWith('http') ? raw : `https://${raw}`;
+  };
+
+  const handleOpenChannel = async () => {
     if (!activeLead) return;
     const hit = renderedMap[String(activeLead.id)];
-    if (hit?.launchUrl) {
-      window.open(hit.launchUrl, '_blank');
-    } else if (channel === 'whatsapp' && activeLead.phone) {
-      const digits = activeLead.phone.replace(/\D/g, '');
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(draftText)}`, '_blank');
-    } else if (channel === 'email' && activeLead.email) {
-      window.open(`mailto:${activeLead.email}?body=${encodeURIComponent(draftText)}`, '_blank');
-    } else {
+
+    if (channel === 'whatsapp') {
+      if (activeLead.phone) {
+        const digits = activeLead.phone.replace(/\D/g, '');
+        window.open(`https://wa.me/${digits}?text=${encodeURIComponent(draftText)}`, '_blank');
+        return;
+      }
+      if (hit?.launchUrl) {
+        window.open(hit.launchUrl, '_blank');
+        return;
+      }
       handleCopy();
+      return;
+    }
+
+    if (channel === 'email') {
+      if (activeLead.email) {
+        const subj = encodeURIComponent(draftSubject || `Website preview for ${activeLead.business_name}`);
+        window.open(`mailto:${activeLead.email}?subject=${subj}&body=${encodeURIComponent(draftText)}`, '_blank');
+        return;
+      }
+      handleCopy();
+      return;
+    }
+
+    // Instagram / Facebook / LinkedIn do not support URL-prefilled DMs; copy first so Ctrl+V pastes immediately
+    const socialUrl = getSocialUrlForChannel(activeLead, channel) || hit?.launchUrl || null;
+    try {
+      await navigator.clipboard.writeText(draftText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {}
+    if (socialUrl) {
+      toast.success(`Message copied! Press Ctrl+V in ${channel} DM`);
+      window.open(socialUrl, '_blank');
+    } else {
+      toast.info(`No ${channel} profile URL found yet (message copied)`);
     }
   };
 
@@ -191,6 +301,30 @@ export function OutreachScreen() {
   const activeHasNoWeb = activeLead
     ? (activeLead.has_no_website === true || activeLead.has_no_website === 1 || !activeLead.website)
     : false;
+
+  const activeWhyReasons = useMemo(() => {
+    if (!activeLead) return [];
+    const reasons: string[] = [`${activeLead.rating}★ across ${activeLead.reviews_count} Google reviews`];
+    if (activeHasNoWeb) {
+      reasons.push('No official website linked on Google Maps');
+    } else {
+      if (activeLead.sig_ad_leaking === 'problem') reasons.push('Running ads with leaking conversion');
+      if (activeLead.sig_no_ssl === 'problem') reasons.push('No HTTPS / SSL');
+      if (activeLead.sig_not_mobile === 'problem') reasons.push('Not mobile friendly');
+      if (activeLead.sig_outdated === 'problem') reasons.push('Outdated website');
+      if (activeLead.sig_no_booking === 'problem') reasons.push('No online booking');
+      if (activeLead.sig_no_form === 'problem') reasons.push('No contact form');
+      if (activeLead.sig_diy_builder === 'problem') reasons.push('Built on DIY builder');
+      if (reasons.length === 1) {
+        reasons.push(
+          activeLead.audit_problems_count
+            ? `${activeLead.audit_problems_count} website growth gaps detected`
+            : 'Website missing instant booking / conversion triggers'
+        );
+      }
+    }
+    return reasons;
+  }, [activeLead, activeHasNoWeb]);
 
   return (
     <div className="space-y-4">
@@ -252,14 +386,40 @@ export function OutreachScreen() {
         {/* Col 1: Queue */}
         <div className="q-card rounded-[10px] overflow-hidden flex flex-col max-h-[540px]">
           <div
-            className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wider"
-            style={{ backgroundColor: 'var(--q-surface)', borderBottom: '1px solid var(--q-border)', color: 'var(--q-muted)' }}
+            className="px-3 py-2.5 space-y-2"
+            style={{ backgroundColor: 'var(--q-surface)', borderBottom: '1px solid var(--q-border)' }}
           >
-            Queue ({queueLeads.length})
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--q-muted)' }}>
+              <span>Queue ({queueLeads.length})</span>
+              {queueLeads.length !== baseQueueLeads.length && (
+                <span className="font-mono text-[10px]">of {baseQueueLeads.length}</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'ready', label: 'Ready' },
+                { id: 'starred', label: '★' },
+                { id: 'not_sent', label: 'Unsent' },
+                { id: 'needs_sync', label: 'Unsynced' }
+              ].map(f => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => { setQueueFilter(f.id as any); setActiveIndex(0); }}
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors ${
+                    queueFilter === f.id ? 'q-cta' : 'q-btn'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto divide-y" style={{ borderColor: 'var(--q-border)' }}>
-            {queueLeads.map((b, i) => {
+            {queueLeads.length > 0 ? queueLeads.map((b, i) => {
               const isActive = i === activeIndex;
+              const hasContact = hasChannelContact(b, channel);
               return (
                 <div
                   key={b.id}
@@ -271,16 +431,27 @@ export function OutreachScreen() {
                     borderBottom: '1px solid var(--q-border)'
                   }}
                 >
-                  <div className="text-xs font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
-                    {b.business_name}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-xs font-semibold truncate" style={{ color: 'var(--q-ink)' }}>
+                      {b.business_name}
+                    </span>
+                    {b.is_interested && <Star className="w-3 h-3 shrink-0 fill-current" style={{ color: '#f59e0b' }} />}
                   </div>
-                  <div className="text-[11px] mt-0.5 flex items-center justify-between" style={{ color: 'var(--q-muted)' }}>
+                  <div className="text-[11px] mt-0.5 flex items-center justify-between gap-1.5" style={{ color: 'var(--q-muted)' }}>
                     <span>{b.preview_url ? 'Link ready' : 'Needs sync'}</span>
-                    {b.status === 'messaged' && <span style={{ color: 'var(--q-ok)' }}>Sent</span>}
+                    {b.status === 'messaged' ? (
+                      <span style={{ color: 'var(--q-ok)' }}>Sent</span>
+                    ) : !hasContact ? (
+                      <span style={{ color: 'var(--q-warn)' }}>No {channel}</span>
+                    ) : null}
                   </div>
                 </div>
               );
-            })}
+            }) : (
+              <div className="p-6 text-center text-xs" style={{ color: 'var(--q-muted)' }}>
+                No leads match this filter.
+              </div>
+            )}
           </div>
         </div>
 
@@ -294,15 +465,32 @@ export function OutreachScreen() {
                     {activeLead.business_name}
                   </div>
                   <div className="text-[11px] font-mono truncate" style={{ color: 'var(--q-muted)' }}>
-                    {activeLead.email || activeLead.phone || 'No direct contact yet'}
+                    {channel === 'email'
+                      ? (activeLead.email || 'No email found yet')
+                      : channel === 'whatsapp'
+                        ? (activeLead.phone || 'No phone found yet')
+                        : (getSocialUrlForChannel(activeLead, channel) || `No ${channel} profile URL found yet`)}
                   </div>
                 </div>
-                <span
-                  className="text-[11px] font-medium px-2.5 py-0.5 rounded-full shrink-0 capitalize"
-                  style={{ backgroundColor: 'var(--q-ok-soft)', color: 'var(--q-ok)', border: '1px solid var(--q-ok-border)' }}
-                >
-                  {channel}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onEditTemplates && (
+                    <button
+                      type="button"
+                      onClick={onEditTemplates}
+                      className="q-btn h-7 px-2.5 rounded-[7px] text-[11px] font-medium flex items-center gap-1"
+                      title="Edit default message templates in Preview pages"
+                    >
+                      <FileEdit className="w-3 h-3" />
+                      <span>Edit template</span>
+                    </button>
+                  )}
+                  <span
+                    className="text-[11px] font-medium px-2.5 py-0.5 rounded-full capitalize"
+                    style={{ backgroundColor: 'var(--q-ok-soft)', color: 'var(--q-ok)', border: '1px solid var(--q-ok-border)' }}
+                  >
+                    {channel}
+                  </span>
+                </div>
               </div>
 
               {/* WarmyBiz-style "Why them:" Rationale Strip */}
@@ -312,14 +500,29 @@ export function OutreachScreen() {
               >
                 <span className="font-semibold" style={{ color: 'var(--q-ink)' }}>Why them:</span>
                 <span style={{ color: 'var(--q-body)' }}>
-                  {activeLead.rating}★ across {activeLead.reviews_count} Google reviews · {activeHasNoWeb ? 'No official website linked on Google Maps' : 'Website missing instant WhatsApp booking'}
+                  {activeWhyReasons.join(' · ')}
                 </span>
               </div>
+
+              {channel === 'email' && (
+                <div>
+                  <label className="block text-[10px] font-medium mb-1 uppercase tracking-wider" style={{ color: 'var(--q-muted)' }}>
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    value={draftSubject}
+                    onChange={(e) => setDraftSubject(e.target.value)}
+                    placeholder={`Quick website preview for ${activeLead.business_name}`}
+                    className="q-input w-full h-8 px-3 rounded-[8px] text-xs font-medium outline-none"
+                  />
+                </div>
+              )}
 
               <textarea
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
-                rows={9}
+                rows={channel === 'email' ? 8 : 9}
                 className="q-input w-full p-3 rounded-[8px] text-[13px] leading-relaxed outline-none resize-y"
               />
 
@@ -333,6 +536,15 @@ export function OutreachScreen() {
                     {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                     <kbd className="text-[10px] font-mono px-1 rounded" style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}>C</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetDraft}
+                    title="Restore default template message"
+                    className="q-btn h-8 px-2.5 rounded-[8px] text-xs font-medium flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset</span>
                   </button>
                   <button
                     type="button"
@@ -351,7 +563,11 @@ export function OutreachScreen() {
                     className="q-btn h-8 px-3 rounded-[8px] text-xs font-medium flex items-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open {CHANNELS.find(c => c.id === channel)?.label.split(' ')[0]}</span>
+                    <span>
+                      {channel === 'whatsapp' || channel === 'email'
+                        ? `Open ${CHANNELS.find(c => c.id === channel)?.label.split(' ')[0]}`
+                        : `Copy & Open ${CHANNELS.find(c => c.id === channel)?.label.split(' ')[0]}`}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -396,20 +612,32 @@ export function OutreachScreen() {
 
           {activeLead ? (
             <>
-              <div className="p-5 bg-gradient-to-b from-zinc-900 to-zinc-800 text-white space-y-3">
-                <div className="text-[10px] font-mono uppercase tracking-widest text-emerald-400">
+              <div
+                className="p-5 space-y-3"
+                style={{
+                  background: 'linear-gradient(180deg, #18181b 0%, #27272a 100%)',
+                  color: '#ffffff',
+                }}
+              >
+                <div className="text-[10px] font-mono uppercase tracking-widest" style={{ color: '#34d399' }}>
                   {activeLead.category} Template Preview
                 </div>
-                <div className="text-base font-bold leading-snug">
+                <div className="text-base font-bold leading-snug" style={{ color: '#ffffff' }}>
                   {activeLead.business_name}
                 </div>
-                <div className="text-xs text-zinc-300">
+                <div className="text-xs" style={{ color: '#d4d4d8' }}>
                   {activeLead.rating}★ Rated · {activeLead.reviews_count} Google Reviews · {activeLead.city || 'Local'}
                 </div>
-                <div className="p-2.5 rounded-lg bg-white/10 text-xs font-mono">
+                <div
+                  className="p-2.5 rounded-lg text-xs font-mono"
+                  style={{ backgroundColor: 'rgba(255, 255, 255, 0.12)', color: '#f4f4f5' }}
+                >
                   {activeLead.phone || 'Phone imported from Google Maps'}
                 </div>
-                <div className="inline-block px-3 py-1.5 rounded-md bg-emerald-400 text-zinc-950 text-xs font-semibold">
+                <div
+                  className="inline-block px-3 py-1.5 rounded-md text-xs font-semibold"
+                  style={{ backgroundColor: '#34d399', color: '#09090b' }}
+                >
                   Book Appointment
                 </div>
               </div>
@@ -430,10 +658,11 @@ export function OutreachScreen() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handleSyncAll}
-                    className="q-cta w-full h-8 rounded-[7px] text-xs font-semibold"
+                    disabled={isSyncing}
+                    onClick={handleSyncActiveLead}
+                    className="q-cta w-full h-8 rounded-[7px] text-xs font-semibold disabled:opacity-50"
                   >
-                    Generate Unique Link
+                    {isSyncing ? 'Generating...' : 'Generate Unique Link'}
                   </button>
                 )}
               </div>

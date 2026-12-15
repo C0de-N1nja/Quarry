@@ -117,7 +117,7 @@ export function SettingsModal() {
               type="text"
               value={localPreviewBase}
               onChange={(e) => setLocalPreviewBase(e.target.value)}
-              placeholder="https://quarry-showcase.vercel.app"
+              placeholder="https://your-preview-site.vercel.app"
               className="w-full bg-[#0c0c0c] border border-[#171717] rounded-xl px-3 py-1.5 text-white outline-none font-mono text-xs"
             />
           </div>

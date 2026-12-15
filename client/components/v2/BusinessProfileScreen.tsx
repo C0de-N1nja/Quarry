@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
+import { SocialIconsRow } from './SocialIconsRow';
 import {
   ArrowLeft,
   Phone,
@@ -16,7 +17,8 @@ import {
   Radar,
   Send,
   MapPin,
-  Clock
+  Clock,
+  Star
 } from 'lucide-react';
 
 interface BusinessProfileScreenProps {
@@ -39,7 +41,13 @@ export function BusinessProfileScreen({
   onGoToResearch,
   onGoToOutreach
 }: BusinessProfileScreenProps) {
-  const { pushToNotion, osintLead, isOsinting, selectAllBulk, logOutreachEvent } = useQuarry();
+  const { pushToNotion, osintLead, isOsinting, selectAllBulk, logOutreachEvent, toggleInterested, updateLeadNotes } = useQuarry();
+  const [notesDraft, setNotesDraft] = useState(business.notes || '');
+  const [savingNotes, setSavingNotes] = useState(false);
+
+  useEffect(() => {
+    setNotesDraft(business.notes || '');
+  }, [business.id, business.notes]);
   const [isSyncing, setIsSyncing] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedPitch, setCopiedPitch] = useState(false);
@@ -154,6 +162,20 @@ export function BusinessProfileScreen({
               <span>Open website</span>
             </a>
           )}
+
+          <button
+            type="button"
+            onClick={() => toggleInterested(business.id)}
+            className="q-btn h-8 px-3 rounded-[8px] text-xs font-semibold inline-flex items-center gap-1.5"
+            style={
+              business.is_interested
+                ? { backgroundColor: 'rgba(245, 158, 11, 0.14)', borderColor: '#f59e0b', color: '#d97706' }
+                : undefined
+            }
+          >
+            <Star className={`w-3.5 h-3.5 ${business.is_interested ? 'fill-current' : ''}`} />
+            <span>{business.is_interested ? 'Starred' : 'Star'}</span>
+          </button>
 
           <button
             type="button"
@@ -366,6 +388,38 @@ export function BusinessProfileScreen({
               <div className="text-xs font-medium mt-1" style={{ color: 'var(--q-ink)' }}>
                 {business.hours || 'Not listed'}
               </div>
+            </div>
+            <div className="sm:col-span-2 pt-3" style={{ borderTop: '1px solid var(--q-border)' }}>
+              <div className="text-[11px] font-medium mb-1.5" style={{ color: 'var(--q-muted)' }}>
+                Social Profiles
+              </div>
+              <SocialIconsRow business={business} showLabels />
+            </div>
+            <div className="sm:col-span-2 pt-3 space-y-2" style={{ borderTop: '1px solid var(--q-border)' }}>
+              <div className="flex items-center justify-between">
+                <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>
+                  Research Notes
+                </div>
+                <button
+                  type="button"
+                  disabled={savingNotes || notesDraft === (business.notes || '')}
+                  onClick={async () => {
+                    setSavingNotes(true);
+                    await updateLeadNotes(business.id, notesDraft);
+                    setSavingNotes(false);
+                  }}
+                  className="q-btn h-6 px-2.5 rounded-[6px] text-[11px] font-semibold disabled:opacity-40"
+                >
+                  {savingNotes ? 'Saving...' : 'Save Note'}
+                </button>
+              </div>
+              <textarea
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                rows={3}
+                placeholder="Jot down why this lead is interesting or what to research later..."
+                className="q-input w-full p-2.5 rounded-lg text-xs outline-none resize-y"
+              />
             </div>
           </div>
         </div>

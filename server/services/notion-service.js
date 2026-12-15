@@ -18,7 +18,7 @@ const BUILTIN_TEMPLATES = [
     id: 'builtin-flooring',
     name: 'Flooring & Tiling Showcase',
     category: 'Flooring & Tiling',
-    liveUrl: `${(process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '')}/flooring-and-tiling`,
+    liveUrl: `${(process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app').replace(/\/+$/, '')}/flooring-and-tiling`,
     auth: process.env.PREVIEW_SIGNING_SECRET ? 'Encrypted Token (?token=)' : 'Business ID (?businessId=)',
     status: 'Live',
     source: 'built-in'
@@ -27,7 +27,7 @@ const BUILTIN_TEMPLATES = [
     id: 'builtin-roofing',
     name: 'Roofing & Exterior Showcase',
     category: 'Roofing',
-    liveUrl: `${(process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '')}/roofing`,
+    liveUrl: `${(process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app').replace(/\/+$/, '')}/roofing`,
     auth: process.env.PREVIEW_SIGNING_SECRET ? 'Encrypted Token (?token=)' : 'Business ID (?businessId=)',
     status: 'Live',
     source: 'built-in'
@@ -36,7 +36,7 @@ const BUILTIN_TEMPLATES = [
     id: 'builtin-general',
     name: 'Local Trade Universal Demo',
     category: 'General',
-    liveUrl: (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, ''),
+    liveUrl: (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app').replace(/\/+$/, ''),
     auth: process.env.PREVIEW_SIGNING_SECRET ? 'Encrypted Token (?token=)' : 'Business ID (?businessId=)',
     status: 'Live',
     source: 'built-in'
@@ -101,7 +101,7 @@ class NotionService {
       configured: Boolean(token),
       tokenSource: tokenOverride ? 'header' : (process.env.NOTION_API_KEY ? 'env' : 'none'),
       previewSigningConfigured: signingConfigured,
-      previewBaseUrl: process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app',
+      previewBaseUrl: process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app',
       previewTtlDays: previewLinkService.DEFAULT_TTL_DAYS,
       databases: {
         leads: Boolean(process.env.NOTION_LEADS_DB_ID),
@@ -487,7 +487,7 @@ class NotionService {
   async pushLead(lead, options = {}) {
     const token = options.token || null;
     const matchedTemplate = templateRegistry.matchTemplateForLead(lead, options.nicheOverride);
-    const defaultShowcase = (process.env.PREVIEW_BASE_URL || 'https://quarry-showcase.vercel.app').replace(/\/+$/, '');
+    const defaultShowcase = (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app').replace(/\/+$/, '');
     const cleanOptBase = options.previewBaseUrl ? String(options.previewBaseUrl).trim().replace(/\/+$/, '') : '';
     const resolvedBaseUrl = (matchedTemplate.niche !== 'default' && (!cleanOptBase || cleanOptBase === defaultShowcase))
       ? matchedTemplate.liveUrl
@@ -791,9 +791,15 @@ class NotionService {
     });
 
     const updates = [];
+    const findLeadStmt = db.prepare('SELECT id, reviews_count FROM leads WHERE notion_page_id = ? OR business_id = ? LIMIT 1');
     const updateStmt = db.prepare(`
       UPDATE leads
       SET preview_opens = ?, last_opened_at = COALESCE(?, last_opened_at)
+      WHERE notion_page_id = ? OR business_id = ?
+    `);
+    const resetStmt = db.prepare(`
+      UPDATE leads
+      SET preview_opens = 0, last_opened_at = NULL
       WHERE notion_page_id = ? OR business_id = ?
     `);
 
@@ -802,6 +808,23 @@ class NotionService {
       const opens = Number(props[opensCol]?.number) || 0;
       const lastOpenedAt = lastOpenedCol ? (props[lastOpenedCol]?.date?.start || null) : null;
       const bid = bidCol ? this.extractPlainText(props[bidCol]?.rich_text) : null;
+
+      // Self-heal legacy rows where old tracking mistakenly copied/incremented Reviews into Preview Opens
+      const localLead = findLeadStmt.get(page.id, bid || '');
+      const rev = Number(localLead?.reviews_count) || 0;
+      if (rev >= 10 && (opens === rev || opens === rev + 1)) {
+        try {
+          const healProps = { [opensCol]: { number: 0 } };
+          if (lastOpenedCol) healProps[lastOpenedCol] = { date: null };
+          await this.notionRequest(`/pages/${page.id}`, {
+            method: 'PATCH',
+            token: resolvedToken,
+            body: { properties: healProps }
+          });
+          resetStmt.run(page.id, bid || '');
+        } catch {}
+        continue;
+      }
 
       // Real opens from api/lead.js always record Last Opened alongside Preview Opens.
       // Ignore legacy rows where Preview Opens had a stray number but Last Opened is empty.

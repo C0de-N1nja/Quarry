@@ -13,6 +13,7 @@ import Fuse from 'fuse.js';
 import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
+import { SocialIconsRow } from './SocialIconsRow';
 import {
   Search,
   Check,
@@ -26,7 +27,8 @@ import {
   RefreshCw,
   Eye,
   Target,
-  X
+  X,
+  Star
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -58,12 +60,26 @@ export function ProspectsScreen({
     clearBulkSelection,
     bulkSyncPreviews,
     syncPreviewOpens,
+    toggleInterested,
+    bulkSetInterested,
     campaigns,
     activeCampaignId,
-    setActiveCampaignId
+    fetchQuarryLeads,
+    refreshCampaigns
   } = useQuarry();
 
-  // Merge saved DB leads + current scan results (deduplicated by id), then scope by activeCampaignId if selected
+  const [viewScope, setViewScope] = useState<string>(() => (activeCampaignId !== null ? 'active' : 'all'));
+
+  useEffect(() => {
+    setViewScope(activeCampaignId !== null ? 'active' : 'all');
+  }, [activeCampaignId]);
+
+  const activeCampaignObj = useMemo(
+    () => campaigns.find(c => Number(c.id) === Number(activeCampaignId)) || null,
+    [campaigns, activeCampaignId]
+  );
+
+  // Merge saved DB leads + current scan results (deduplicated by id), then scope by local viewScope
   const allProspects = useMemo(() => {
     const map = new Map<string, BusinessItem>();
     for (const b of (searchResult?.businesses || [])) map.set(String(b.id), b);
@@ -71,23 +87,29 @@ export function ProspectsScreen({
       if (!map.has(String(l.id))) map.set(String(l.id), l);
     }
     const merged = Array.from(map.values());
-    if (activeCampaignId !== null) {
+    if (viewScope === 'active' && activeCampaignId !== null) {
       return merged.filter(b => Number(b.campaign_id) === Number(activeCampaignId));
     }
+    if (viewScope === 'outside' && activeCampaignId !== null) {
+      return merged.filter(b => Number(b.campaign_id) !== Number(activeCampaignId));
+    }
+    if (viewScope === 'unassigned') {
+      return merged.filter(b => !b.campaign_id);
+    }
+    if (viewScope.startsWith('campaign:')) {
+      const targetId = Number(viewScope.slice('campaign:'.length));
+      if (targetId) return merged.filter(b => Number(b.campaign_id) === targetId);
+    }
     return merged;
-  }, [leads, searchResult, activeCampaignId]);
-
-  const activeCampaignObj = useMemo(
-    () => campaigns.find(c => Number(c.id) === Number(activeCampaignId)) || null,
-    [campaigns, activeCampaignId]
-  );
+  }, [leads, searchResult, viewScope, activeCampaignId]);
 
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [nicheFilter, setNicheFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'starred' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
+  const [isAssigningBulk, setIsAssigningBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
   const didAutoSyncOpensRef = useRef(false);
 
@@ -123,6 +145,7 @@ export function ProspectsScreen({
       const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
       if (cityFilter !== 'all' && (b.city || '').trim() !== cityFilter) return false;
       if (nicheFilter !== 'all' && (b.category || '').trim() !== nicheFilter) return false;
+      if (quickFilter === 'starred' && !b.is_interested) return false;
       if (quickFilter === 'no_website' && !hasNoWeb) return false;
       if (quickFilter === 'has_website' && hasNoWeb) return false;
       if (quickFilter === 'has_email' && !b.email) return false;
@@ -132,6 +155,7 @@ export function ProspectsScreen({
     });
   }, [allProspects, fuse, query, cityFilter, nicheFilter, quickFilter]);
 
+  const starredCount = allProspects.filter(b => Boolean(b.is_interested)).length;
   const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const hasWebCount = allProspects.length - noWebCount;
   const emailCount = allProspects.filter(b => Boolean(b.email)).length;
@@ -140,6 +164,28 @@ export function ProspectsScreen({
   const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
 
   const allVisibleSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
+
+  const handleBulkAssignToCampaign = async () => {
+    if (!activeCampaignObj || bulkSelectedIds.size === 0) return;
+    const ids = Array.from(bulkSelectedIds);
+    setIsAssigningBulk(true);
+    try {
+      const res = await fetch(`/api/campaigns/${activeCampaignObj.id}/assign`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds: ids })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not assign leads');
+      toast.success(`Added ${data.assigned ?? ids.length} leads to "${activeCampaignObj.name}"`);
+      clearBulkSelection();
+      await Promise.all([fetchQuarryLeads(), refreshCampaigns()]);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to add leads to campaign');
+    } finally {
+      setIsAssigningBulk(false);
+    }
+  };
 
   const handleBulkSync = async () => {
     const targets = allProspects.filter(b => bulkSelectedIds.has(b.id));
@@ -199,8 +245,22 @@ export function ProspectsScreen({
       header: 'Business',
       cell: ({ row }) => {
         const b = row.original;
+        const starred = Boolean(b.is_interested);
         return (
-          <div className="flex items-center gap-2.5 min-w-[200px] max-w-[280px]">
+          <div className="flex items-center gap-2 min-w-[215px] max-w-[295px]">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleInterested(b.id);
+              }}
+              title={starred ? 'Remove from Starred' : 'Star for later research'}
+              aria-label={starred ? `Unstar ${b.business_name}` : `Star ${b.business_name}`}
+              className="p-1 rounded hover:bg-[var(--q-hover)] shrink-0 transition-colors"
+              style={{ color: starred ? '#f59e0b' : 'var(--q-muted)' }}
+            >
+              <Star className={`w-3.5 h-3.5 ${starred ? 'fill-current' : ''}`} />
+            </button>
             <div
               className="w-8 h-8 rounded-[8px] flex items-center justify-center text-[11px] font-bold shrink-0"
               style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
@@ -268,6 +328,11 @@ export function ProspectsScreen({
           <span className="text-xs" style={{ color: 'var(--q-muted)' }}>Not found</span>
         );
       }
+    }),
+    columnHelper.display({
+      id: 'socials',
+      header: 'Socials',
+      cell: ({ row }) => <SocialIconsRow business={row.original} />
     }),
     columnHelper.accessor('phone', {
       header: 'Phone / WhatsApp',
@@ -384,51 +449,68 @@ export function ProspectsScreen({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-xl font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
-            {activeCampaignObj ? activeCampaignObj.name : 'Prospects'}
+            {viewScope === 'active' && activeCampaignObj
+              ? activeCampaignObj.name
+              : viewScope === 'outside' && activeCampaignObj
+                ? `Outside ${activeCampaignObj.name}`
+                : viewScope === 'unassigned'
+                  ? 'Unassigned Prospects'
+                  : 'All Prospects'}
           </h1>
           <p className="text-xs" style={{ color: 'var(--q-muted)' }}>
-            {activeCampaignObj
+            {viewScope === 'active' && activeCampaignObj
               ? `Showing ${allProspects.length} leads in this campaign.`
-              : 'All discovered businesses with full contact, website, email, and preview link details.'}
+              : viewScope === 'outside' && activeCampaignObj
+                ? `Showing ${allProspects.length} leads not in "${activeCampaignObj.name}".`
+                : viewScope === 'unassigned'
+                  ? `Showing ${allProspects.length} leads not assigned to any campaign.`
+                  : `Showing ${allProspects.length} discovered businesses across Quarry.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {campaigns.length > 0 && (
-            <div className="flex items-center gap-1.5">
-              <div
-                className="h-8 px-2.5 rounded-[9px] flex items-center gap-1.5 text-xs"
-                style={{ backgroundColor: 'var(--q-card)', border: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
+          <div className="flex items-center gap-1.5">
+            <div
+              className="h-8 px-2.5 rounded-[9px] flex items-center gap-1.5 text-xs"
+              style={{ backgroundColor: 'var(--q-card)', border: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
+            >
+              <Target className="w-3.5 h-3.5" style={{ color: viewScope === 'active' && activeCampaignObj ? 'var(--q-ok)' : 'var(--q-muted)' }} />
+              <select
+                value={viewScope}
+                onChange={(e) => setViewScope(e.target.value)}
+                aria-label="Filter prospects by campaign scope"
+                className="bg-transparent text-xs font-medium outline-none cursor-pointer"
+                style={{ color: 'var(--q-ink)' }}
               >
-                <Target className="w-3.5 h-3.5" style={{ color: activeCampaignId ? 'var(--q-ok)' : 'var(--q-muted)' }} />
-                <select
-                  value={activeCampaignId !== null ? String(activeCampaignId) : 'all'}
-                  onChange={(e) => setActiveCampaignId(e.target.value === 'all' ? null : Number(e.target.value))}
-                  aria-label="Filter prospects by campaign"
-                  className="bg-transparent text-xs font-medium outline-none cursor-pointer"
-                  style={{ color: 'var(--q-ink)' }}
-                >
-                  <option value="all">All Leads</option>
-                  {campaigns.map(c => (
-                    <option key={c.id} value={String(c.id)}>
+                {activeCampaignObj && (
+                  <>
+                    <option value="active">In {activeCampaignObj.name}</option>
+                    <option value="outside">Not in {activeCampaignObj.name}</option>
+                  </>
+                )}
+                <option value="unassigned">Unassigned (no campaign)</option>
+                <option value="all">All Leads</option>
+                {campaigns
+                  .filter(c => !activeCampaignObj || Number(c.id) !== Number(activeCampaignObj.id))
+                  .map(c => (
+                    <option key={c.id} value={`campaign:${c.id}`}>
                       {c.name}
                     </option>
                   ))}
-                </select>
-              </div>
-              {activeCampaignId !== null && (
-                <button
-                  type="button"
-                  onClick={() => setActiveCampaignId(null)}
-                  title="Show all leads"
-                  className="q-btn h-8 px-2 rounded-[9px] text-xs flex items-center gap-1"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>All</span>
-                </button>
-              )}
+              </select>
             </div>
-          )}
+            {viewScope !== 'all' && (
+              <button
+                type="button"
+                onClick={() => setViewScope('all')}
+                title="Show all leads without deactivating your campaign"
+                className="q-btn h-8 px-2 rounded-[9px] text-xs flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>All</span>
+              </button>
+            )}
+          </div>
           <button
             type="button"
             disabled={isRefreshingOpens}
@@ -523,6 +605,7 @@ export function ProspectsScreen({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `All (${allProspects.length})` },
+            { id: 'starred', label: `★ Starred (${starredCount})` },
             { id: 'opened', label: `Opened (${openedCount})` },
             { id: 'no_website', label: `No website (${noWebCount})` },
             { id: 'has_website', label: `Has website (${hasWebCount})` },
@@ -610,6 +693,27 @@ export function ProspectsScreen({
           style={{ backgroundColor: '#0f172a', color: '#f8fafc', border: '1px solid #334155' }}
         >
           <span className="text-xs font-mono font-semibold mr-1">{bulkSelectedIds.size} selected</span>
+          <button
+            type="button"
+            onClick={() => bulkSetInterested(Array.from(bulkSelectedIds), true)}
+            className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
+            style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#fbbf24' }}
+          >
+            <Star className="w-3.5 h-3.5 fill-current" />
+            <span>Star</span>
+          </button>
+          {activeCampaignObj && viewScope !== 'active' && (
+            <button
+              type="button"
+              disabled={isAssigningBulk}
+              onClick={handleBulkAssignToCampaign}
+              className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+              style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#34d399' }}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{isAssigningBulk ? 'Adding...' : `Add to ${activeCampaignObj.name}`}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onBulkResearch(Array.from(bulkSelectedIds))}

@@ -8,11 +8,11 @@ entity: templates/dentist/orvessa-dental-clinic/src/components/NotionHydrator.ts
 
 # DentistTemplate
 
-Standalone Next.js dentist preview site deployed at `https://dental-site-preview.vercel.app` (gitignored locally under `templates/dentist/orvessa-dental-clinic/`).
+Standalone Next.js dentist preview site deployed at `https://your-niche-template.vercel.app` (gitignored locally under `templates/dentist/orvessa-dental-clinic/`).
 
 ## Why this shape
 
-`src/app/[slug]/page.tsx` renders dynamic `<title>` tags from the business slug while `layout.tsx` shows a pre-paint loading curtain until `NotionHydrator.tsx` fetches the lead's live data and reviews from `quarry-showcase.vercel.app/api/lead`, preventing any flash of "ORVESSA" branding.
+`src/app/[slug]/page.tsx` renders dynamic `<title>` tags from the business slug while `layout.tsx` shows a pre-paint loading curtain until `NotionHydrator.tsx` fetches the lead's live data and reviews from `your-preview-site.vercel.app/api/lead`, preventing any flash of "ORVESSA" branding.
 
 ## Shape
 

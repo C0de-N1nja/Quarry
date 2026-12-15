@@ -11,7 +11,7 @@ Matches each lead to its niche template URL, pushes lead + review data to Notion
 
 ## Input → Movement → Output
 
-Takes leads missing `preview_url` from **Campaigns** or **Prospects**. Sends 3-lead chunks to `POST /api/templates/bulk-sync-preview` while showing a non-blocking progress widget in `QuarryShell`. Prospects open `https://<niche-domain>/<business-slug>?businessId=...`, which hydrates from `quarry-showcase.vercel.app/api/lead` and syncs real opens back via `syncPreviewOpens()`.
+Takes leads missing `preview_url` from **Campaigns** or **Prospects**. Sends 3-lead chunks to `POST /api/templates/bulk-sync-preview` while showing a non-blocking progress widget in `QuarryShell`. Prospects open `https://<niche-domain>/<business-slug>?businessId=...`, which hydrates from `your-preview-site.vercel.app/api/lead` and syncs real opens back via `syncPreviewOpens()`.
 
 ## Why this shape
 
@@ -21,7 +21,7 @@ Skipping already-generated leads, stripping heavy UI arrays, and running 3 concu
 
 1. `QuarryContext.bulkSyncPreviews()` (`client/context/QuarryContext.tsx:945`) chunks ungenerated leads and posts to `POST /api/templates/bulk-sync-preview` (`server/routes/templates.js:45`).
 2. `notionService.pushLead()` (`server/services/notion-service.js:486`) resolves the niche URL (`template-registry-service.js`), builds `<baseUrl>/<slug>?businessId=...`, and upserts Notion.
-3. Visitor opens the template; `NotionHydrator.tsx` calls `quarry-showcase.vercel.app/api/lead` once per tab session (`&track=0` thereafter), and `ProspectsScreen.tsx` auto-syncs opens on mount via `syncPreviewOpens(true)`.
+3. Visitor opens the template; `NotionHydrator.tsx` calls `your-preview-site.vercel.app/api/lead` once per tab session (`&track=0` thereafter), and `ProspectsScreen.tsx` auto-syncs opens on mount via `syncPreviewOpens(true)`.
 
 ## If you change this
 

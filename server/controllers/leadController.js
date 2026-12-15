@@ -232,6 +232,19 @@ class LeadController {
     }
   }
 
+  async updateBatchInterested(req, res) {
+    try {
+      const { ids = [], is_interested = true } = req.body || {};
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ success: false, error: 'ids array is required' });
+      }
+      const result = Lead.updateBatchInterested(ids, Boolean(is_interested));
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
   async getAuditReportHtml(req, res) {
     try {
       const id = req.params.id;

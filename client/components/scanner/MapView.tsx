@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { useQuarry } from '@/context/QuarryContext';
+import { resolveCityCoords, geocodeCity } from '@/constants/presets';
 import L from 'leaflet';
 
 export default function MapView() {
@@ -11,14 +12,15 @@ export default function MapView() {
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
   const radiusCircleRef = useRef<L.Circle | null>(null);
 
-  const { searchResult, selectedId, selectBusiness, theme } = useQuarry();
+  const { searchResult, selectedId, selectBusiness, theme, regionInput } = useQuarry();
 
   // Initialize Map Once
   useEffect(() => {
     if (!mapContainerRef.current) return;
     if (mapInstanceRef.current) return;
 
-    const initialCenter: [number, number] = searchResult?.center || [25.2048, 55.2708];
+    const initialCenter: [number, number] =
+      searchResult?.center || resolveCityCoords(regionInput) || [40.7128, -74.006];
 
     const map = L.map(mapContainerRef.current, {
       center: initialCenter,
@@ -66,6 +68,35 @@ export default function MapView() {
     }
   }, [theme]);
 
+  // Keep map centered on typed/selected Location before or during an empty scan
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (searchResult && searchResult.businesses.length > 0) return;
+
+    const instant = resolveCityCoords(regionInput);
+    if (instant) {
+      map.setView(instant, 12, { animate: true });
+      return;
+    }
+
+    const clean = regionInput.trim();
+    if (clean.length < 3) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      geocodeCity(clean).then(coords => {
+        if (!cancelled && coords && mapInstanceRef.current) {
+          mapInstanceRef.current.setView(coords, 12, { animate: true });
+        }
+      });
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [regionInput, searchResult]);
+
   // Sync Markers and Radius Circle
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -83,9 +114,10 @@ export default function MapView() {
 
     const center: [number, number] = hasValidCoords(selectedBiz)
       ? [Number(selectedBiz!.latitude ?? selectedBiz!.lat), Number(selectedBiz!.longitude ?? selectedBiz!.lng)]
-      : (searchResult.center || [25.2048, 55.2708]);
+      : (searchResult.center || resolveCityCoords(regionInput) || [40.7128, -74.006]);
 
-    map.setView(center, 13, { animate: true });
+    const targetZoom = searchResult.businesses.length > 0 ? 13 : 12;
+    map.setView(center, targetZoom, { animate: true });
 
     // Draw radius boundary circle
     if (radiusCircleRef.current) {

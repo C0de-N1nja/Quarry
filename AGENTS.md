@@ -10,7 +10,7 @@ Monorepo for local business discovery, OSINT verification, Notion-backed preview
 | Frontend dashboard (v2 screens, context, state) | `client/components/v2/` and `client/context/QuarryContext.tsx` |
 | Backend API, SQLite, OSINT, Notion sync, Campaigns | `server/server.js`, `server/routes/`, `server/models/`, `server/services/` |
 | Local niche preview templates (gitignored) | `templates/registry.json` and `templates/dentist/orvessa-dental-clinic/` |
-| External Vercel preview API (`/api/lead`) | `/home/beast/Projects/quarry-previews/api/lead.js` |
+| External Vercel preview API (`/api/lead`) | `<your-showcase-repo>/api/lead.js` |
 
 ## Key Commands
 

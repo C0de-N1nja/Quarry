@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuarry } from '@/context/QuarryContext';
+import { ComboInput, ComboOption } from './ComboInput';
+import { PRESET_CITIES, PRESET_NICHES } from '@/constants/presets';
 import {
   Plus,
   Target,
@@ -66,6 +68,7 @@ export function CampaignsScreen({
     bulkSyncPreviews,
     setOutreachChannel,
     leads,
+    searchHistory,
     fetchQuarryLeads,
     refreshCampaigns,
     removeCampaignLeadsLocally,
@@ -76,11 +79,13 @@ export function CampaignsScreen({
   const [showCreate, setShowCreate] = useState(false);
 
   const [name, setName] = useState('');
+  const [nameTouched, setNameTouched] = useState(false);
   const [niche, setNiche] = useState('');
   const [location, setLocation] = useState('');
   const [channel, setChannel] = useState<'whatsapp' | 'email'>('whatsapp');
   const [goalCount, setGoalCount] = useState('25');
   const [creating, setCreating] = useState(false);
+  const [templateNiches, setTemplateNiches] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deleteWithLeads, setDeleteWithLeads] = useState(true);
@@ -103,7 +108,68 @@ export function CampaignsScreen({
 
   useEffect(() => {
     loadCampaigns();
+    fetch('/api/templates')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (Array.isArray(d?.templates)) {
+          const names = d.templates
+            .map((t: any) => t.niche || t.name)
+            .filter(Boolean)
+            .map((n: string) => n.charAt(0).toUpperCase() + n.slice(1));
+          setTemplateNiches(Array.from(new Set(names)));
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (nameTouched) return;
+    const cityShort = location.split(',')[0].trim();
+    const cleanNiche = niche.trim();
+    const month = new Date().toLocaleString('en-US', { month: 'short' });
+    if (cityShort && cleanNiche) {
+      setName(`${cityShort} ${cleanNiche} - ${month}`);
+    } else if (cleanNiche) {
+      setName(`${cleanNiche} - ${month}`);
+    } else if (cityShort) {
+      setName(`${cityShort} Leads - ${month}`);
+    } else {
+      setName('');
+    }
+  }, [niche, location, nameTouched]);
+
+  const nicheOptions = useMemo<ComboOption[]>(() => {
+    const seen = new Set<string>();
+    const list: ComboOption[] = [];
+    const templateSet = new Set(templateNiches.map(t => t.toLowerCase()));
+    for (const item of [...templateNiches, ...PRESET_NICHES]) {
+      const clean = item.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        value: clean,
+        badge: templateSet.has(key) ? 'Template ready' : undefined,
+      });
+    }
+    return list;
+  }, [templateNiches]);
+
+  const cityOptions = useMemo<ComboOption[]>(() => {
+    const seen = new Set<string>();
+    const list: ComboOption[] = [];
+    const leadCities = leads.map((l: any) => l.city).filter(Boolean) as string[];
+    for (const item of [...searchHistory, ...leadCities, ...PRESET_CITIES]) {
+      const clean = String(item || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ value: clean });
+    }
+    return list;
+  }, [searchHistory, leads]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -131,6 +197,7 @@ export function CampaignsScreen({
       if (data.campaign.niche) setCategory(data.campaign.niche);
       if (data.campaign.location) setRegionInput(data.campaign.location);
       setName('');
+      setNameTouched(false);
       setNiche('');
       setLocation('');
       setShowCreate(false);
@@ -336,7 +403,11 @@ export function CampaignsScreen({
               <input
                 type="text"
                 value={name}
-                onChange={e => setName(e.target.value)}
+                onChange={e => {
+                  const val = e.target.value;
+                  setName(val);
+                  setNameTouched(Boolean(val.trim()));
+                }}
                 placeholder="e.g. Dubai Dentists - Dec"
                 className="w-full h-8 px-2.5 rounded-[7px] text-xs outline-none"
                 style={{ backgroundColor: 'var(--q-bg)', color: 'var(--q-ink)', border: '1px solid var(--q-border)' }}
@@ -346,26 +417,24 @@ export function CampaignsScreen({
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--q-muted)' }}>
                 Niche / Category
               </label>
-              <input
-                type="text"
+              <ComboInput
                 value={niche}
-                onChange={e => setNiche(e.target.value)}
-                placeholder="e.g. Dentist"
-                className="w-full h-8 px-2.5 rounded-[7px] text-xs outline-none"
-                style={{ backgroundColor: 'var(--q-bg)', color: 'var(--q-ink)', border: '1px solid var(--q-border)' }}
+                onChange={setNiche}
+                options={nicheOptions}
+                placeholder="Pick or type niche (e.g. Dentist)"
+                ariaLabel="Niche or Category"
               />
             </div>
             <div>
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--q-muted)' }}>
                 Target City / Region
               </label>
-              <input
-                type="text"
+              <ComboInput
                 value={location}
-                onChange={e => setLocation(e.target.value)}
-                placeholder="e.g. Dubai, UAE"
-                className="w-full h-8 px-2.5 rounded-[7px] text-xs outline-none"
-                style={{ backgroundColor: 'var(--q-bg)', color: 'var(--q-ink)', border: '1px solid var(--q-border)' }}
+                onChange={setLocation}
+                options={cityOptions}
+                placeholder="Pick or type city (e.g. Dubai, UAE)"
+                ariaLabel="Target City or Region"
               />
             </div>
             <div>

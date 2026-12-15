@@ -71,7 +71,7 @@ class HardwareGovernor {
       return 2;
     }
 
-    return Math.min(3, Math.max(2, this.cores - 2));
+    return Math.max(2, Math.min(this.cores - 2, 10));
   }
 
   /**
