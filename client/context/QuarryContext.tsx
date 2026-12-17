@@ -448,44 +448,6 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Load leads from Quarry API on mount
-  const fetchQuarryLeads = useCallback(async () => {
-    try {
-      const res = await fetch('/api/leads?limit=all');
-      if (res.ok) {
-        const data = await res.json();
-        const loadedLeads: BusinessItem[] = (data.leads || []).map((l: any) => enrichBusinessDetails({
-          id: l.id,
-          business_name: l.business_name,
-          category: l.category,
-          rating: l.rating,
-          reviews_count: l.reviews_count,
-          phone: l.phone,
-          email: l.email,
-          website: l.website,
-          has_no_website: l.has_no_website === 1,
-          address: l.address,
-          city: l.city,
-          latitude: l.latitude || l.lat,
-          longitude: l.longitude || l.lng,
-          status: l.status,
-          business_id: l.business_id,
-          notion_page_id: l.notion_page_id,
-          notion_page_url: l.notion_page_url,
-          preview_url: l.preview_url,
-          preview_opens: Number(l.preview_opens) || 0,
-          last_opened_at: l.last_opened_at || null
-        }));
-        if (loadedLeads.length > 0) {
-          setLeads(loadedLeads);
-          setTargetSpace(prev => ({ ...prev, savedLeadsCount: loadedLeads.length }));
-        }
-      }
-    } catch {
-      // Backend not running or proxy offline; retain default state
-    }
-  }, []);
-
   const mapDbLead = useCallback((l: any, fallbackCat?: string): BusinessItem => {
     let parsedSocials: Record<string, any> | null = null;
     const rawSocials = l.social_profiles || l.contact_social_links;
@@ -535,6 +497,23 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       sig_blocks_ai: l.sig_blocks_ai ?? null
     });
   }, []);
+
+  // Load leads from Quarry API on mount
+  const fetchQuarryLeads = useCallback(async () => {
+    try {
+      const res = await fetch('/api/leads?limit=all');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.leads)) {
+          const loadedLeads: BusinessItem[] = data.leads.map((l: any) => mapDbLead(l));
+          setLeads(loadedLeads);
+          setTargetSpace(prev => ({ ...prev, savedLeadsCount: loadedLeads.length }));
+        }
+      }
+    } catch {
+      // Backend not running or proxy offline; retain default state
+    }
+  }, [mapDbLead]);
 
   const refreshCampaigns = useCallback(async () => {
     try {
