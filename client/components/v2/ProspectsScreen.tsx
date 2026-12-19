@@ -91,6 +91,8 @@ export function ProspectsScreen({
     selectAllBulk,
     clearBulkSelection,
     bulkSyncPreviews,
+    bulkAuditWebsites,
+    siteAuditState,
     syncPreviewOpens,
     toggleInterested,
     bulkSetInterested,
@@ -270,28 +272,21 @@ export function ProspectsScreen({
     }
 
     setIsAuditingBulk(true);
-    const toastId = toast.loading(`Auditing ${withSites.length} websites for real problems...`);
-    try {
-      const res = await fetch('/api/leads/audit-bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds: withSites.map(b => b.id) })
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success) throw new Error(data?.error || 'Bulk audit failed');
+    const res = await bulkAuditWebsites(withSites, { label: 'Auditing selected websites' });
+    setIsAuditingBulk(false);
 
-      await fetchQuarryLeads();
-      const totalChecked = (data.auditedCount || 0) + (data.alreadyAudited || 0);
+    if (res.error) {
+      toast.error(res.error);
+    } else if (res.auditedCount === 0 && res.skippedCount > 0) {
+      toast.success(`All ${res.skippedCount} selected websites are already audited (${res.weakCount} weak sites found).`);
+    } else if (res.cancelled) {
+      toast.info(`Stopped: audited ${res.auditedCount} sites (${res.weakCount} weak, ${res.healthyCount} healthy).`);
+    } else {
       toast.success(
-        `Checked ${totalChecked} sites: ${data.weakCount || 0} weak sites found, ${data.healthyCount || 0} healthy.${
-          data.weakCount > 0 ? ' Click "Weak site" to filter them!' : ''
-        }`,
-        { id: toastId, duration: 6000 }
+        `Audited ${res.auditedCount} sites: ${res.weakCount} weak sites found, ${res.healthyCount} healthy.${
+          res.weakCount > 0 ? ' Click "Weak site" to filter them!' : ''
+        }`
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to audit selected websites', { id: toastId });
-    } finally {
-      setIsAuditingBulk(false);
     }
   };
 
@@ -1080,14 +1075,14 @@ export function ProspectsScreen({
           </button>
           <button
             type="button"
-            disabled={isAuditingBulk}
+            disabled={isAuditingBulk || Boolean(siteAuditState?.active)}
             onClick={handleBulkAudit}
             title="Audit selected websites to find real problems (no SSL, not mobile, no booking, outdated)"
             className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
             style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#fb923c' }}
           >
-            <ShieldAlert className={`w-3.5 h-3.5 ${isAuditingBulk ? 'animate-pulse' : ''}`} />
-            <span>{isAuditingBulk ? 'Auditing...' : 'Audit sites'}</span>
+            <ShieldAlert className={`w-3.5 h-3.5 ${(isAuditingBulk || siteAuditState?.active) ? 'animate-pulse' : ''}`} />
+            <span>{(isAuditingBulk || siteAuditState?.active) ? 'Auditing...' : 'Audit sites'}</span>
           </button>
           <button
             type="button"

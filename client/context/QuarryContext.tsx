@@ -66,6 +66,18 @@ export interface PreviewSyncState {
   currentBusiness: string;
 }
 
+export interface SiteAuditState {
+  active: boolean;
+  label: string;
+  total: number;
+  completed: number;
+  weakCount: number;
+  healthyCount: number;
+  failedCount: number;
+  skippedCount: number;
+  currentBusiness: string;
+}
+
 interface QuarryContextType {
   // Navigation & Workspace
   activeWorkspace: 'scanner' | 'leads';
@@ -193,6 +205,21 @@ interface QuarryContextType {
   }>;
   previewSyncState: PreviewSyncState | null;
   cancelPreviewSync: () => void;
+  bulkAuditWebsites: (
+    businesses: BusinessItem[],
+    options?: { label?: string; force?: boolean }
+  ) => Promise<{
+    total: number;
+    auditedCount: number;
+    weakCount: number;
+    healthyCount: number;
+    skippedCount: number;
+    failedCount: number;
+    cancelled?: boolean;
+    error?: string;
+  }>;
+  siteAuditState: SiteAuditState | null;
+  cancelSiteAudit: () => void;
   syncPreviewOpens: (silent?: boolean) => Promise<{
     synced: boolean;
     updatedCount: number;
@@ -419,6 +446,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [researchState, setResearchState] = useState<ResearchProgressState | null>(null);
   const [previewSyncState, setPreviewSyncState] = useState<PreviewSyncState | null>(null);
   const previewSyncCancelledRef = useRef<boolean>(false);
+  const [siteAuditState, setSiteAuditState] = useState<SiteAuditState | null>(null);
+  const siteAuditCancelledRef = useRef<boolean>(false);
 
   const setActiveCampaignId = useCallback((nextId: number | null) => {
     const prevId = activeCampaignIdRef.current;
@@ -438,6 +467,10 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
   const cancelPreviewSync = useCallback(() => {
     previewSyncCancelledRef.current = true;
+  }, []);
+
+  const cancelSiteAudit = useCallback(() => {
+    siteAuditCancelledRef.current = true;
   }, []);
 
   useEffect(() => {
@@ -1388,6 +1421,149 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, [notionApiKey]);
 
+  const bulkAuditWebsites = useCallback(async (
+    businesses: BusinessItem[],
+    options?: { label?: string; force?: boolean }
+  ) => {
+    const withSites = businesses.filter(b => !(b.has_no_website === true || b.has_no_website === 1 || !b.website));
+    const targets = options?.force
+      ? withSites
+      : withSites.filter(b => b.audit_overall_score === null || b.audit_overall_score === undefined);
+    const skippedCount = withSites.length - targets.length;
+
+    if (targets.length === 0) {
+      const alreadyWeak = withSites.filter(b =>
+        (b.audit_overall_score !== null && b.audit_overall_score !== undefined && Number(b.audit_overall_score) < 75) ||
+        (b.audit_problems_count !== null && b.audit_problems_count !== undefined && Number(b.audit_problems_count) >= 2)
+      ).length;
+      return {
+        total: withSites.length,
+        auditedCount: 0,
+        weakCount: alreadyWeak,
+        healthyCount: Math.max(0, withSites.length - alreadyWeak),
+        skippedCount,
+        failedCount: 0
+      };
+    }
+
+    siteAuditCancelledRef.current = false;
+    const CHUNK_SIZE = 6;
+    let completed = 0;
+    let auditedCount = 0;
+    let weakCount = 0;
+    let healthyCount = 0;
+    let failedCount = 0;
+
+    setSiteAuditState({
+      active: true,
+      label: options?.label || 'Auditing websites',
+      total: targets.length,
+      completed: 0,
+      weakCount: 0,
+      healthyCount: 0,
+      failedCount: 0,
+      skippedCount,
+      currentBusiness: targets[0]?.business_name || ''
+    });
+
+    try {
+      for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+        if (siteAuditCancelledRef.current) break;
+        const chunk = targets.slice(i, i + CHUNK_SIZE);
+        setSiteAuditState(prev => prev ? {
+          ...prev,
+          currentBusiness: chunk[0]?.business_name || prev.currentBusiness
+        } : prev);
+
+        const res = await fetch('/api/leads/audit-bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadIds: chunk.map(b => b.id),
+            force: Boolean(options?.force),
+            concurrency: CHUNK_SIZE
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success) {
+          setSiteAuditState(null);
+          return {
+            total: targets.length,
+            auditedCount,
+            weakCount,
+            healthyCount,
+            skippedCount,
+            failedCount,
+            error: data?.error || `HTTP ${res.status}`
+          };
+        }
+
+        const chunkResults: any[] = Array.isArray(data.results) ? data.results : [];
+        const byId = new Map<string, any>();
+        for (const r of chunkResults) {
+          if (r && r.leadId !== undefined && !r.error) {
+            byId.set(String(r.leadId), r);
+          }
+        }
+
+        // Update leads in memory immediately so Site Health badges appear live
+        if (byId.size > 0) {
+          setLeads(prev => prev.map(l => {
+            const hit = byId.get(String(l.id));
+            if (!hit) return l;
+            return {
+              ...l,
+              audit_overall_score: hit.overallScore,
+              audit_problems_count: hit.problemsCount
+            };
+          }));
+        }
+
+        completed += chunk.length;
+        auditedCount += Number(data.auditedCount || 0);
+        weakCount += Number(data.weakCount || 0);
+        healthyCount += Number(data.healthyCount || 0);
+        failedCount += Number(data.failedCount || 0);
+
+        setSiteAuditState({
+          active: true,
+          label: options?.label || 'Auditing websites',
+          total: targets.length,
+          completed: Math.min(completed, targets.length),
+          weakCount,
+          healthyCount,
+          failedCount,
+          skippedCount,
+          currentBusiness: targets[i + CHUNK_SIZE]?.business_name || chunk[chunk.length - 1]?.business_name || ''
+        });
+      }
+
+      const wasCancelled = siteAuditCancelledRef.current;
+      setSiteAuditState(null);
+      await fetchQuarryLeads();
+      return {
+        total: targets.length,
+        auditedCount,
+        weakCount,
+        healthyCount,
+        skippedCount,
+        failedCount,
+        cancelled: wasCancelled
+      };
+    } catch (err: any) {
+      setSiteAuditState(null);
+      return {
+        total: targets.length,
+        auditedCount,
+        weakCount,
+        healthyCount,
+        skippedCount,
+        failedCount,
+        error: err?.message || 'Bulk audit failed'
+      };
+    }
+  }, [fetchQuarryLeads]);
+
   const syncPreviewOpens = useCallback(async (silent = false) => {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -2107,6 +2283,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         bulkSyncPreviews,
         previewSyncState,
         cancelPreviewSync,
+        bulkAuditWebsites,
+        siteAuditState,
+        cancelSiteAudit,
         syncPreviewOpens,
         isOsinting,
         researchState,
