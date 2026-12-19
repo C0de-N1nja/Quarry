@@ -29,6 +29,7 @@ import {
   CalendarDays,
   FolderOpen,
   Folder,
+  PowerOff,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -788,7 +789,21 @@ export function CampaignsScreen({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    {!isActive && (
+                    {isActive ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveCampaignId(null);
+                          toast.info(`Deactivated "${c.name}" - now viewing all leads`);
+                        }}
+                        title="Deactivate campaign and view all leads"
+                        className="q-btn h-7 px-2.5 rounded-[6px] text-xs font-medium flex items-center gap-1"
+                        style={{ color: 'var(--q-muted)' }}
+                      >
+                        <PowerOff className="w-3.5 h-3.5" />
+                        <span>Deactivate</span>
+                      </button>
+                    ) : (
                       <button
                         type="button"
                         onClick={() => activateCampaign(c)}
