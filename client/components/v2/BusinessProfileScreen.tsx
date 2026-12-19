@@ -4,6 +4,15 @@ import React, { useState, useEffect } from 'react';
 import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
+import { DISPOSITIONS, getDispositionStyle, hasFlag } from '@/constants/dispositions';
+import {
+  CrmStage,
+  getStageBadge,
+  getTouchCount,
+  getFollowUpInfo,
+  normalizeLeadStatus
+} from '@/constants/crmStatus';
+import { openWhatsAppChat } from '@/utils/whatsappLauncher';
 import { SocialIconsRow } from './SocialIconsRow';
 import {
   ArrowLeft,
@@ -18,7 +27,9 @@ import {
   Send,
   MapPin,
   Clock,
-  Star
+  Star,
+  Flag,
+  History
 } from 'lucide-react';
 
 interface BusinessProfileScreenProps {
@@ -41,13 +52,42 @@ export function BusinessProfileScreen({
   onGoToResearch,
   onGoToOutreach
 }: BusinessProfileScreenProps) {
-  const { pushToNotion, osintLead, isOsinting, selectAllBulk, logOutreachEvent, toggleInterested, updateLeadNotes } = useQuarry();
+  const { pushToNotion, osintLead, isOsinting, selectAllBulk, logOutreachEvent, toggleInterested, updateLeadNotes, toggleLeadFlag, updateLeadStage } = useQuarry();
   const [notesDraft, setNotesDraft] = useState(business.notes || '');
   const [savingNotes, setSavingNotes] = useState(false);
+  const [dealDraft, setDealDraft] = useState(business.deal_value ? String(business.deal_value) : '');
+  const [savingDeal, setSavingDeal] = useState(false);
+  const [activities, setActivities] = useState<Array<{ id: number; type?: string; channel?: string; title?: string; details?: string; created_at?: string }>>([]);
 
   useEffect(() => {
     setNotesDraft(business.notes || '');
   }, [business.id, business.notes]);
+
+  useEffect(() => {
+    setDealDraft(business.deal_value ? String(business.deal_value) : '');
+  }, [business.id, business.deal_value]);
+
+  useEffect(() => {
+    if (!/^\d+$/.test(String(business.id))) {
+      setActivities([]);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/leads/${encodeURIComponent(String(business.id))}/activities`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!cancelled && Array.isArray(data?.activities)) {
+          setActivities(data.activities);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [business.id, business.status, business.sequence_step, business.contacted_at]);
+
+  const currentStage = normalizeLeadStatus(business.status);
+  const stageBadge = getStageBadge(business);
+  const touchCount = getTouchCount(business);
+  const followUpInfo = getFollowUpInfo(business);
   const [isSyncing, setIsSyncing] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedPitch, setCopiedPitch] = useState(false);
@@ -57,7 +97,10 @@ export function BusinessProfileScreen({
     ? (business.website.startsWith('http') ? business.website : `https://${business.website}`)
     : null;
 
-  const defaultPitch = `Hi ${business.business_name} team,\n\nI noticed your listing on Google Maps has ${business.rating}★ across ${business.reviews_count} reviews${hasNoWeb ? ', with no official website linked yet' : ''}.\n\nI built a working website preview for your business using your real details:\n${business.preview_url || '[Click Generate link above to insert unique preview URL]'}\n\nWould you like me to connect it to your domain this week?`;
+  const previewPlaceholder = business.preview_url || '[Click Generate link above to insert unique preview URL]';
+  const defaultPitch = hasNoWeb
+    ? `Hey ${business.business_name} team, I noticed you have ${business.rating}★ in ${business.city || 'your area'} but no official website on Google, so local customers searching online are going straight to your competitors every week. I already built a working preview for you here: ${previewPlaceholder} - I can help you launch it if you want.`
+    : `Hey ${business.business_name} team, I noticed your website in ${business.city || 'your area'} is missing fast mobile conversion triggers, which means ready-to-book visitors are bouncing to competitors every month. I put together a faster preview for you here: ${previewPlaceholder} - I can help you fix that if you want.`;
 
   const [pitchDraft, setPitchDraft] = useState(defaultPitch);
 
@@ -98,8 +141,7 @@ export function BusinessProfileScreen({
       handleCopyPitch();
       return;
     }
-    const digits = business.phone.replace(/\D/g, '');
-    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(pitchDraft)}`, '_blank');
+    openWhatsAppChat(business.phone, pitchDraft);
     logOutreachEvent(business.id, { channel: 'whatsapp', notes: 'Opened WhatsApp from business profile' });
   };
 
@@ -395,6 +437,107 @@ export function BusinessProfileScreen({
               </div>
               <SocialIconsRow business={business} showLabels />
             </div>
+            <div className="sm:col-span-2 pt-3 space-y-2.5" style={{ borderTop: '1px solid var(--q-border)' }}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-medium flex items-center gap-2" style={{ color: 'var(--q-muted)' }}>
+                  <span>Relationship Stage</span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={stageBadge.style}>
+                    {stageBadge.label}
+                  </span>
+                </div>
+                <div className="text-[11px]" style={{ color: followUpInfo?.isDue ? 'var(--q-warn)' : 'var(--q-muted)' }}>
+                  {touchCount > 0 ? `${touchCount} message${touchCount === 1 ? '' : 's'} sent` : 'Not messaged yet'}
+                  {followUpInfo ? ` · ${followUpInfo.text}` : ''}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {([
+                  { id: 'new', label: 'New' },
+                  { id: 'messaged', label: 'Contacted' },
+                  { id: 'replied', label: 'Replied' },
+                  { id: 'won', label: 'Won Client' },
+                  { id: 'lost', label: 'Lost' }
+                ] as Array<{ id: CrmStage; label: string }>).map(st => {
+                  const active = currentStage === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => updateLeadStage(business.id, st.id)}
+                      className={`h-7 px-2.5 rounded-full text-[11px] font-medium transition-colors ${
+                        active ? 'q-cta' : 'q-btn'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {(currentStage === 'replied' || currentStage === 'won') && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="text-[11px]" style={{ color: 'var(--q-muted)' }}>
+                    Deal Value ($):
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={dealDraft}
+                    onChange={(e) => setDealDraft(e.target.value)}
+                    placeholder="e.g. 800"
+                    className="q-input h-7 w-28 px-2.5 rounded-[7px] text-xs font-mono outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingDeal}
+                    onClick={async () => {
+                      setSavingDeal(true);
+                      const val = Number(dealDraft);
+                      await updateLeadStage(business.id, currentStage, Number.isFinite(val) ? val : 0);
+                      setSavingDeal(false);
+                    }}
+                    className="q-btn h-7 px-2.5 rounded-[7px] text-[11px] font-semibold disabled:opacity-40"
+                  >
+                    {savingDeal ? 'Saving...' : 'Save Value'}
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="sm:col-span-2 pt-3 space-y-2" style={{ borderTop: '1px solid var(--q-border)' }}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[11px] font-medium flex items-center gap-1.5" style={{ color: 'var(--q-muted)' }}>
+                  <Flag className="w-3 h-3" />
+                  <span>Outreach Flags &amp; Channel Status</span>
+                </div>
+                <span className="text-[10px]" style={{ color: 'var(--q-muted)' }}>
+                  Channel flags only hide that channel&apos;s Ready queue
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {DISPOSITIONS.map(flag => {
+                  const active = hasFlag(business.tags, flag.id);
+                  return (
+                    <button
+                      key={flag.id}
+                      type="button"
+                      onClick={() => toggleLeadFlag(business.id, flag.id)}
+                      className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors"
+                      style={
+                        active
+                          ? getDispositionStyle(flag.tone)
+                          : {
+                              backgroundColor: 'var(--q-surface)',
+                              color: 'var(--q-muted)',
+                              border: '1px solid var(--q-border)'
+                            }
+                      }
+                    >
+                      {active && <Check className="w-3 h-3" />}
+                      <span>{flag.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="sm:col-span-2 pt-3 space-y-2" style={{ borderTop: '1px solid var(--q-border)' }}>
               <div className="flex items-center justify-between">
                 <div className="text-[11px] font-medium" style={{ color: 'var(--q-muted)' }}>
@@ -421,6 +564,51 @@ export function BusinessProfileScreen({
                 className="q-input w-full p-2.5 rounded-lg text-xs outline-none resize-y"
               />
             </div>
+          </div>
+
+          {/* Outreach & Activity Timeline */}
+          <div className="q-card rounded-2xl p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5" style={{ color: 'var(--q-ink)' }}>
+                <History className="w-4 h-4" />
+                <span>Outreach &amp; Activity Timeline</span>
+              </h2>
+              <span className="text-[11px] font-mono" style={{ color: 'var(--q-muted)' }}>
+                {activities.length} {activities.length === 1 ? 'event' : 'events'}
+              </span>
+            </div>
+            {activities.length > 0 ? (
+              <div className="space-y-2">
+                {activities.slice(0, 15).map(act => (
+                  <div
+                    key={act.id}
+                    className="p-3 rounded-xl flex items-start justify-between gap-3"
+                    style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold" style={{ color: 'var(--q-ink)' }}>
+                        {act.title || 'Outreach event'}
+                      </div>
+                      {act.details && (
+                        <div className="text-[11px] mt-0.5 leading-relaxed" style={{ color: 'var(--q-muted)' }}>
+                          {act.details}
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono shrink-0 text-right" style={{ color: 'var(--q-muted)' }}>
+                      {act.created_at ? new Date(act.created_at.replace(' ', 'T') + (act.created_at.includes('Z') ? '' : 'Z')).toLocaleString() : ''}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div
+                className="p-3 rounded-xl text-xs"
+                style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)', color: 'var(--q-muted)' }}
+              >
+                No outreach messages or stage changes recorded yet. Sending a message from Outreach or updating the stage above logs here automatically.
+              </div>
+            )}
           </div>
         </div>
 

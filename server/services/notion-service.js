@@ -4,7 +4,9 @@ const templateRegistry = require('./template-registry-service');
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
-const NOTION_TIMEOUT_MS = 12000;
+const NOTION_TIMEOUT_MS = 20000;
+const NOTION_MAX_RETRIES = 4;
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
 const DB_PATTERNS = {
   leads: /ongoing\s+leads|client\s+campaigns|leads\s*(&|and)?\s*campaigns|quarry\s+leads/i,
@@ -44,6 +46,16 @@ const BUILTIN_TEMPLATES = [
 ];
 
 class NotionService {
+  constructor() {
+    this._dbIdCache = new Map();
+    this._schemaCache = new Map();
+  }
+
+  _tokenCacheKey(tokenOverride = null) {
+    const t = this.resolveToken(tokenOverride) || 'none';
+    return t.slice(-10);
+  }
+
   /**
    * Resolves Notion Bearer token from per-request header first, then server env.
    */
@@ -53,7 +65,8 @@ class NotionService {
   }
 
   /**
-   * Direct Notion REST API v1 fetch wrapper with 12s AbortSignal.timeout.
+   * Direct Notion REST API v1 fetch wrapper with 20s timeout and automatic retry/backoff
+   * on HTTP 429 rate limits, 5xx server hiccups, and transient network timeouts.
    */
   async notionRequest(endpoint, { method = 'GET', body = null, token = null } = {}) {
     const authToken = this.resolveToken(token);
@@ -67,28 +80,59 @@ class NotionService {
       'Content-Type': 'application/json'
     };
 
-    const options = {
-      method,
-      headers,
-      signal: AbortSignal.timeout(NOTION_TIMEOUT_MS)
-    };
+    const payload = body !== null ? JSON.stringify(body) : null;
+    let lastError = null;
 
-    if (body !== null) {
-      options.body = JSON.stringify(body);
+    for (let attempt = 0; attempt <= NOTION_MAX_RETRIES; attempt++) {
+      try {
+        const options = {
+          method,
+          headers,
+          signal: AbortSignal.timeout(NOTION_TIMEOUT_MS)
+        };
+        if (payload !== null) {
+          options.body = payload;
+        }
+
+        const response = await fetch(`${NOTION_API_BASE}${endpoint}`, options);
+        const data = await response.json().catch(() => ({}));
+
+        if (response.ok) {
+          return data;
+        }
+
+        const isRetryableStatus = response.status === 429 || response.status >= 500;
+        if (isRetryableStatus && attempt < NOTION_MAX_RETRIES) {
+          const retryAfterSec = parseFloat(response.headers.get('retry-after') || '');
+          const waitMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+            ? Math.min(10000, Math.ceil(retryAfterSec * 1000) + 150)
+            : Math.min(8000, 700 * Math.pow(2, attempt) + Math.floor(Math.random() * 250));
+          await new Promise(r => setTimeout(r, waitMs));
+          continue;
+        }
+
+        const msg = data.message || `Notion API HTTP ${response.status}`;
+        const err = new Error(msg);
+        err.status = response.status;
+        err.code = data.code || 'notion_api_error';
+        throw err;
+      } catch (err) {
+        lastError = err;
+        const isTransientNet = !err.status && (
+          err.name === 'TimeoutError' ||
+          err.name === 'AbortError' ||
+          /fetch failed|network|econnreset|etimedout|socket/i.test(String(err.message || ''))
+        );
+        if (isTransientNet && attempt < NOTION_MAX_RETRIES) {
+          const waitMs = Math.min(6000, 600 * Math.pow(2, attempt));
+          await new Promise(r => setTimeout(r, waitMs));
+          continue;
+        }
+        throw err;
+      }
     }
 
-    const response = await fetch(`${NOTION_API_BASE}${endpoint}`, options);
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      const msg = data.message || `Notion API HTTP ${response.status}`;
-      const err = new Error(msg);
-      err.status = response.status;
-      err.code = data.code || 'notion_api_error';
-      throw err;
-    }
-
-    return data;
+    throw lastError || new Error('Notion API request failed after retries');
   }
 
   /**
@@ -135,6 +179,12 @@ class NotionService {
       return String(envMap[kind]).trim();
     }
 
+    const cacheKey = `${this._tokenCacheKey(token)}:${kind}`;
+    const cached = this._dbIdCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.id;
+    }
+
     const pattern = DB_PATTERNS[kind];
     if (!pattern) return null;
 
@@ -153,34 +203,48 @@ class NotionService {
       return pattern.test(title);
     });
 
-    return matched ? matched.id : null;
+    const foundId = matched ? matched.id : null;
+    if (foundId) {
+      this._dbIdCache.set(cacheKey, { id: foundId, expiresAt: Date.now() + CACHE_TTL_MS });
+    }
+    return foundId;
   }
 
   /**
-   * Ensures the target Notion database has a "Business ID" rich_text column.
-   * Auto-creates it via PATCH /databases/{id} if missing.
+   * Ensures the target Notion database has "Business ID", "Address", "Opening Hours",
+   * "Google Maps", and "Reviews Data" columns. Auto-creates any missing ones via PATCH.
    */
   async ensureBusinessIdColumn(databaseId, schema, token = null) {
     const props = schema?.properties || {};
-    const existingEntry = Object.entries(props).find(([name, def]) => {
+    const existingBid = Object.entries(props).find(([name, def]) => {
       return /business\s*id/i.test(name) && def.type === 'rich_text';
     });
+    const hasAddress = Object.entries(props).some(([name, def]) => /address/i.test(name) && def.type === 'rich_text');
+    const hasHours = Object.entries(props).some(([name, def]) => /hours/i.test(name) && def.type === 'rich_text');
+    const hasMaps = Object.entries(props).some(([name, def]) => /google\s*maps|maps\s*url/i.test(name) && def.type === 'url');
+    const hasReviewsData = Object.entries(props).some(([name, def]) => /reviews?\s*(data|json)/i.test(name) && def.type === 'rich_text');
 
-    if (existingEntry) {
-      return { columnName: existingEntry[0], schema };
+    const toAdd = {};
+    if (!existingBid) toAdd['Business ID'] = { rich_text: {} };
+    if (!hasAddress) toAdd['Address'] = { rich_text: {} };
+    if (!hasHours) toAdd['Opening Hours'] = { rich_text: {} };
+    if (!hasMaps) toAdd['Google Maps'] = { url: {} };
+    if (!hasReviewsData) toAdd['Reviews Data'] = { rich_text: {} };
+
+    if (Object.keys(toAdd).length === 0) {
+      return { columnName: existingBid[0], schema };
     }
 
-    const updatedSchema = await this.notionRequest(`/databases/${databaseId}`, {
-      method: 'PATCH',
-      token,
-      body: {
-        properties: {
-          'Business ID': { rich_text: {} }
-        }
-      }
-    });
-
-    return { columnName: 'Business ID', schema: updatedSchema };
+    try {
+      const updatedSchema = await this.notionRequest(`/databases/${databaseId}`, {
+        method: 'PATCH',
+        token,
+        body: { properties: toAdd }
+      });
+      return { columnName: existingBid ? existingBid[0] : 'Business ID', schema: updatedSchema };
+    } catch (_) {
+      return { columnName: existingBid ? existingBid[0] : 'Business ID', schema };
+    }
   }
 
   /**
@@ -352,7 +416,7 @@ class NotionService {
         continue;
       }
 
-      // 16. Preview Opens & Last Opened (tracking — never match "Reviews"!)
+      // 16. Preview Opens & Last Opened (tracking; never match "Reviews"!)
       if (/^(preview\s*opens?|opens?\s*count|page\s*views?)$/i.test(nameLower) && type === 'number' && typeof lead.preview_opens === 'number') {
         properties[colName] = { number: lead.preview_opens };
         continue;
@@ -526,8 +590,24 @@ class NotionService {
       throw new Error('Could not discover Notion Leads database. Set NOTION_LEADS_DB_ID or share an "Ongoing Leads & Client Campaigns" database with your integration.');
     }
 
-    const rawSchema = await this.notionRequest(`/databases/${databaseId}`, { method: 'GET', token });
-    const { columnName: bidColumnName, schema } = await this.ensureBusinessIdColumn(databaseId, rawSchema, token);
+    const schemaCacheKey = `${this._tokenCacheKey(token)}:${databaseId}`;
+    let cachedSchema = this._schemaCache.get(schemaCacheKey);
+    let bidColumnName;
+    let schema;
+    if (cachedSchema && cachedSchema.expiresAt > Date.now()) {
+      bidColumnName = cachedSchema.columnName;
+      schema = cachedSchema.schema;
+    } else {
+      const rawSchema = await this.notionRequest(`/databases/${databaseId}`, { method: 'GET', token });
+      const ensured = await this.ensureBusinessIdColumn(databaseId, rawSchema, token);
+      bidColumnName = ensured.columnName;
+      schema = ensured.schema;
+      this._schemaCache.set(schemaCacheKey, {
+        columnName: bidColumnName,
+        schema,
+        expiresAt: Date.now() + CACHE_TTL_MS
+      });
+    }
 
     const properties = this.buildAdaptiveProperties(lead, businessId, preview.url, schema.properties);
 

@@ -13,6 +13,8 @@ import Fuse from 'fuse.js';
 import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
+import { getLeadDispositions, getDispositionStyle } from '@/constants/dispositions';
+import { getStageBadge, getFollowUpInfo, isFollowUpDue, isRepliedLead, isClientLead } from '@/constants/crmStatus';
 import { SocialIconsRow } from './SocialIconsRow';
 import {
   Search,
@@ -74,17 +76,23 @@ export function ProspectsScreen({
     setViewScope(activeCampaignId !== null ? 'active' : 'all');
   }, [activeCampaignId]);
 
+  // Always refresh leads and campaigns on mount so Prospects reflects the latest DB state
+  useEffect(() => {
+    fetchQuarryLeads();
+    refreshCampaigns();
+  }, [fetchQuarryLeads, refreshCampaigns]);
+
   const activeCampaignObj = useMemo(
     () => campaigns.find(c => Number(c.id) === Number(activeCampaignId)) || null,
     [campaigns, activeCampaignId]
   );
 
-  // Merge saved DB leads + current scan results (deduplicated by id), then scope by local viewScope
+  // Merge saved DB leads (authoritative source of truth) + any transient scan results not yet in DB
   const allProspects = useMemo(() => {
     const map = new Map<string, BusinessItem>();
-    for (const b of (searchResult?.businesses || [])) map.set(String(b.id), b);
-    for (const l of leads) {
-      if (!map.has(String(l.id))) map.set(String(l.id), l);
+    for (const l of leads) map.set(String(l.id), l);
+    for (const b of (searchResult?.businesses || [])) {
+      if (!map.has(String(b.id))) map.set(String(b.id), b);
     }
     const merged = Array.from(map.values());
     if (viewScope === 'active' && activeCampaignId !== null) {
@@ -106,7 +114,7 @@ export function ProspectsScreen({
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [nicheFilter, setNicheFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'starred' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'due_today' | 'replied' | 'clients' | 'starred' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened' | 'flagged'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
   const [isAssigningBulk, setIsAssigningBulk] = useState(false);
@@ -145,22 +153,30 @@ export function ProspectsScreen({
       const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
       if (cityFilter !== 'all' && (b.city || '').trim() !== cityFilter) return false;
       if (nicheFilter !== 'all' && (b.category || '').trim() !== nicheFilter) return false;
+      if (quickFilter === 'due_today' && !isFollowUpDue(b)) return false;
+      if (quickFilter === 'replied' && !isRepliedLead(b)) return false;
+      if (quickFilter === 'clients' && !isClientLead(b)) return false;
       if (quickFilter === 'starred' && !b.is_interested) return false;
       if (quickFilter === 'no_website' && !hasNoWeb) return false;
       if (quickFilter === 'has_website' && hasNoWeb) return false;
       if (quickFilter === 'has_email' && !b.email) return false;
       if (quickFilter === 'preview_live' && !b.preview_url) return false;
       if (quickFilter === 'opened' && !(Number(b.preview_opens) > 0)) return false;
+      if (quickFilter === 'flagged' && getLeadDispositions(b.tags).length === 0 && !b.opted_out) return false;
       return true;
     });
   }, [allProspects, fuse, query, cityFilter, nicheFilter, quickFilter]);
 
+  const dueTodayCount = allProspects.filter(b => isFollowUpDue(b)).length;
+  const repliedCount = allProspects.filter(b => isRepliedLead(b)).length;
+  const clientsCount = allProspects.filter(b => isClientLead(b)).length;
   const starredCount = allProspects.filter(b => Boolean(b.is_interested)).length;
   const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const hasWebCount = allProspects.length - noWebCount;
   const emailCount = allProspects.filter(b => Boolean(b.email)).length;
   const previewCount = allProspects.filter(b => Boolean(b.preview_url)).length;
   const openedCount = allProspects.filter(b => Number(b.preview_opens) > 0).length;
+  const flaggedCount = allProspects.filter(b => getLeadDispositions(b.tags).length > 0 || Boolean(b.opted_out)).length;
   const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
 
   const allVisibleSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
@@ -195,11 +211,13 @@ export function ProspectsScreen({
     setIsSyncingBulk(false);
     if (res.error) toast.error(res.error);
     else if (res.generatedCount === 0 && (res.skippedCount || 0) > 0) {
-      toast.success(`All ${res.skippedCount} selected leads already have preview links.`);
+      toast.success(`All ${res.skippedCount} selected leads are already synced to Notion.`);
+    } else if (res.generatedCount > 0 && res.syncedCount === 0) {
+      toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so preview links load real client details.');
     } else if (res.cancelled) {
-      toast.info(`Stopped: generated ${res.generatedCount} preview links.`);
+      toast.info(`Stopped: generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion).`);
     } else {
-      toast.success(`Generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion)`);
+      toast.success(`Synced ${res.syncedCount} / ${res.generatedCount} preview links to Notion`);
     }
   };
 
@@ -274,6 +292,27 @@ export function ProspectsScreen({
               <div className="text-[11px] truncate" style={{ color: 'var(--q-muted)' }}>
                 {b.category} · {b.city || 'Local'}
               </div>
+              {getLeadDispositions(b.tags).length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1">
+                  {getLeadDispositions(b.tags).slice(0, 2).map(flag => (
+                    <span
+                      key={flag.id}
+                      className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full leading-none"
+                      style={getDispositionStyle(flag.tone)}
+                    >
+                      {flag.shortLabel}
+                    </span>
+                  ))}
+                  {getLeadDispositions(b.tags).length > 2 && (
+                    <span
+                      className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full leading-none"
+                      style={{ backgroundColor: 'var(--q-muted-bg)', color: 'var(--q-muted)' }}
+                    >
+                      +{getLeadDispositions(b.tags).length - 2}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );
@@ -387,6 +426,33 @@ export function ProspectsScreen({
         );
       }
     }),
+    columnHelper.accessor('status', {
+      header: 'Status / Touch',
+      cell: ({ row }) => {
+        const b = row.original;
+        const badge = getStageBadge(b);
+        const followUp = getFollowUpInfo(b);
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <span
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+              style={badge.style}
+            >
+              {badge.label}
+            </span>
+            {followUp && (
+              <span
+                className="text-[10px] font-medium whitespace-nowrap"
+                style={{ color: followUp.isDue ? 'var(--q-warn)' : 'var(--q-muted)' }}
+              >
+                {followUp.text}
+                {b.last_contact_channel ? ` · ${b.last_contact_channel}` : ''}
+              </span>
+            )}
+          </div>
+        );
+      }
+    }),
     columnHelper.accessor('opportunity_score', {
       header: 'Score',
       cell: ({ row }) => {
@@ -482,10 +548,10 @@ export function ProspectsScreen({
                 className="bg-transparent text-xs font-medium outline-none cursor-pointer"
                 style={{ color: 'var(--q-ink)' }}
               >
-                {activeCampaignObj && (
+                {activeCampaignId !== null && (
                   <>
-                    <option value="active">In {activeCampaignObj.name}</option>
-                    <option value="outside">Not in {activeCampaignObj.name}</option>
+                    <option value="active">In {activeCampaignObj?.name || 'Active Campaign'}</option>
+                    <option value="outside">Not in {activeCampaignObj?.name || 'Active Campaign'}</option>
                   </>
                 )}
                 <option value="unassigned">Unassigned (no campaign)</option>
@@ -605,12 +671,16 @@ export function ProspectsScreen({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'all', label: `All (${allProspects.length})` },
+            { id: 'due_today', label: `Due Today (${dueTodayCount})` },
+            { id: 'replied', label: `Replied (${repliedCount})` },
+            { id: 'clients', label: `Clients (${clientsCount})` },
             { id: 'starred', label: `★ Starred (${starredCount})` },
             { id: 'opened', label: `Opened (${openedCount})` },
             { id: 'no_website', label: `No website (${noWebCount})` },
             { id: 'has_website', label: `Has website (${hasWebCount})` },
             { id: 'has_email', label: `Has email (${emailCount})` },
-            { id: 'preview_live', label: `Preview live (${previewCount})` }
+            { id: 'preview_live', label: `Preview live (${previewCount})` },
+            { id: 'flagged', label: `Flagged (${flaggedCount})` }
           ].map(ch => (
             <button
               key={ch.id}

@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { toast } from 'sonner';
 import { resolveCityCoords, geocodeCity } from '@/constants/presets';
+import { DISPOSITION_MAP, DispositionId, parseTags } from '@/constants/dispositions';
 import { BusinessItem, SearchResult, TargetSpace } from '@/types/quarry';
 
 export interface ScanProgressState {
@@ -17,6 +18,8 @@ export interface ScanProgressState {
   percent: number;
   elapsedSeconds: number;
   currentSubRegion: string;
+  wholeCity?: boolean;
+  resume?: boolean;
   recentPlaces: Array<{ title?: string; business_name?: string; rating?: number; reviews_count?: number; has_no_website?: boolean | number }>;
 }
 
@@ -77,6 +80,8 @@ interface QuarryContextType {
   setRadiusKm: (r: number) => void;
   scanLimit: number;
   setScanLimit: (n: number) => void;
+  wholeCityMode: boolean;
+  setWholeCityMode: (enabled: boolean) => void;
   searchHistory: string[];
   deleteSearchHistoryItem: (item: string) => void;
   clearSearchHistory: () => void;
@@ -96,19 +101,31 @@ interface QuarryContextType {
   cancelScan: () => Promise<void>;
 
   // Actions
-  runScan: (region?: string, cat?: string, rad?: number) => Promise<void>;
+  runScan: (region?: string, cat?: string, rad?: number, options?: { wholeCity?: boolean; resume?: boolean }) => Promise<void>;
+  loadSavedForSearch: (region?: string, cat?: string) => BusinessItem[];
   selectBusiness: (id: string | number) => void;
   toggleReviewed: (id: string | number, e?: React.MouseEvent) => void;
   toggleInterested: (id: string | number, nextValue?: boolean) => Promise<void>;
   bulkSetInterested: (ids: Array<string | number>, nextValue: boolean) => Promise<void>;
+  toggleLeadFlag: (id: string | number, flagId: DispositionId) => Promise<boolean>;
   updateLeadNotes: (id: string | number, notes: string) => Promise<void>;
+  updateLeadStage: (id: string | number, status: 'new' | 'messaged' | 'replied' | 'won' | 'lost', dealValue?: number | null) => Promise<boolean>;
   scanAdjacentSector: (dir: 'N' | 'S' | 'E' | 'W') => Promise<void>;
   lookupProfile: (input: string) => Promise<BusinessItem | null>;
   pushToLeads: (business: BusinessItem) => Promise<void>;
   updateStrategyNotes: (notes: string) => void;
   toggleChecklistItem: (id: string) => void;
   addChecklistItem: (text: string) => void;
-  logOutreachEvent: (leadId: string | number, event: { channel: 'whatsapp' | 'email' | 'phone'; notes: string; adminEmail?: string }) => void;
+  logOutreachEvent: (
+    leadId: string | number,
+    event: {
+      channel: 'whatsapp' | 'email' | 'phone' | 'instagram' | 'facebook' | 'linkedin';
+      notes: string;
+      adminEmail?: string;
+      touchStep?: number;
+      followUpDays?: number;
+    }
+  ) => void;
 
   // Leads CRM state
   leads: BusinessItem[];
@@ -291,8 +308,16 @@ function enrichBusinessDetails(item: Partial<BusinessItem>): BusinessItem {
     opportunity_score: oppScore,
     is_reviewed: Boolean(item.is_reviewed),
     is_interested: Boolean(item.is_interested),
+    opted_out: Boolean(item.opted_out),
+    tags: parseTags(item.tags),
     notes: item.notes || '',
     status: item.status || 'new',
+    sequence_step: item.sequence_step !== undefined ? Number(item.sequence_step) : 0,
+    contacted_at: item.contacted_at || null,
+    last_sequence_sent_at: item.last_sequence_sent_at || null,
+    follow_up_at: item.follow_up_at || null,
+    last_contact_channel: item.last_contact_channel || null,
+    deal_value: Number(item.deal_value) || 0,
     source: item.source || 'Google Maps',
     maturity: reviews > 50 ? 'Veteran' : (reviews > 15 ? 'Established' : 'New Listing'),
     hours: item.hours || 'Mon–Fri 8:00 AM – 6:00 PM',
@@ -340,7 +365,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   const [regionInput, setRegionInput] = useState<string>('Austin, TX');
   const [category, setCategory] = useState<string>('Roofing');
   const [radiusKm, setRadiusKm] = useState<number>(15);
-  const [scanLimit, setScanLimit] = useState<number>(20);
+  const [scanLimit, setScanLimit] = useState<number>(100);
+  const [wholeCityMode, setWholeCityMode] = useState<boolean>(false);
   const [searchHistory, setSearchHistory] = useState<string[]>(['Austin, TX', 'New York, NY', 'Dallas, TX']);
   const didInitRef = useRef<boolean>(false);
 
@@ -385,13 +411,30 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
   // Bulk Selection & Multi-Channel Queue State
   const [campaigns, setCampaigns] = useState<Array<{ id: number; name: string; niche?: string; location?: string }>>([]);
-  const [activeCampaignId, setActiveCampaignId] = useState<number | null>(null);
+  const [activeCampaignId, setActiveCampaignIdState] = useState<number | null>(null);
+  const activeCampaignIdRef = useRef<number | null>(null);
   const [bulkSelectedIds, setBulkSelectedIds] = useState<Set<string | number>>(new Set());
   const [isBulkOutreachModalOpen, setIsBulkOutreachModalOpen] = useState<boolean>(false);
   const [isOsinting, setIsOsinting] = useState<boolean>(false);
   const [researchState, setResearchState] = useState<ResearchProgressState | null>(null);
   const [previewSyncState, setPreviewSyncState] = useState<PreviewSyncState | null>(null);
   const previewSyncCancelledRef = useRef<boolean>(false);
+
+  const setActiveCampaignId = useCallback((nextId: number | null) => {
+    const prevId = activeCampaignIdRef.current;
+    activeCampaignIdRef.current = nextId;
+    setActiveCampaignIdState(nextId);
+    try {
+      if (nextId !== null) localStorage.setItem('quarry_active_campaign_id', String(nextId));
+      else localStorage.removeItem('quarry_active_campaign_id');
+    } catch {}
+    if (prevId !== nextId) {
+      setSearchResult(null);
+      setSelectedId(null);
+      setBulkSelectedIds(new Set());
+      setResearchState(curr => (curr?.status === 'running' ? curr : null));
+    }
+  }, []);
 
   const cancelPreviewSync = useCallback(() => {
     previewSyncCancelledRef.current = true;
@@ -472,7 +515,16 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       latitude: l.latitude || l.lat,
       longitude: l.longitude || l.lng,
       status: l.status,
+      sequence_step: (l.status === 'new' && !l.contacted_at) ? 0 : (Number(l.sequence_step) || 0),
+      contacted_at: l.contacted_at || null,
+      last_sequence_sent_at: l.last_sequence_sent_at || null,
+      follow_up_at: l.follow_up_at || null,
+      last_contact_channel: l.last_contact_channel || null,
+      deal_value: Number(l.deal_value) || 0,
+      hours: l.hours || undefined,
       is_interested: l.is_interested === 1 || l.is_interested === true,
+      opted_out: l.opted_out === 1 || l.opted_out === true,
+      tags: parseTags(l.tags),
       notes: l.notes || '',
       facebook_url: l.facebook_url || parsedSocials?.facebook || undefined,
       instagram_url: l.instagram_url || parsedSocials?.instagram || undefined,
@@ -555,30 +607,117 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, [scanProgress?.jobId]);
 
-  // Run real Google Maps lead scan via POST /api/search/maps with live telemetry polling
-  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number) => {
+  const extractCityToken = useCallback((rawLocation: string): string => {
+    const cleaned = String(rawLocation || '')
+      .split(/,|\s+-\s*|\s*-\s+/)
+      .map(s => s.trim())
+      .filter(Boolean)[0] || '';
+    return cleaned.toLowerCase();
+  }, []);
+
+  const getMatchingSavedLeads = useCallback((reg: string, cat: string): BusinessItem[] => {
+    const cityToken = extractCityToken(reg);
+    const kwRaw = cat.trim().toLowerCase();
+    const kwStem = kwRaw.length > 4 && kwRaw.endsWith('s') && !kwRaw.endsWith('ss') ? kwRaw.slice(0, -1) : kwRaw;
+    if (!cityToken || !kwStem) return [];
+
+    const matched: BusinessItem[] = [];
+    const seenIds = new Set<string>();
+    const seenNames = new Set<string>();
+
+    for (const l of leads) {
+      const catHay = `${l.category || ''}`.toLowerCase();
+      const locHay = `${l.city || ''} ${l.address || ''}`.toLowerCase();
+      const kwMatches = catHay.includes(kwStem);
+      const locMatches = locHay.includes(cityToken);
+      const campaignMatches = activeCampaignId !== null && l.campaign_id === activeCampaignId && kwMatches;
+      if (!kwMatches || (!locMatches && !campaignMatches)) continue;
+
+      const idKey = String(l.id);
+      const nameKey = (l.business_name || '').toLowerCase().trim();
+      if (seenIds.has(idKey) || (nameKey && seenNames.has(nameKey))) continue;
+      seenIds.add(idKey);
+      if (nameKey) seenNames.add(nameKey);
+      matched.push({ ...l, isNewInRun: false });
+    }
+    return matched;
+  }, [leads, activeCampaignId, extractCityToken]);
+
+  const loadSavedForSearch = useCallback((targetRegion?: string, targetCat?: string): BusinessItem[] => {
     const reg = (targetRegion !== undefined ? targetRegion : regionInput).trim();
     const cat = (targetCat !== undefined ? targetCat : category).trim();
-    const limit = limitOverride || scanLimit || 20;
+    const saved = getMatchingSavedLeads(reg, cat);
+    if (saved.length > 0) {
+      setSearchResult({
+        regionLabel: reg,
+        center: computeCenter(saved, reg),
+        radiusKm,
+        businesses: saved,
+        total: saved.length,
+        reviewedCount: 0,
+        leftCount: saved.length
+      });
+    }
+    return saved;
+  }, [regionInput, category, radiusKm, getMatchingSavedLeads]);
+
+  // Run real Google Maps lead scan via POST /api/search/maps with live telemetry polling
+  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number, options?: { wholeCity?: boolean; resume?: boolean }) => {
+    const reg = (targetRegion !== undefined ? targetRegion : regionInput).trim();
+    const cat = (targetCat !== undefined ? targetCat : category).trim();
+    const useResume = Boolean(options?.resume);
+    const useWholeCity = useResume || (options?.wholeCity !== undefined ? Boolean(options.wholeCity) : wholeCityMode);
+    const limit = useWholeCity ? 1500 : Math.max(1, Math.min(2000, limitOverride || scanLimit || 100));
 
     if (!reg || !cat) {
       toast.error('Please enter both a City/Location and a Niche/Domain before scanning.');
       return;
     }
 
+    // Preserve already-fetched leads for the same city+niche so re-running or resuming
+    // never wipes existing map pins or previously saved data from view.
+    const cityToken = extractCityToken(reg);
+    const sameCityOnScreen = Boolean(
+      searchResult &&
+      searchResult.businesses.length > 0 &&
+      extractCityToken(searchResult.regionLabel) === cityToken
+    );
+
+    const baselineBusinesses: BusinessItem[] = [];
+    const baselineIdSet = new Set<string>();
+    const baselineNameSet = new Set<string>();
+    const pushBaseline = (list: BusinessItem[]) => {
+      for (const b of list) {
+        const idKey = String(b.id);
+        const nameKey = (b.business_name || '').toLowerCase().trim();
+        if (baselineIdSet.has(idKey) || (nameKey && baselineNameSet.has(nameKey))) continue;
+        baselineIdSet.add(idKey);
+        if (nameKey) baselineNameSet.add(nameKey);
+        baselineBusinesses.push({ ...b, isNewInRun: false });
+      }
+    };
+    if (sameCityOnScreen && searchResult) {
+      pushBaseline(searchResult.businesses);
+    }
+    if (useResume || sameCityOnScreen) {
+      pushBaseline(getMatchingSavedLeads(reg, cat));
+    }
+
     const jobId = `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const startMs = Date.now();
     setIsScanning(true);
     setSelectedId(null);
-    const instantCenter = resolveCityCoords(reg);
+    const instantCenter = baselineBusinesses.length > 0
+      ? computeCenter(baselineBusinesses, reg)
+      : resolveCityCoords(reg);
     setSearchResult({
       regionLabel: reg,
       center: instantCenter || [40.7128, -74.006],
       radiusKm,
-      businesses: [],
-      total: 0,
+      businesses: baselineBusinesses,
+      total: baselineBusinesses.length,
       reviewedCount: 0,
-      leftCount: 0
+      leftCount: baselineBusinesses.length
     });
     if (!instantCenter) {
       geocodeCity(reg).then(coords => {
@@ -602,6 +741,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       percent: 5,
       elapsedSeconds: 0,
       currentSubRegion: reg,
+      wholeCity: useWholeCity,
+      resume: useResume,
       recentPlaces: []
     });
 
@@ -631,21 +772,32 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             percent: typeof t.percent === 'number' ? Math.max(8, t.percent) : Math.min(92, 10 + elapsed * 2),
             elapsedSeconds: t.elapsedSeconds ?? elapsed,
             currentSubRegion: t.currentSubRegion || reg,
+            wholeCity: useWholeCity,
+            resume: useResume,
             recentPlaces: Array.isArray(t.recentPlaces) ? t.recentPlaces.slice(0, 5) : []
           });
-          // Stream each discovered prospect live into the Find businesses list & Map
+          // Stream each newly discovered prospect live ON TOP of existing saved pins
           if (Array.isArray(t.streamedPlaces) && t.streamedPlaces.length > 0) {
-            const liveBusinesses: BusinessItem[] = t.streamedPlaces.map((p: any) => mapDbLead(p, cat));
+            const liveNew: BusinessItem[] = [];
+            const seenLive = new Set<string>();
+            for (const p of t.streamedPlaces) {
+              const mapped = mapDbLead(p, cat);
+              const nameKey = mapped.business_name.toLowerCase().trim();
+              if (!nameKey || baselineNameSet.has(nameKey) || seenLive.has(nameKey)) continue;
+              seenLive.add(nameKey);
+              liveNew.push({ ...mapped, isNewInRun: true });
+            }
+            // Show newest arrivals at the top while keeping all baseline leads intact below
+            const combined = [...liveNew.reverse(), ...baselineBusinesses];
             setSearchResult({
               regionLabel: reg,
-              center: computeCenter(liveBusinesses, reg),
+              center: computeCenter(combined, reg),
               radiusKm,
-              businesses: liveBusinesses,
-              total: liveBusinesses.length,
+              businesses: combined,
+              total: combined.length,
               reviewedCount: 0,
-              leftCount: liveBusinesses.length
+              leftCount: combined.length
             });
-            setSelectedId(prev => prev ?? liveBusinesses[0].id);
           }
           return;
         }
@@ -666,6 +818,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           location: reg,
           limit,
           jobId,
+          wholeCity: useWholeCity,
+          resume: useResume,
           campaignId: activeCampaignId || undefined
         })
       });
@@ -675,15 +829,49 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         throw new Error(data.error || `Scan failed (HTTP ${res.status})`);
       }
 
-      let rawLeads: any[] = Array.isArray(data.leads) ? data.leads : [];
-      const foundTotal = typeof data.found === 'number' ? data.found : rawLeads.length;
+      if (data.alreadyFullyCovered) {
+        await fetchQuarryLeads();
+      await refreshCampaigns();
+        toast.info(`All sectors for "${cat}" in ${reg} are already covered. Use Fresh rescan to check for new openings.`);
+        return;
+      }
 
-      // If some or all found leads were already in SQLite (deduped on insert), merge matching saved leads so the full search batch is shown
-      if (rawLeads.length < Math.min(limit, Math.max(foundTotal, limit))) {
-        const seenIds = new Set(rawLeads.map(l => String(l.id)));
-        const seenNames = new Set(rawLeads.map(l => (l.business_name || '').toLowerCase().trim()));
-        const cityToken = reg.split(',')[0].trim().toLowerCase();
+      const returnedLeads: any[] = Array.isArray(data.leads) ? data.leads : [];
+      const foundTotal = typeof data.found === 'number' ? data.found : returnedLeads.length;
 
+      // Merge newly discovered leads (marked New) with previously saved leads for this city+niche
+      const mergedNew: BusinessItem[] = [];
+      const mergedExisting: BusinessItem[] = [];
+      const finalSeenIds = new Set<string>();
+      const finalSeenNames = new Set<string>();
+
+      for (const l of returnedLeads) {
+        const mapped = mapDbLead(l, cat);
+        const idKey = String(mapped.id);
+        const nameKey = mapped.business_name.toLowerCase().trim();
+        if (finalSeenIds.has(idKey) || (nameKey && finalSeenNames.has(nameKey))) continue;
+        finalSeenIds.add(idKey);
+        if (nameKey) finalSeenNames.add(nameKey);
+        const wasAlreadySaved = baselineIdSet.has(idKey) || (nameKey && baselineNameSet.has(nameKey));
+        if (wasAlreadySaved) {
+          mergedExisting.push({ ...mapped, isNewInRun: false });
+        } else {
+          mergedNew.push({ ...mapped, isNewInRun: baselineBusinesses.length > 0 });
+        }
+      }
+
+      for (const b of baselineBusinesses) {
+        const idKey = String(b.id);
+        const nameKey = b.business_name.toLowerCase().trim();
+        if (finalSeenIds.has(idKey) || (nameKey && finalSeenNames.has(nameKey))) continue;
+        finalSeenIds.add(idKey);
+        if (nameKey) finalSeenNames.add(nameKey);
+        mergedExisting.push({ ...b, isNewInRun: false });
+      }
+
+      // If some or all found leads were already in SQLite and not yet in baseline, hydrate them from DB
+      const currentCount = mergedNew.length + mergedExisting.length;
+      if (currentCount < Math.min(limit, Math.max(foundTotal, limit))) {
         const dbRes = await fetch(`/api/leads?limit=${Math.max(limit * 3, 100)}&category=${encodeURIComponent(cat)}`);
         let dbList: any[] = [];
         if (dbRes.ok) {
@@ -698,25 +886,24 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           }
         }
 
-        // Only merge saved leads that actually match the searched city/address (never mix in other cities)
         const cityMatched = dbList.filter(l => {
           const hay = `${l.city || ''} ${l.address || ''}`.toLowerCase();
           return cityToken && hay.includes(cityToken);
         });
-        const candidates = cityMatched;
 
-        for (const l of candidates) {
-          if (rawLeads.length >= Math.max(limit, foundTotal)) break;
-          const idKey = String(l.id);
-          const nameKey = (l.business_name || '').toLowerCase().trim();
-          if (seenIds.has(idKey) || (nameKey && seenNames.has(nameKey))) continue;
-          seenIds.add(idKey);
-          if (nameKey) seenNames.add(nameKey);
-          rawLeads.push(l);
+        for (const l of cityMatched) {
+          if (mergedNew.length + mergedExisting.length >= Math.max(limit, foundTotal, baselineBusinesses.length)) break;
+          const mapped = mapDbLead(l, cat);
+          const idKey = String(mapped.id);
+          const nameKey = mapped.business_name.toLowerCase().trim();
+          if (finalSeenIds.has(idKey) || (nameKey && finalSeenNames.has(nameKey))) continue;
+          finalSeenIds.add(idKey);
+          if (nameKey) finalSeenNames.add(nameKey);
+          mergedExisting.push({ ...mapped, isNewInRun: false });
         }
       }
 
-      const businesses: BusinessItem[] = rawLeads.map(l => mapDbLead(l, cat));
+      const businesses: BusinessItem[] = [...mergedNew, ...mergedExisting];
       const total = businesses.length;
       const center = computeCenter(businesses, reg);
 
@@ -736,10 +923,17 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       setTargetSpace(prev => ({ ...prev, regionLabel: reg }));
 
       await fetchQuarryLeads();
+      await refreshCampaigns();
 
       const foundCount = typeof data.found === 'number' ? data.found : total;
-      const insertedCount = typeof data.inserted === 'number' ? data.inserted : total;
-      toast.success(`Scan complete: ${foundCount} found (${insertedCount} new) for "${cat}" in ${reg}`);
+      const insertedCount = typeof data.inserted === 'number' ? data.inserted : mergedNew.length;
+      if (useResume) {
+        toast.success(`Resumed scan complete: +${insertedCount} new leads added (${total} total) for "${cat}" in ${reg}`);
+      } else if (baselineBusinesses.length > 0) {
+        toast.success(`Rescan complete: ${foundCount} found (+${insertedCount} new, ${total} total) for "${cat}" in ${reg}`);
+      } else {
+        toast.success(`Scan complete: ${foundCount} found (${insertedCount} new) for "${cat}" in ${reg}`);
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Google Maps scan failed. Check that the Quarry server is running.');
     } finally {
@@ -747,7 +941,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       setIsScanning(false);
       setScanProgress(null);
     }
-  }, [regionInput, category, radiusKm, scanLimit, activeCampaignId, mapDbLead, fetchQuarryLeads]);
+  }, [regionInput, category, radiusKm, scanLimit, wholeCityMode, searchResult, activeCampaignId, mapDbLead, fetchQuarryLeads, refreshCampaigns, getMatchingSavedLeads, extractCityToken]);
 
   // Startup behavior: runs strictly ONCE on mount (loads saved history + existing DB leads without triggering a scrape or resetting inputs)
   useEffect(() => {
@@ -767,24 +961,56 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       }
     } catch {}
 
-    refreshCampaigns();
-    (async () => {
+    const loadInitialData = async (attempt = 0) => {
+      let okLeads = false;
+      let okCampaigns = false;
+      try {
+        const cRes = await fetch('/api/campaigns');
+        if (cRes.ok) {
+          const cData = await cRes.json();
+          if (cData?.success && Array.isArray(cData.campaigns)) {
+            setCampaigns(cData.campaigns);
+            // Restore last active campaign across page reloads if it still exists
+            try {
+              const savedCid = localStorage.getItem('quarry_active_campaign_id');
+              if (savedCid && activeCampaignIdRef.current === null) {
+                const found = cData.campaigns.find((c: any) => Number(c.id) === Number(savedCid));
+                if (found) {
+                  activeCampaignIdRef.current = found.id;
+                  setActiveCampaignIdState(found.id);
+                  if (found.location) setRegionInput(found.location);
+                  if (found.niche) setCategory(found.niche);
+                }
+              }
+            } catch {}
+            okCampaigns = true;
+          }
+        }
+      } catch {}
+
       try {
         const res = await fetch('/api/leads?limit=all');
         if (res.ok) {
           const data = await res.json();
-          const loadedLeads: BusinessItem[] = (data.leads || []).map((l: any) => mapDbLead(l));
-          if (loadedLeads.length > 0) {
+          if (Array.isArray(data.leads)) {
+            const loadedLeads: BusinessItem[] = data.leads.map((l: any) => mapDbLead(l));
             setLeads(loadedLeads);
             setTargetSpace(prev => ({
               ...prev,
               regionLabel: initialRegion,
               savedLeadsCount: loadedLeads.length
             }));
+            okLeads = true;
           }
         }
       } catch {}
-    })();
+
+      if ((!okLeads || !okCampaigns) && attempt < 4) {
+        setTimeout(() => loadInitialData(attempt + 1), 800 * (attempt + 1));
+      }
+    };
+
+    loadInitialData(0);
   }, [mapDbLead]);
 
   // Select business action (auto-marks as Reviewed per Anti-Duplicate UX)
@@ -1027,7 +1253,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const targets = options?.force
       ? businesses
-      : businesses.filter(b => !b.preview_url);
+      : businesses.filter(b => !b.preview_url || !b.notion_page_id);
     const skippedCount = businesses.length - targets.length;
 
     if (targets.length === 0) {
@@ -1069,6 +1295,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           category: b.category,
           city: b.city,
           address: b.address,
+          hours: b.hours,
           phone: b.phone,
           email: b.email,
           website: b.website,
@@ -1479,6 +1706,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       }
 
       await fetchQuarryLeads();
+      await refreshCampaigns();
       const dbRes = await fetch('/api/leads?limit=200');
       if (dbRes.ok) {
         const dbData = await dbRes.json();
@@ -1529,33 +1757,137 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Log outreach event
-  const logOutreachEvent = useCallback((leadId: string | number, event: { channel: 'whatsapp' | 'email' | 'phone'; notes: string; adminEmail?: string }) => {
+  const logOutreachEvent = useCallback((
+    leadId: string | number,
+    event: {
+      channel: 'whatsapp' | 'email' | 'phone' | 'instagram' | 'facebook' | 'linkedin';
+      notes: string;
+      adminEmail?: string;
+      touchStep?: number;
+      followUpDays?: number;
+    }
+  ) => {
+    const normalizedChannel: 'whatsapp' | 'email' | 'phone' =
+      event.channel === 'email' ? 'email' : event.channel === 'phone' ? 'phone' : 'whatsapp';
+    const nowIso = new Date().toISOString();
     const newEntry = {
       id: `outreach-${Date.now()}`,
-      channel: event.channel,
-      date: new Date().toISOString().split('T')[0],
+      channel: normalizedChannel,
+      date: nowIso.split('T')[0],
       notes: event.notes,
       admin_email_used: event.adminEmail
+    };
+
+    const nextStatus = (curr?: string) => (curr === 'replied' || curr === 'won' ? curr : 'messaged');
+
+    const computeNextState = (b: BusinessItem): BusinessItem => {
+      const currTouch = (b.status === 'new' && !b.contacted_at) ? 0 : Math.max(0, Number(b.sequence_step) || 0);
+      const nextTouch = event.touchStep && event.touchStep > 0
+        ? Math.max(currTouch, event.touchStep)
+        : Math.min(4, currTouch + 1);
+      const stage = nextStatus(b.status);
+      let nextFollowUp: string | null = null;
+      if (stage === 'messaged' && nextTouch < 3) {
+        const days = event.followUpDays || (nextTouch === 1 ? 3 : 4);
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        nextFollowUp = d.toISOString().split('T')[0];
+      }
+      return {
+        ...b,
+        status: stage,
+        sequence_step: nextTouch,
+        contacted_at: nowIso,
+        last_sequence_sent_at: nowIso,
+        follow_up_at: nextFollowUp,
+        last_contact_channel: event.channel,
+        outreach_history: [newEntry, ...(b.outreach_history || [])]
+      };
     };
 
     setSearchResult(prev => {
       if (!prev) return null;
       return {
         ...prev,
-        businesses: prev.businesses.map(b => b.id === leadId ? {
-          ...b,
-          status: 'messaged',
-          outreach_history: [newEntry, ...(b.outreach_history || [])]
-        } : b)
+        businesses: prev.businesses.map(b => (String(b.id) === String(leadId) ? computeNextState(b) : b))
       };
     });
 
-    setLeads(prev => prev.map(l => l.id === leadId ? {
-      ...l,
-      status: 'messaged',
-      outreach_history: [newEntry, ...(l.outreach_history || [])]
-    } : l));
-  }, []);
+    setLeads(prev => prev.map(l => (String(l.id) === String(leadId) ? computeNextState(l) : l)));
+
+    // Persist permanently to SQLite + schedule next follow-up + refresh campaign stats
+    if (/^\d+$/.test(String(leadId))) {
+      fetch(`/api/leads/${encodeURIComponent(String(leadId))}/contacted`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: event.channel,
+          note: event.notes,
+          days: event.followUpDays || (event.touchStep === 2 ? 4 : 3),
+          touchStep: event.touchStep
+        })
+      })
+        .then(r => (r.ok ? r.json() : null))
+        .then(data => {
+          if (data?.lead) {
+            const mapped = mapDbLead(data.lead);
+            setLeads(prev => prev.map(l => (String(l.id) === String(leadId) ? { ...l, ...mapped } : l)));
+            setSearchResult(prev => prev ? {
+              ...prev,
+              businesses: prev.businesses.map(b => (String(b.id) === String(leadId) ? { ...b, ...mapped } : b))
+            } : null);
+          }
+          refreshCampaigns();
+        })
+        .catch(() => {});
+    }
+  }, [refreshCampaigns, mapDbLead]);
+
+  const updateLeadStage = useCallback(async (
+    id: string | number,
+    status: 'new' | 'messaged' | 'replied' | 'won' | 'lost',
+    dealValue?: number | null
+  ): Promise<boolean> => {
+    const clearsFollowUp = status === 'replied' || status === 'won' || status === 'lost';
+    const applyPatch = (list: BusinessItem[]) =>
+      list.map(b =>
+        String(b.id) === String(id)
+          ? {
+              ...b,
+              status,
+              deal_value: dealValue !== undefined && dealValue !== null ? dealValue : b.deal_value,
+              follow_up_at: clearsFollowUp ? null : b.follow_up_at
+            }
+          : b
+      );
+
+    setLeads(applyPatch);
+    setSearchResult(prev => (prev ? { ...prev, businesses: applyPatch(prev.businesses) } : null));
+
+    try {
+      const payload: Record<string, any> = { status };
+      if (dealValue !== undefined && dealValue !== null) payload.deal_value = dealValue;
+      const res = await fetch(`/api/leads/${encodeURIComponent(String(id))}/stage`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) throw new Error('Stage update failed');
+      const labels: Record<string, string> = {
+        won: 'Marked as Won Client',
+        replied: 'Marked as Replied',
+        lost: 'Marked as Lost',
+        messaged: 'Marked as Contacted',
+        new: 'Reset to New'
+      };
+      toast.success(labels[status] || `Stage updated to ${status}`);
+      refreshCampaigns();
+      return true;
+    } catch {
+      toast.error('Could not update lead stage');
+      return false;
+    }
+  }, [refreshCampaigns]);
 
   const deleteSearchHistoryItem = useCallback((item: string) => {
     setSearchHistory(prev => {
@@ -1620,6 +1952,57 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const toggleLeadFlag = useCallback(async (id: string | number, flagId: DispositionId): Promise<boolean> => {
+    const existing = leads.find(l => String(l.id) === String(id))
+      || searchResult?.businesses.find(b => String(b.id) === String(id));
+    const currentTags = parseTags(existing?.tags);
+    const isRemoving = currentTags.includes(flagId);
+    const nextTags = isRemoving
+      ? currentTags.filter(t => t !== flagId)
+      : [...currentTags, flagId];
+
+    const def = DISPOSITION_MAP[flagId];
+    const nextStatus = (!isRemoving && def?.isTerminal) ? 'lost' : existing?.status;
+    const nextOptedOut = flagId === 'do_not_contact' ? !isRemoving : Boolean(existing?.opted_out);
+
+    const applyPatch = (list: BusinessItem[]) =>
+      list.map(b =>
+        String(b.id) === String(id)
+          ? { ...b, tags: nextTags, status: nextStatus || b.status, opted_out: nextOptedOut }
+          : b
+      );
+
+    setLeads(applyPatch);
+    setSearchResult(prev => (prev ? { ...prev, businesses: applyPatch(prev.businesses) } : null));
+
+    try {
+      const payload: Record<string, any> = { tags: nextTags };
+      if (!isRemoving && def?.isTerminal) payload.status = 'lost';
+      if (flagId === 'do_not_contact') payload.opted_out = isRemoving ? 0 : 1;
+
+      const res = await fetch(`/api/leads/${encodeURIComponent(String(id))}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error('Failed to save flag');
+      const label = def?.label || flagId;
+      toast.success(isRemoving ? `Removed "${label}"` : `Marked as "${label}"`);
+      return !isRemoving;
+    } catch {
+      const rollback = (list: BusinessItem[]) =>
+        list.map(b =>
+          String(b.id) === String(id)
+            ? { ...b, tags: currentTags, status: existing?.status || b.status, opted_out: existing?.opted_out }
+            : b
+        );
+      setLeads(rollback);
+      setSearchResult(prev => (prev ? { ...prev, businesses: rollback(prev.businesses) } : null));
+      toast.error('Could not save lead flag');
+      return false;
+    }
+  }, [leads, searchResult]);
+
   const updateLeadNotes = useCallback(async (id: string | number, notes: string) => {
     const applyPatch = (list: BusinessItem[]) =>
       list.map(b => (String(b.id) === String(id) ? { ...b, notes } : b));
@@ -1654,6 +2037,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         setRadiusKm,
         scanLimit,
         setScanLimit,
+        wholeCityMode,
+        setWholeCityMode,
         searchHistory,
         deleteSearchHistoryItem,
         clearSearchHistory,
@@ -1670,10 +2055,12 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         scanProgress,
         cancelScan,
         runScan,
+        loadSavedForSearch,
         selectBusiness,
         toggleReviewed,
         toggleInterested,
         bulkSetInterested,
+        toggleLeadFlag,
         updateLeadNotes,
         scanAdjacentSector,
         lookupProfile,
@@ -1682,6 +2069,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         toggleChecklistItem,
         addChecklistItem,
         logOutreachEvent,
+        updateLeadStage,
         leads,
         leadsGroupBy,
         setLeadsGroupBy,

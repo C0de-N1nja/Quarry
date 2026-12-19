@@ -18,6 +18,8 @@ export interface BusinessItem {
   opportunity_score?: number;
   is_reviewed?: boolean;
   is_interested?: boolean;
+  opted_out?: boolean;
+  tags?: string[];
   notes?: string;
   status?: string;
   source?: string;
@@ -67,6 +69,45 @@ export interface BusinessItem {
     notes: string;
     admin_email_used?: string;
   }[];
+  sequence_step?: number;
+  contacted_at?: string | null;
+  last_sequence_sent_at?: string | null;
+  follow_up_at?: string | null;
+  last_contact_channel?: string | null;
+  deal_value?: number;
+  isNewInRun?: boolean;
+}
+
+export interface CityCoverageTile {
+  label: string;
+  lat: number;
+  lng: number;
+  south?: number;
+  north?: number;
+  west?: number;
+  east?: number;
+  radiusMeters: number;
+  zoom: number;
+  status: 'covered' | 'remaining';
+  source: 'recorded' | 'inferred' | 'none';
+  savedInTile: number;
+  recordedLeadsFound?: number;
+  scannedAt?: string | null;
+}
+
+export interface CityCoverage {
+  success: boolean;
+  keyword: string;
+  city: string;
+  keywordKey?: string;
+  cityKey?: string;
+  countryCode?: string;
+  savedLeadsCount: number;
+  totalTiles: number;
+  coveredCount: number;
+  remainingCount: number;
+  densityThreshold?: number;
+  tiles: CityCoverageTile[];
 }
 
 export interface TargetSpace {

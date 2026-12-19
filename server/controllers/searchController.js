@@ -67,18 +67,79 @@ class SearchController {
 
   async searchMaps(req, res) {
     try {
-      const { keyword, location, limit = 20, jobId, country = 'US', campaignId } = req.body;
+      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false } = req.body;
       if (!keyword || !location) {
         return res.status(400).json({ success: false, error: 'Both keyword (niche) and location (city) are required' });
       }
 
+      const parsedLimit = Math.max(1, Math.min(2000, parseInt(limit, 10) || 20));
       const mapsScraperService = require('../services/maps-scraper-service');
-      const result = await mapsScraperService.searchMapsLeads(keyword, location, parseInt(limit, 10), jobId, country);
-      if (campaignId && Array.isArray(result.leads) && result.leads.length > 0) {
+      const result = await mapsScraperService.searchMapsLeads(
+        keyword,
+        location,
+        parsedLimit,
+        jobId,
+        country,
+        { wholeCity: Boolean(wholeCity), resume: Boolean(resume) }
+      );
+      if (Array.isArray(result.leads) && result.leads.length > 0) {
         const Campaign = require('../models/Campaign');
-        Campaign.assignLeads(Number(campaignId), result.leads.map(l => l.id).filter(Boolean));
+        const leadIds = result.leads.map(l => l.id).filter(Boolean);
+        let assignedCid = null;
+        if (campaignId) {
+          Campaign.assignLeads(Number(campaignId), leadIds);
+          assignedCid = Number(campaignId);
+        } else {
+          // Fallback: if user scanned a city+niche that matches an existing campaign, attach unassigned leads cleanly
+          const matched = Campaign.findMatchingCampaign(keyword, location);
+          if (matched) {
+            Campaign.assignLeads(matched.id, leadIds, { onlyUnassigned: true });
+            assignedCid = matched.id;
+          }
+        }
+        if (assignedCid !== null) {
+          result.campaignId = assignedCid;
+          for (const l of result.leads) {
+            if (!l.campaign_id || campaignId) {
+              l.campaign_id = assignedCid;
+            }
+          }
+        }
       }
       res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async getCoverage(req, res) {
+    try {
+      const keyword = String(req.query.keyword || '').trim();
+      const location = String(req.query.location || '').trim();
+      const country = req.query.country ? String(req.query.country).trim() : null;
+      if (!keyword || !location) {
+        return res.status(400).json({ success: false, error: 'Both keyword and location query parameters are required' });
+      }
+      const mapsScraperService = require('../services/maps-scraper-service');
+      const coverage = await mapsScraperService.getCityCoverage(keyword, location, country);
+      res.json(coverage);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async getBoundary(req, res) {
+    try {
+      const location = String(req.query.location || '').trim();
+      if (!location) {
+        return res.status(400).json({ success: false, error: 'location query parameter is required' });
+      }
+      const mapsScraperService = require('../services/maps-scraper-service');
+      const geo = await mapsScraperService.resolveCityBoundary(location);
+      if (!geo) {
+        return res.json({ success: false, boundary: null });
+      }
+      res.json({ success: true, boundary: geo });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

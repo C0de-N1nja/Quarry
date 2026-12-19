@@ -28,6 +28,9 @@ class TelemetryService {
       withWebsiteCount: 0,
       noWebsiteCount: 0,
       currentSubRegion: city,
+      activeTileLabel: null,
+      tilesCompleted: 0,
+      totalTiles: 1,
       activeWorkers: workers,
       speedPerMin: 0,
       percent: 0,
@@ -37,6 +40,7 @@ class TelemetryService {
       streamedPlaces: [],
       subscribers: existingSubscribers,
       seenTitles: new Set(),
+      childProcesses: new Set(),
       lastReadOffset: 0,
       watchInterval: null,
       error: null
@@ -63,6 +67,8 @@ class TelemetryService {
       withWebsiteCount: job.withWebsiteCount || 0,
       noWebsiteCount: job.noWebsiteCount,
       currentSubRegion: job.currentSubRegion,
+      tilesCompleted: job.tilesCompleted || 0,
+      totalTiles: job.totalTiles || 1,
       activeWorkers: job.activeWorkers,
       speedPerMin: job.speedPerMin,
       percent: job.percent,
@@ -154,11 +160,15 @@ class TelemetryService {
             }
           }
 
+          let placeCity = job.city;
           if (place.complete_address?.city) {
-            job.currentSubRegion = place.complete_address.city;
+            placeCity = place.complete_address.city;
           } else if (place.address && place.address.includes(',')) {
             const parts = place.address.split(',');
-            if (parts.length >= 2) job.currentSubRegion = parts[1].trim();
+            if (parts.length >= 2) placeCity = parts[1].trim();
+          }
+          if (!job.activeTileLabel && placeCity) {
+            job.currentSubRegion = placeCity;
           }
 
           const rating = place.review_rating ? parseFloat(place.review_rating) : null;
@@ -172,7 +182,7 @@ class TelemetryService {
               id: `live-${job.jobId}-${job.streamedPlaces.length + 1}`,
               business_name: title,
               category: job.keyword,
-              city: job.currentSubRegion || job.city,
+              city: placeCity || job.city,
               address: place.address || '',
               rating: rating || 4.2,
               reviews_count: reviews || 0,
@@ -187,7 +197,7 @@ class TelemetryService {
           // Maintain recent places queue (newest first, max 6 items)
           job.recentPlaces.unshift({
             name: title,
-            city: job.currentSubRegion || job.city,
+            city: placeCity || job.city,
             rating: rating,
             reviews: reviews,
             hasNoWebsite: isNoWeb,
@@ -206,7 +216,11 @@ class TelemetryService {
       if (addedAny) {
         const elapsed = Math.max(1, (Date.now() - job.startTime) / 1000);
         job.speedPerMin = Math.round((job.placesHarvested / elapsed) * 60);
-        job.percent = Math.min(99, Math.round((job.placesHarvested / Math.max(1, job.targetLimit)) * 100));
+        const leadPct = Math.round((job.placesHarvested / Math.max(1, job.targetLimit)) * 100);
+        const tilePct = (job.totalTiles || 1) > 1
+          ? Math.round(((job.tilesCompleted || 0) / job.totalTiles) * 95)
+          : 0;
+        job.percent = Math.min(99, Math.max(leadPct, tilePct));
         this.broadcast(jobId);
       }
     } catch (err) {
@@ -286,17 +300,61 @@ class TelemetryService {
   }
 
   /**
-   * Registers running child process for immediate cancellation control
+   * Updates multi-tile GPS grid progress label and smooth progress percent
+   */
+  setTileProgress(jobId, label, completedTiles = 0, totalTiles = 1) {
+    const job = this.jobs.get(jobId);
+    if (!job) return;
+
+    job.activeTileLabel = label || null;
+    if (label) {
+      job.currentSubRegion = label;
+    }
+    job.tilesCompleted = completedTiles;
+    job.totalTiles = Math.max(1, totalTiles);
+
+    if (job.totalTiles > 1) {
+      const tilePct = Math.min(95, Math.round((completedTiles / job.totalTiles) * 95));
+      if (tilePct > (job.percent || 0)) {
+        job.percent = tilePct;
+      }
+    }
+
+    this.broadcast(jobId);
+  }
+
+  /**
+   * Registers a running child process (supports multiple concurrent tile processes)
+   * for immediate cancellation control
    */
   registerProcess(jobId, childProcess) {
     const job = this.jobs.get(jobId);
-    if (job) {
-      job.childProcess = childProcess;
+    if (!job || !childProcess) return;
+    if (!job.childProcesses) {
+      job.childProcesses = new Set();
+    }
+    job.childProcesses.add(childProcess);
+    job.childProcess = childProcess;
+  }
+
+  /**
+   * Unregisters a completed child process
+   */
+  unregisterProcess(jobId, childProcess) {
+    const job = this.jobs.get(jobId);
+    if (!job || !childProcess) return;
+    if (job.childProcesses) {
+      job.childProcesses.delete(childProcess);
+    }
+    if (job.childProcess === childProcess) {
+      job.childProcess = job.childProcesses && job.childProcesses.size > 0
+        ? Array.from(job.childProcesses)[0]
+        : null;
     }
   }
 
   /**
-   * Cancels a running job and halts its child process
+   * Cancels a running job and halts all tracked child processes
    */
   cancelJob(jobId) {
     const job = this.jobs.get(jobId);
@@ -310,25 +368,34 @@ class TelemetryService {
       job.watchInterval = null;
     }
 
-    if (job.childProcess) {
-      const pid = job.childProcess.pid;
+    const targets = new Set();
+    if (job.childProcesses) {
+      for (const proc of job.childProcesses) targets.add(proc);
+    }
+    if (job.childProcess) targets.add(job.childProcess);
+
+    for (const proc of targets) {
+      const pid = proc.pid;
       if (pid) {
         try {
           process.kill(-pid, 'SIGTERM');
         } catch {
-          try { job.childProcess.kill('SIGTERM'); } catch {}
+          try { proc.kill('SIGTERM'); } catch {}
         }
         setTimeout(() => {
           try {
             process.kill(-pid, 'SIGKILL');
           } catch {
-            try { job.childProcess.kill('SIGKILL'); } catch {}
+            try { proc.kill('SIGKILL'); } catch {}
           }
         }, 1500);
       } else {
-        try { job.childProcess.kill('SIGTERM'); } catch {}
+        try { proc.kill('SIGTERM'); } catch {}
       }
     }
+
+    if (job.childProcesses) job.childProcesses.clear();
+    job.childProcess = null;
 
     this.broadcast(jobId);
     return true;

@@ -80,7 +80,8 @@ const leadColumns = [
   'last_opened_at TEXT',
   'reviews_json TEXT',
   'campaign_id INTEGER',
-  'is_interested INTEGER DEFAULT 0'
+  'is_interested INTEGER DEFAULT 0',
+  'hours TEXT'
 ];
 
 for (const col of leadColumns) {
@@ -168,6 +169,24 @@ db.exec(`
     duration_sec REAL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs (started_at);
+`);
+
+// Persistent Worldwide GPS Tile Coverage Memory (enables incremental city sweeps & pause/resume)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS scan_tiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    keyword_key TEXT NOT NULL,
+    city_key TEXT NOT NULL,
+    tile_label TEXT NOT NULL,
+    tile_lat REAL NOT NULL,
+    tile_lng REAL NOT NULL,
+    radius_meters INTEGER NOT NULL,
+    leads_found INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'completed',
+    scanned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(keyword_key, city_key, tile_label)
+  );
+  CREATE INDEX IF NOT EXISTS idx_scan_tiles_lookup ON scan_tiles (keyword_key, city_key);
 `);
 
 // OSINT 14-Day Search & Verification Result Cache
@@ -339,7 +358,7 @@ I'll keep this brief. While browsing {{business_name}} today, I noticed 2 minor 
 
 Both can be resolved relatively quickly. I already jotted down the exact code and configuration steps required to fix them.
 
-Happy to send the breakdown right over if you'd like to take a look or hand it to your technical team—no cost or obligation at all.
+Happy to send the breakdown right over if you'd like to take a look or hand it to your technical team, no cost or obligation at all.
 
 Would that be helpful?
 
@@ -366,7 +385,7 @@ To show you what's possible, I put together a working modern prototype site for 
 You can view the live prototype here:
 {{mockup_url}}
 
-No strings attached or cost whatsoever—I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
+No strings attached or cost whatsoever: I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
 
 If you'd like me to transfer the code or hook it up to your domain, let me know!
 
@@ -406,7 +425,7 @@ To show you what's possible, I put together a working modern prototype site for 
 You can view the live prototype here:
 {{mockup_url}}
 
-No strings attached or cost whatsoever—I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
+No strings attached or cost whatsoever: I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
 
 If you'd like me to transfer the code or hook it up to your domain, let me know!
 

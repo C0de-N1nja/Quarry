@@ -407,7 +407,7 @@ class Lead {
         place_id, google_category, search_keyword, business_status,
         country, timezone, facebook_url, instagram_url,
         phone_e164, phone_type, carrier, maps_rank, in_local_pack, is_unclaimed,
-        latitude, longitude, lat, lng, is_test
+        latitude, longitude, lat, lng, is_test, hours
       )
       VALUES (
         @business_name, @website, @maps_link, @phone, @address, @city, @category,
@@ -415,7 +415,7 @@ class Lead {
         @place_id, @google_category, @search_keyword, @business_status,
         @country, @timezone, @facebook_url, @instagram_url,
         @phone_e164, @phone_type, @carrier, @maps_rank, @in_local_pack, @is_unclaimed,
-        @latitude, @longitude, @lat, @lng, @is_test
+        @latitude, @longitude, @lat, @lng, @is_test, @hours
       )
     `);
 
@@ -529,7 +529,8 @@ class Lead {
             longitude: item.longitude !== undefined && item.longitude !== null ? item.longitude : (item.lng !== undefined && item.lng !== null ? item.lng : null),
             lat: item.lat !== undefined && item.lat !== null ? item.lat : (item.latitude !== undefined && item.latitude !== null ? item.latitude : null),
             lng: item.lng !== undefined && item.lng !== null ? item.lng : (item.longitude !== undefined && item.longitude !== null ? item.longitude : null),
-            is_test: item.is_test ? 1 : 0
+            is_test: item.is_test ? 1 : 0,
+            hours: item.hours || null
           };
           const info = insertStmt.run(payload);
           insertedCount++;
@@ -553,6 +554,7 @@ class Lead {
             reviews_count: (item.reviews_count && item.reviews_count > (existing.reviews_count || 0)) ? item.reviews_count : existing.reviews_count,
             reviews_json: item.reviews_json || existing.reviews_json || null,
             maps_link: item.maps_link || existing.maps_link,
+            hours: item.hours || existing.hours || null,
             has_no_website: mergedIsSocial ? (item.has_no_website !== undefined ? item.has_no_website : existing.has_no_website) : 0,
             website_status: !mergedIsSocial
               ? (item.website_status && item.website_status !== 'no_website' ? item.website_status : (existing.website_status && existing.website_status !== 'no_website' ? existing.website_status : 'active'))
@@ -604,7 +606,7 @@ class Lead {
       country, timezone, facebook_url, instagram_url,
       maps_rank, in_local_pack, is_unclaimed,
       latitude, longitude, lat, lng,
-      social_profiles, social_evidence, osint_evidence, notes, tags, is_interested
+      social_profiles, social_evidence, osint_evidence, notes, tags, is_interested, hours, opted_out
     } = fields;
 
     if (status !== undefined && status !== null) {
@@ -682,6 +684,8 @@ class Lead {
           notes = COALESCE(?, notes),
           tags = COALESCE(?, tags),
           is_interested = COALESCE(?, is_interested),
+          hours = COALESCE(?, hours),
+          opted_out = COALESCE(?, opted_out),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).run(
@@ -702,36 +706,62 @@ class Lead {
       notes !== undefined ? notes : null,
       tags !== undefined ? (Array.isArray(tags) ? tags.join(',') : tags) : null,
       is_interested !== undefined && is_interested !== null ? (is_interested ? 1 : 0) : null,
+      hours !== undefined ? hours : null,
+      opted_out !== undefined && opted_out !== null ? (opted_out ? 1 : 0) : null,
       id
     );
 
     return this.findById(id);
   }
 
-  static markContacted(id, { days = 3, followUpDate = null, note = null, channel = null } = {}) {
+  static markContacted(id, { days = 3, followUpDate = null, note = null, channel = null, touchStep = null } = {}) {
+    const existing = db.prepare('SELECT status, contacted_at, sequence_step FROM leads WHERE id = ?').get(id);
+    if (!existing) return null;
+
+    const currentTouch = ((existing.status === 'new' || existing.status === 'contact_found') && !existing.contacted_at)
+      ? 0
+      : Math.max(0, parseInt(existing.sequence_step, 10) || 0);
+
+    const parsedExplicit = touchStep !== null && touchStep !== undefined ? parseInt(touchStep, 10) : NaN;
+    const hasExplicitTouch = Number.isFinite(parsedExplicit) && parsedExplicit > 0;
+    const nextTouch = hasExplicitTouch
+      ? Math.max(currentTouch, parsedExplicit)
+      : Math.min(4, currentTouch + 1);
+
     let targetDate = followUpDate;
     if (!targetDate) {
-      const d = new Date();
-      d.setDate(d.getDate() + (parseInt(days, 10) || 3));
-      targetDate = d.toISOString().split('T')[0];
+      if (hasExplicitTouch && nextTouch >= 3) {
+        targetDate = null;
+      } else {
+        const defaultDays = nextTouch === 1 ? 3 : 4;
+        const d = new Date();
+        d.setDate(d.getDate() + (parseInt(days, 10) || defaultDays));
+        targetDate = d.toISOString().split('T')[0];
+      }
     }
 
+    const followUpSql = (hasExplicitTouch || followUpDate)
+      ? `CASE WHEN status IN ('replied', 'won', 'lost') THEN NULL ELSE ? END`
+      : `CASE WHEN status IN ('replied', 'won', 'lost') THEN NULL ELSE COALESCE(follow_up_at, ?) END`;
+
     db.prepare(`
-      UPDATE leads 
+      UPDATE leads
       SET status = CASE WHEN status IN ('new', 'contact_found') THEN 'messaged' ELSE status END,
+          sequence_step = ?,
           contacted_at = CURRENT_TIMESTAMP,
-          follow_up_at = COALESCE(follow_up_at, ?),
+          last_sequence_sent_at = CURRENT_TIMESTAMP,
+          follow_up_at = ${followUpSql},
           follow_up_note = COALESCE(?, follow_up_note),
           last_contact_channel = COALESCE(?, last_contact_channel),
           updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(targetDate, note, channel, id);
+    `).run(nextTouch, targetDate, note, channel, id);
 
     this.addActivity(id, {
       type: channel || 'outreach',
       channel: channel || 'system',
-      title: `Outreach recorded via ${channel || 'system'}`,
-      details: note || `Scheduled follow-up reminder on ${targetDate}`
+      title: `Msg ${nextTouch} sent via ${channel || 'system'}`,
+      details: note || (targetDate ? `Next follow-up scheduled for ${targetDate}` : 'Outreach sequence complete')
     });
 
     return this.findById(id);
@@ -767,15 +797,31 @@ class Lead {
 
   static updateStage(id, status, dealValue = null) {
     const norm = normalizeStage(status);
-    if (dealValue !== null) {
-      db.prepare('UPDATE leads SET status = ?, deal_value = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(norm, dealValue, id);
+    const clearsFollowUp = norm === 'replied' || norm === 'won' || norm === 'lost';
+    if (dealValue !== null && dealValue !== undefined) {
+      db.prepare(
+        clearsFollowUp
+          ? 'UPDATE leads SET status = ?, deal_value = ?, follow_up_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+          : 'UPDATE leads SET status = ?, deal_value = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      ).run(norm, dealValue, id);
     } else {
-      db.prepare('UPDATE leads SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(norm, id);
+      db.prepare(
+        clearsFollowUp
+          ? 'UPDATE leads SET status = ?, follow_up_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+          : 'UPDATE leads SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      ).run(norm, id);
     }
+    const labelMap = {
+      won: 'Marked as Won Client',
+      replied: 'Marked as Replied',
+      lost: 'Marked as Lost',
+      messaged: 'Marked as Contacted',
+      new: 'Reset to New'
+    };
     this.addActivity(id, {
       type: 'stage_change',
       channel: 'system',
-      title: `Pipeline stage updated to ${norm}`,
+      title: labelMap[norm] || `Pipeline stage updated to ${norm}`,
       details: dealValue ? `Deal value set to $${dealValue}` : 'Stage updated'
     });
     return this.findById(id);
@@ -787,6 +833,242 @@ class Lead {
     } catch (e) {
       return [];
     }
+  }
+
+  static getOutreachHistory({ days = 30, channel = 'all', campaignId = 'all' } = {}) {
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const localDateKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    const todayDate = new Date();
+    const todayStr = localDateKey(todayDate);
+
+    const parsedDays = parseInt(days, 10);
+    const windowDays = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 0; // 0 = all time
+
+    const rows = db.prepare(`
+      SELECT
+        la.id,
+        la.lead_id,
+        la.type,
+        la.channel,
+        la.title,
+        la.details,
+        la.created_at,
+        date(la.created_at, 'localtime') as local_day,
+        l.business_name,
+        l.city,
+        l.category,
+        l.campaign_id,
+        c.name as campaign_name
+      FROM lead_activities la
+      LEFT JOIN leads l ON l.id = la.lead_id
+      LEFT JOIN campaigns c ON c.id = l.campaign_id
+      WHERE (l.is_test = 0 OR l.is_test IS NULL)
+      ORDER BY la.created_at DESC, la.id DESC
+    `).all();
+
+    const OUTREACH_TYPES = new Set([
+      'whatsapp', 'email', 'instagram', 'facebook', 'linkedin', 'phone', 'outreach', 'sequence'
+    ]);
+
+    const normalizeChannel = (r) => {
+      const ch = String(r.channel || r.type || '').toLowerCase().trim();
+      if (['whatsapp', 'email', 'instagram', 'facebook', 'linkedin', 'phone'].includes(ch)) return ch;
+      const title = String(r.title || '').toLowerCase();
+      if (title.includes('whatsapp')) return 'whatsapp';
+      if (title.includes('email')) return 'email';
+      if (title.includes('instagram')) return 'instagram';
+      if (title.includes('facebook')) return 'facebook';
+      if (title.includes('linkedin')) return 'linkedin';
+      if (title.includes('phone')) return 'phone';
+      return 'other';
+    };
+
+    const isOutreachRow = (r) => OUTREACH_TYPES.has(String(r.type || '').toLowerCase().trim());
+    const isRepliedRow = (r) => r.type === 'stage_change' && String(r.title || '').toLowerCase().includes('replied');
+    const isWonRow = (r) => r.type === 'stage_change' && String(r.title || '').toLowerCase().includes('won');
+
+    const matchesFilters = (r) => {
+      if (channel && channel !== 'all') {
+        if (normalizeChannel(r) !== String(channel).toLowerCase()) return false;
+      }
+      if (campaignId && campaignId !== 'all') {
+        if (campaignId === 'unassigned') {
+          if (r.campaign_id) return false;
+        } else if (String(r.campaign_id || '') !== String(campaignId)) {
+          return false;
+        }
+      }
+      return true;
+    };
+
+    // Global all-time outreach rows (unfiltered by window, filtered by channel/campaign)
+    const allOutreach = rows.filter(r => isOutreachRow(r) && matchesFilters(r));
+    const allStageMilestones = rows.filter(r => (isRepliedRow(r) || isWonRow(r)) && matchesFilters(r));
+
+    const cutoff7 = new Date(todayDate);
+    cutoff7.setDate(cutoff7.getDate() - 6);
+    const cutoff7Str = localDateKey(cutoff7);
+
+    const cutoff30 = new Date(todayDate);
+    cutoff30.setDate(cutoff30.getDate() - 29);
+    const cutoff30Str = localDateKey(cutoff30);
+
+    const windowCutoffStr = windowDays > 0
+      ? (() => {
+          const d = new Date(todayDate);
+          d.setDate(d.getDate() - (windowDays - 1));
+          return localDateKey(d);
+        })()
+      : null;
+
+    // Group by local_day
+    const dayMap = new Map();
+    const ensureDay = (day) => {
+      if (!dayMap.has(day)) {
+        dayMap.set(day, {
+          date: day,
+          totalSent: 0,
+          leadIds: new Set(),
+          repliedCount: 0,
+          wonCount: 0,
+          byChannel: { whatsapp: 0, email: 0, instagram: 0, facebook: 0, linkedin: 0, phone: 0, other: 0 },
+          campaignMap: new Map(),
+          entries: []
+        });
+      }
+      return dayMap.get(day);
+    };
+
+    let todayTotal = 0;
+    let weekTotal = 0;
+    let monthTotal = 0;
+    const activeDaySet = new Set();
+
+    for (const r of allOutreach) {
+      const day = r.local_day || todayStr;
+      activeDaySet.add(day);
+      if (day === todayStr) todayTotal++;
+      if (day >= cutoff7Str) weekTotal++;
+      if (day >= cutoff30Str) monthTotal++;
+
+      const ch = normalizeChannel(r);
+      const bucket = ensureDay(day);
+      bucket.totalSent++;
+      if (r.lead_id) bucket.leadIds.add(r.lead_id);
+      bucket.byChannel[ch] = (bucket.byChannel[ch] || 0) + 1;
+
+      const campKey = r.campaign_id ? String(r.campaign_id) : 'unassigned';
+      const campName = r.campaign_name || 'Unassigned';
+      if (!bucket.campaignMap.has(campKey)) {
+        bucket.campaignMap.set(campKey, {
+          campaign_id: r.campaign_id || null,
+          campaign_name: campName,
+          count: 0,
+          channels: {}
+        });
+      }
+      const cStat = bucket.campaignMap.get(campKey);
+      cStat.count++;
+      cStat.channels[ch] = (cStat.channels[ch] || 0) + 1;
+
+      bucket.entries.push({
+        id: r.id,
+        lead_id: r.lead_id,
+        business_name: r.business_name || `Lead #${r.lead_id}`,
+        city: r.city || '',
+        category: r.category || '',
+        channel: ch,
+        title: r.title || `Outreach via ${ch}`,
+        details: r.details || '',
+        campaign_id: r.campaign_id || null,
+        campaign_name: campName,
+        created_at: r.created_at
+      });
+    }
+
+    for (const r of allStageMilestones) {
+      const day = r.local_day || todayStr;
+      if (!dayMap.has(day) && day !== todayStr) continue;
+      const bucket = ensureDay(day);
+      if (isRepliedRow(r)) bucket.repliedCount++;
+      if (isWonRow(r)) bucket.wonCount++;
+    }
+
+    // Calculate consecutive-day streak ending today (or yesterday if none sent yet today)
+    let streakDays = 0;
+    const cursor = new Date(todayDate);
+    if (!activeDaySet.has(todayStr)) {
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    while (activeDaySet.has(localDateKey(cursor))) {
+      streakDays++;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+
+    const formatBucket = (b) => ({
+      date: b.date,
+      totalSent: b.totalSent,
+      uniqueLeads: b.leadIds.size,
+      repliedCount: b.repliedCount,
+      wonCount: b.wonCount,
+      byChannel: b.byChannel,
+      byCampaign: Array.from(b.campaignMap.values()).sort((a, x) => x.count - a.count),
+      entries: b.entries
+    });
+
+    const todayBucket = dayMap.has(todayStr)
+      ? formatBucket(dayMap.get(todayStr))
+      : {
+          date: todayStr,
+          totalSent: 0,
+          uniqueLeads: 0,
+          repliedCount: 0,
+          wonCount: 0,
+          byChannel: { whatsapp: 0, email: 0, instagram: 0, facebook: 0, linkedin: 0, phone: 0, other: 0 },
+          byCampaign: [],
+          entries: []
+        };
+
+    // 14-day chart series (oldest -> newest)
+    const chartDays = [];
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(todayDate);
+      d.setDate(d.getDate() - i);
+      const key = localDateKey(d);
+      const b = dayMap.get(key);
+      chartDays.push({
+        date: key,
+        label: d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        totalSent: b ? b.totalSent : 0,
+        byChannel: b ? b.byChannel : { whatsapp: 0, email: 0, instagram: 0, facebook: 0, linkedin: 0, phone: 0, other: 0 }
+      });
+    }
+
+    // Daily history list within window (newest first, only days with outreach)
+    const dailyHistory = Array.from(dayMap.values())
+      .filter(b => b.totalSent > 0 && (!windowCutoffStr || b.date >= windowCutoffStr))
+      .sort((a, b) => (a.date < b.date ? 1 : -1))
+      .map(formatBucket);
+
+    // Campaigns list for filter dropdown
+    let campaignsList = [];
+    try {
+      campaignsList = db.prepare('SELECT id, name, niche, location FROM campaigns ORDER BY id DESC').all();
+    } catch {}
+
+    return {
+      today: todayBucket,
+      summary: {
+        todayTotal,
+        weekTotal,
+        monthTotal,
+        allTimeTotal: allOutreach.length,
+        streakDays
+      },
+      chartDays,
+      dailyHistory,
+      campaigns: campaignsList
+    };
   }
 
   static getAllActivities({ limit = 100, channel = null, search = '' } = {}) {
@@ -1148,6 +1430,73 @@ class Lead {
       `).run();
       return { count: info.changes };
     }
+  }
+
+  /**
+   * Smart Reply Lookup: finds leads by normalized phone digits (any format or last 6-10 digits),
+   * email, social handle/URL, or business name across all campaigns.
+   */
+  static lookup(rawQuery, limit = 10) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return [];
+    const cappedLimit = Math.max(1, Math.min(25, parseInt(limit, 10) || 10));
+    const digits = q.replace(/\D/g, '');
+    const cleanText = q.replace(/^@/, '').trim().toLowerCase();
+    const stripPhoneSql = (col) => `replace(replace(replace(replace(replace(replace(COALESCE(${col}, ''), ' ', ''), '-', ''), '(', ''), ')', ''), '+', ''), '.', '')`;
+
+    const whereParts = [];
+    const params = [];
+
+    if (digits.length >= 6) {
+      const tail = digits.slice(-Math.min(digits.length, 9));
+      const digitLike = `%${tail}%`;
+      whereParts.push(
+        `${stripPhoneSql('l.phone')} LIKE ?`,
+        `${stripPhoneSql('l.phone_e164')} LIKE ?`,
+        `EXISTS (SELECT 1 FROM contacts c2 WHERE c2.lead_id = l.id AND ${stripPhoneSql('c2.whatsapp')} LIKE ?)`
+      );
+      params.push(digitLike, digitLike, digitLike);
+    }
+
+    if (cleanText.length >= 2) {
+      const textLike = `%${cleanText}%`;
+      whereParts.push(
+        `LOWER(COALESCE(l.business_name, '')) LIKE ?`,
+        `LOWER(COALESCE(l.instagram_url, '')) LIKE ?`,
+        `LOWER(COALESCE(l.facebook_url, '')) LIKE ?`,
+        `LOWER(COALESCE(l.social_profiles, '')) LIKE ?`,
+        `LOWER(COALESCE(l.city, '')) LIKE ?`,
+        `EXISTS (SELECT 1 FROM contacts c3 WHERE c3.lead_id = l.id AND LOWER(COALESCE(c3.email, '')) LIKE ?)`
+      );
+      params.push(textLike, textLike, textLike, textLike, textLike, textLike);
+    }
+
+    if (whereParts.length === 0) return [];
+
+    const sql = `
+      SELECT
+        l.id, l.business_name, l.category, l.city, l.address,
+        l.phone, l.phone_e164, l.website, l.has_no_website,
+        l.rating, l.reviews_count, l.status, l.sequence_step,
+        l.contacted_at, l.follow_up_at, l.last_contact_channel,
+        l.preview_url, l.preview_opens, l.business_id,
+        l.campaign_id, l.tags, l.notes, l.is_interested,
+        l.instagram_url, l.facebook_url,
+        camp.name AS campaign_name,
+        (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY id ASC LIMIT 1) AS email,
+        (SELECT whatsapp FROM contacts WHERE lead_id = l.id AND whatsapp IS NOT NULL AND whatsapp != '' ORDER BY id ASC LIMIT 1) AS whatsapp
+      FROM leads l
+      LEFT JOIN campaigns camp ON camp.id = l.campaign_id
+      WHERE COALESCE(l.is_test, 0) = 0
+        AND (${whereParts.join(' OR ')})
+      ORDER BY
+        CASE WHEN l.contacted_at IS NOT NULL THEN 0 ELSE 1 END,
+        l.updated_at DESC,
+        l.id DESC
+      LIMIT ?
+    `;
+
+    return db.prepare(sql).all(...params, cappedLimit);
   }
 }
 

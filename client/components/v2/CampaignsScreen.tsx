@@ -3,7 +3,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuarry } from '@/context/QuarryContext';
 import { ComboInput, ComboOption } from './ComboInput';
-import { PRESET_CITIES, PRESET_NICHES } from '@/constants/presets';
+import {
+  PRESET_CITIES,
+  PRESET_NICHES,
+  PRESET_COUNTRIES,
+  COUNTRY_CITIES,
+  formatCampaignLocation,
+  normalizeNicheFolder
+} from '@/constants/presets';
 import {
   Plus,
   Target,
@@ -19,6 +26,9 @@ import {
   ExternalLink,
   ChevronDown,
   ChevronUp,
+  CalendarDays,
+  FolderOpen,
+  Folder,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -49,6 +59,7 @@ interface CampaignItem {
 interface CampaignsScreenProps {
   onGoToDiscover: () => void;
   onOpenCampaignProspects: () => void;
+  onOpenActivity?: () => void;
   onBulkResearch: (ids: Array<string | number>) => void;
   onBulkOutreach: () => void;
 }
@@ -56,6 +67,7 @@ interface CampaignsScreenProps {
 export function CampaignsScreen({
   onGoToDiscover,
   onOpenCampaignProspects,
+  onOpenActivity,
   onBulkResearch,
   onBulkOutreach,
 }: CampaignsScreenProps) {
@@ -81,6 +93,7 @@ export function CampaignsScreen({
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
   const [niche, setNiche] = useState('');
+  const [country, setCountry] = useState('');
   const [location, setLocation] = useState('');
   const [channel, setChannel] = useState<'whatsapp' | 'email'>('whatsapp');
   const [goalCount, setGoalCount] = useState('25');
@@ -89,6 +102,99 @@ export function CampaignsScreen({
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deleteWithLeads, setDeleteWithLeads] = useState(true);
+  const [todaySummary, setTodaySummary] = useState<{ totalSent: number; campaignCount: number } | null>(null);
+  const [activeNicheTab, setActiveNicheTab] = useState<string>('all');
+  const [campaignSearch, setCampaignSearch] = useState<string>('');
+  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+
+  const nicheFolders = useMemo(() => {
+    const map = new Map<string, {
+      niche: string;
+      items: CampaignItem[];
+      totalLeads: number;
+      noWebsiteLeads: number;
+      contactedLeads: number;
+      wonLeads: number;
+      hasActive: boolean;
+    }>();
+
+    for (const c of campaigns) {
+      const folder = normalizeNicheFolder(c.niche);
+      if (!map.has(folder)) {
+        map.set(folder, {
+          niche: folder,
+          items: [],
+          totalLeads: 0,
+          noWebsiteLeads: 0,
+          contactedLeads: 0,
+          wonLeads: 0,
+          hasActive: false
+        });
+      }
+      const g = map.get(folder)!;
+      g.items.push(c);
+      g.totalLeads += Number(c.stats?.total_leads) || 0;
+      g.noWebsiteLeads += Number(c.stats?.no_website_leads) || 0;
+      g.contactedLeads += Number(c.stats?.contacted_leads) || 0;
+      g.wonLeads += Number(c.stats?.won_leads) || 0;
+      if (activeCampaignId === c.id) g.hasActive = true;
+    }
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+      if (b.items.length !== a.items.length) return b.items.length - a.items.length;
+      return a.niche.localeCompare(b.niche);
+    });
+  }, [campaigns, activeCampaignId]);
+
+  const visibleFolders = useMemo(() => {
+    const q = campaignSearch.trim().toLowerCase();
+    return nicheFolders
+      .filter(f => activeNicheTab === 'all' || f.niche === activeNicheTab)
+      .map(f => ({
+        ...f,
+        items: q
+          ? f.items.filter(c =>
+              `${c.name} ${c.location} ${c.niche}`.toLowerCase().includes(q)
+            )
+          : f.items
+      }))
+      .filter(f => f.items.length > 0);
+  }, [nicheFolders, activeNicheTab, campaignSearch]);
+
+  const openCreateForNiche = (prefillNiche?: string) => {
+    if (prefillNiche) {
+      setNiche(prefillNiche);
+      setNameTouched(false);
+      setShowCreate(true);
+    } else if (!showCreate && activeNicheTab !== 'all') {
+      setNiche(activeNicheTab);
+      setNameTouched(false);
+      setShowCreate(true);
+    } else {
+      setShowCreate(v => !v);
+    }
+  };
+
+  const toggleFolder = (folderName: string) => {
+    setCollapsedFolders(prev => ({ ...prev, [folderName]: !prev[folderName] }));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/leads/outreach-history?days=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!cancelled && d?.success && d?.today) {
+          setTodaySummary({
+            totalSent: Number(d.today.totalSent) || 0,
+            campaignCount: Array.isArray(d.today.byCampaign) ? d.today.byCampaign.length : 0
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [campaigns.length]);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [campaignLeadsMap, setCampaignLeadsMap] = useState<Record<number, any[]>>({});
 
@@ -156,9 +262,27 @@ export function CampaignsScreen({
     return list;
   }, [templateNiches]);
 
+  const countryOptions = useMemo<ComboOption[]>(
+    () => PRESET_COUNTRIES.map(c => ({ value: c })),
+    []
+  );
+
   const cityOptions = useMemo<ComboOption[]>(() => {
     const seen = new Set<string>();
     const list: ComboOption[] = [];
+    const countryMatch = PRESET_COUNTRIES.find(
+      c => c.toLowerCase() === country.trim().toLowerCase()
+    );
+    const prioritizedCities = countryMatch ? (COUNTRY_CITIES[countryMatch] || []) : [];
+
+    for (const item of prioritizedCities) {
+      const clean = item.trim();
+      const key = clean.toLowerCase();
+      if (!clean || seen.has(key)) continue;
+      seen.add(key);
+      list.push({ value: clean, badge: countryMatch });
+    }
+
     const leadCities = leads.map((l: any) => l.city).filter(Boolean) as string[];
     for (const item of [...searchHistory, ...leadCities, ...PRESET_CITIES]) {
       const clean = String(item || '').trim();
@@ -169,7 +293,7 @@ export function CampaignsScreen({
       list.push({ value: clean });
     }
     return list;
-  }, [searchHistory, leads]);
+  }, [country, searchHistory, leads]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,6 +301,7 @@ export function CampaignsScreen({
       toast.error('Campaign name is required');
       return;
     }
+    const combinedLocation = formatCampaignLocation(location, country);
     setCreating(true);
     try {
       const res = await fetch('/api/campaigns', {
@@ -185,7 +310,7 @@ export function CampaignsScreen({
         body: JSON.stringify({
           name: name.trim(),
           niche: niche.trim(),
-          location: location.trim(),
+          location: combinedLocation,
           channel,
           goal_count: Number(goalCount) || 25,
         }),
@@ -196,9 +321,15 @@ export function CampaignsScreen({
       setActiveCampaignId(data.campaign.id);
       if (data.campaign.niche) setCategory(data.campaign.niche);
       if (data.campaign.location) setRegionInput(data.campaign.location);
+      const createdFolder = normalizeNicheFolder(data.campaign.niche);
+      setCollapsedFolders(prev => ({ ...prev, [createdFolder]: false }));
+      if (activeNicheTab !== 'all' && activeNicheTab !== createdFolder) {
+        setActiveNicheTab(createdFolder);
+      }
       setName('');
       setNameTouched(false);
       setNiche('');
+      setCountry('');
       setLocation('');
       setShowCreate(false);
       await Promise.all([loadCampaigns(), refreshCampaigns()]);
@@ -295,12 +426,12 @@ export function CampaignsScreen({
         return;
       }
       const mapped = cLeads.map((l: any) => leads.find(x => String(x.id) === String(l.id)) || l);
-      const missingCount = mapped.filter((l: any) => !l.preview_url).length;
+      const missingCount = mapped.filter((l: any) => !l.preview_url || !l.notion_page_id).length;
       if (missingCount === 0) {
-        toast.success(`All ${mapped.length} leads in "${c.name}" already have preview links.`);
+        toast.success(`All ${mapped.length} leads in "${c.name}" are already synced to Notion.`);
         return;
       }
-      toast.info(`Generating ${missingCount} preview links in the background...`);
+      toast.info(`Syncing ${missingCount} preview links to Notion in the background...`);
       const res = await bulkSyncPreviews(mapped, c.niche || undefined, {
         label: `Previews: ${c.name}`,
         onChunk: () => { loadCampaigns(); },
@@ -308,10 +439,12 @@ export function CampaignsScreen({
       if (res.error) {
         toast.error(res.error);
       } else if (res.cancelled) {
-        toast.info(`Stopped: generated ${res.generatedCount} preview links.`);
+        toast.info(`Stopped: generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion).`);
+      } else if (res.generatedCount > 0 && res.syncedCount === 0) {
+        toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so preview links load real client details.');
       } else {
-        const skippedMsg = res.skippedCount ? ` (${res.skippedCount} already ready)` : '';
-        toast.success(`Generated ${res.generatedCount} preview links${skippedMsg}`);
+        const skippedMsg = res.skippedCount ? ` (${res.skippedCount} already synced)` : '';
+        toast.success(`Synced ${res.syncedCount} / ${res.generatedCount} preview links to Notion${skippedMsg}`);
       }
       await loadCampaigns();
     } catch (err: any) {
@@ -382,20 +515,36 @@ export function CampaignsScreen({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowCreate(v => !v)}
-          className="q-cta h-8 px-3.5 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{showCreate ? 'Close' : 'New Campaign'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenActivity && (
+            <button
+              type="button"
+              onClick={onOpenActivity}
+              className="q-btn h-8 px-3 rounded-[7px] text-xs font-medium inline-flex items-center gap-1.5"
+              title="View full day-by-day outreach history across all campaigns and channels"
+            >
+              <CalendarDays className="w-3.5 h-3.5" style={{ color: 'var(--q-ok)' }} />
+              <span>
+                Today: <strong style={{ color: 'var(--q-ok)' }}>{todaySummary?.totalSent ?? 0}</strong> sent
+                {todaySummary && todaySummary.campaignCount > 0 ? ` (${todaySummary.campaignCount} ${todaySummary.campaignCount === 1 ? 'campaign' : 'campaigns'})` : ''}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => openCreateForNiche()}
+            className="q-cta h-8 px-3.5 rounded-[7px] text-xs font-semibold flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{showCreate ? 'Close' : (activeNicheTab !== 'all' ? `New ${activeNicheTab} Campaign` : 'New Campaign')}</span>
+          </button>
+        </div>
       </div>
 
       {/* Create Form */}
       {showCreate && (
         <form onSubmit={handleCreate} className="q-card rounded-[10px] p-5 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-3">
             <div>
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--q-muted)' }}>
                 Campaign Name
@@ -427,13 +576,25 @@ export function CampaignsScreen({
             </div>
             <div>
               <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--q-muted)' }}>
+                Target Country
+              </label>
+              <ComboInput
+                value={country}
+                onChange={setCountry}
+                options={countryOptions}
+                placeholder="Pick or type country (e.g. United Kingdom)"
+                ariaLabel="Target Country"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium mb-1" style={{ color: 'var(--q-muted)' }}>
                 Target City / Region
               </label>
               <ComboInput
                 value={location}
                 onChange={setLocation}
                 options={cityOptions}
-                placeholder="Pick or type city (e.g. Dubai, UAE)"
+                placeholder={country ? `Pick city in ${country}` : 'Pick or type city (e.g. Manchester)'}
                 ariaLabel="Target City or Region"
               />
             </div>
@@ -479,10 +640,113 @@ export function CampaignsScreen({
         </form>
       )}
 
-      {/* Campaign List */}
+      {/* Niche Folder Tabs + Search */}
+      {campaigns.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveNicheTab('all')}
+              className={`h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                activeNicheTab === 'all' ? 'q-cta' : 'q-btn'
+              }`}
+            >
+              <span>All Niches ({campaigns.length})</span>
+            </button>
+            {nicheFolders.map(folder => {
+              const isSelected = activeNicheTab === folder.niche;
+              return (
+                <button
+                  key={folder.niche}
+                  type="button"
+                  onClick={() => setActiveNicheTab(folder.niche)}
+                  className={`h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                    isSelected ? 'q-cta' : 'q-btn'
+                  }`}
+                >
+                  <Folder className="w-3 h-3" />
+                  <span>{folder.niche} ({folder.items.length})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--q-muted)' }} />
+            <input
+              type="text"
+              value={campaignSearch}
+              onChange={(e) => setCampaignSearch(e.target.value)}
+              placeholder="Search campaigns or cities..."
+              className="q-input h-8 pl-8 pr-3 rounded-[8px] text-xs w-56 outline-none"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Niche-Grouped Campaign Folders */}
       {campaigns.length > 0 ? (
-        <div className="space-y-4">
-          {campaigns.map(c => {
+        visibleFolders.length > 0 ? (
+          <div className="space-y-5">
+            {visibleFolders.map(folder => {
+              const isCollapsed = activeNicheTab === 'all' && Boolean(collapsedFolders[folder.niche]);
+              return (
+                <div key={folder.niche} className="space-y-3">
+                  {/* Folder Header Bar */}
+                  <div
+                    className="px-4 py-2.5 rounded-xl flex flex-wrap items-center justify-between gap-2"
+                    style={{ backgroundColor: 'var(--q-surface)', border: '1px solid var(--q-border)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => activeNicheTab === 'all' && toggleFolder(folder.niche)}
+                      className="flex flex-wrap items-center gap-2.5 text-left min-w-0"
+                    >
+                      {isCollapsed ? (
+                        <Folder className="w-4 h-4 shrink-0" style={{ color: 'var(--q-ok)' }} />
+                      ) : (
+                        <FolderOpen className="w-4 h-4 shrink-0" style={{ color: 'var(--q-ok)' }} />
+                      )}
+                      <span className="text-sm font-bold tracking-tight" style={{ color: 'var(--q-ink)' }}>
+                        {folder.niche}
+                      </span>
+                      <span
+                        className="text-[11px] font-mono px-2 py-0.5 rounded-full"
+                        style={{ backgroundColor: 'var(--q-card)', border: '1px solid var(--q-border)', color: 'var(--q-muted)' }}
+                      >
+                        {folder.items.length} {folder.items.length === 1 ? 'campaign' : 'campaigns'}
+                      </span>
+                      <span className="text-xs hidden sm:inline" style={{ color: 'var(--q-muted)' }}>
+                        {folder.totalLeads} leads · {folder.noWebsiteLeads} no website · {folder.contactedLeads} contacted · {folder.wonLeads} won
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openCreateForNiche(folder.niche)}
+                        className="q-btn h-7 px-2.5 rounded-[7px] text-[11px] font-semibold inline-flex items-center gap-1"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>New {folder.niche} Campaign</span>
+                      </button>
+                      {activeNicheTab === 'all' && (
+                        <button
+                          type="button"
+                          onClick={() => toggleFolder(folder.niche)}
+                          className="q-btn h-7 w-7 rounded-[7px] flex items-center justify-center"
+                          title={isCollapsed ? `Expand ${folder.niche} folder` : `Collapse ${folder.niche} folder`}
+                        >
+                          {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Campaigns inside this Niche Folder */}
+                  {!isCollapsed && (
+                    <div className="space-y-3.5 pl-0 sm:pl-3">
+                      {folder.items.map(c => {
             const isActive = activeCampaignId === c.id;
             const s = c.stats;
             const pct = Math.min(100, Math.round(((s.total_leads || 0) / Math.max(1, c.goal_count || 25)) * 100));
@@ -764,9 +1028,28 @@ export function CampaignsScreen({
                   </div>
                 )}
               </div>
-            );
-          })}
-        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="q-card rounded-[10px] p-8 text-center space-y-2">
+            <div className="text-sm font-semibold" style={{ color: 'var(--q-ink)' }}>
+              No campaigns match &ldquo;{campaignSearch}&rdquo;
+            </div>
+            <button
+              type="button"
+              onClick={() => { setCampaignSearch(''); setActiveNicheTab('all'); }}
+              className="q-btn h-7 px-3 rounded-[7px] text-xs font-medium"
+            >
+              Show all campaigns
+            </button>
+          </div>
+        )
       ) : (
         <div className="q-card rounded-[10px] p-10 text-center space-y-3">
           <Target className="w-7 h-7 mx-auto" style={{ color: 'var(--q-muted)' }} />

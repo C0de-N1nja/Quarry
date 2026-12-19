@@ -19,27 +19,27 @@ const DEFAULT_CHANNEL_TEMPLATES = {
   whatsapp: {
     channel: 'whatsapp',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}}, quick question regarding {{CATEGORY}} in {{CITY}}.\n\nI noticed your strong {{RATING}} rating on Google Maps ({{REVIEWS}} reviews), so we drafted a working website preview specifically for {{BUSINESS_NAME}}:\n{{PREVIEW_URL}}\n\nWould you be open to taking a quick 2-minute look?`
+    body: `Hey {{BUSINESS_NAME}} team, I noticed you have {{RATING}}★ in {{CITY}} but your online presence is missing fast booking triggers, so ready-to-book local customers are going to competitors every week. I already built a working preview for you here: {{PREVIEW_URL}} - I can help you launch it if you want.`
   },
   email: {
     channel: 'email',
-    subject: 'Quick website preview for {{BUSINESS_NAME}} ({{CITY}})',
-    body: `Hi {{BUSINESS_NAME}} Team,\n\nI came across your Google Maps profile for {{CATEGORY}} in {{CITY}} ({{RATING}} rating across {{REVIEWS}} reviews).\n\nWe put together an interactive website preview tailored specifically to {{BUSINESS_NAME}} so you can capture more direct quote and appointment requests:\n{{PREVIEW_URL}}\n\nWould you be open to a quick 2-minute look this week?\n\nBest regards,\nQuarry Outreach Team`
+    subject: 'Missing local bookings for {{BUSINESS_NAME}} ({{CITY}})',
+    body: `Hey {{BUSINESS_NAME}} team,\n\nI noticed you have {{RATING}}★ across {{REVIEWS}} Google reviews in {{CITY}}, but your online presence is leaving ready-to-book local customers on the table every month.\n\nI already put together a faster, conversion-ready preview for {{BUSINESS_NAME}} here:\n{{PREVIEW_URL}}\n\nI can help you get this live if you want.`
   },
   instagram: {
     channel: 'instagram',
     subject: '',
-    body: `Hey {{BUSINESS_NAME}}! Love your work in {{CITY}}. We put together a quick custom website preview for your business here: {{PREVIEW_URL}} — mind if I send over a 60-sec walkthrough?`
+    body: `Hey {{BUSINESS_NAME}}! Saw your {{RATING}}★ reviews in {{CITY}}, but customers searching Google are slipping to competitors without a fast booking site. Built a quick preview for you here: {{PREVIEW_URL}} - I can help you launch it if you want.`
   },
   facebook: {
     channel: 'facebook',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}} team! Saw your great reviews in {{CITY}} and built a custom website concept for your business so local customers can book directly: {{PREVIEW_URL}} — let me know what you think!`
+    body: `Hey {{BUSINESS_NAME}} team! Saw your {{RATING}}★ reviews in {{CITY}}, but local customers searching online are missing a fast way to book with you. I put together a live preview here: {{PREVIEW_URL}} - I can help you fix that if you want.`
   },
   linkedin: {
     channel: 'linkedin',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}} team — noticed your strong local reputation for {{CATEGORY}} in {{CITY}}. We drafted a tailored website preview for your practice/business: {{PREVIEW_URL}}. Happy to share the details if this is on your radar.`
+    body: `Hi {{BUSINESS_NAME}} team, noticed your strong {{RATING}}★ reputation in {{CITY}}, but high-intent local searchers are bouncing to competitors without a conversion-ready site. I built a tailored preview here: {{PREVIEW_URL}} - happy to help you launch it if you want.`
   }
 };
 

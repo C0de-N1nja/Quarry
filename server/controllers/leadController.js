@@ -129,8 +129,14 @@ class LeadController {
       const id = req.params.id;
       const Setting = require('../models/Setting');
       const settingDays = parseInt(Setting.get('default_follow_up_days', Setting.get('followup_days', 3)), 10) || 3;
-      const { days = settingDays, followUpDate, note, channel } = req.body || {};
-      const updated = Lead.markContacted(id, { days: days || settingDays, followUpDate, note, channel });
+      const { days, followUpDate, note, channel, touchStep } = req.body || {};
+      const updated = Lead.markContacted(id, {
+        days: days !== undefined ? days : settingDays,
+        followUpDate,
+        note,
+        channel,
+        touchStep
+      });
       if (!updated) return res.status(404).json({ success: false, error: 'Lead not found' });
       res.json({ success: true, lead: updated });
     } catch (err) {
@@ -177,6 +183,16 @@ class LeadController {
       const { limit = 100, channel, search } = req.query;
       const activities = Lead.getAllActivities({ limit, channel, search });
       res.json({ success: true, activities });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async getOutreachHistory(req, res) {
+    try {
+      const { days = 30, channel = 'all', campaignId = 'all' } = req.query;
+      const history = Lead.getOutreachHistory({ days, channel, campaignId });
+      res.json({ success: true, ...history });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }
@@ -582,6 +598,20 @@ class LeadController {
         success: true,
         audit
       });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async lookupLeads(req, res) {
+    try {
+      const q = String(req.query.q || '').trim();
+      const limit = Math.max(1, Math.min(25, parseInt(req.query.limit, 10) || 10));
+      if (!q) {
+        return res.json({ success: true, leads: [] });
+      }
+      const leads = Lead.lookup(q, limit);
+      res.json({ success: true, count: leads.length, leads });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
     }

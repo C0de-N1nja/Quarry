@@ -135,20 +135,41 @@ class Campaign {
     return runDelete();
   }
 
-  static assignLeads(campaignId, leadIds = []) {
+  static assignLeads(campaignId, leadIds = [], { onlyUnassigned = false } = {}) {
     const cleanIds = Array.isArray(leadIds) ? leadIds.map(id => Number(id)).filter(Boolean) : [];
     if (cleanIds.length === 0) return { assigned: 0 };
     const placeholders = cleanIds.map(() => '?').join(', ');
-    const info = db.prepare(`UPDATE leads SET campaign_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(campaignId, ...cleanIds);
-    db.prepare('UPDATE campaigns SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(campaignId);
+    const extraWhere = onlyUnassigned ? ' AND campaign_id IS NULL' : '';
+    const info = db.prepare(`UPDATE leads SET campaign_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})${extraWhere}`).run(campaignId, ...cleanIds);
+    if ((info.changes || 0) > 0) {
+      db.prepare('UPDATE campaigns SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(campaignId);
+    }
     return { assigned: info.changes || 0 };
   }
 
-  static autoAssignMatching(campaignId, { niche = '', location = '', limit = 50 } = {}) {
+  static findMatchingCampaign(keyword = '', location = '') {
+    const kwRaw = String(keyword || '').trim().toLowerCase();
+    const kwStem = kwRaw.length > 4 && kwRaw.endsWith('s') && !kwRaw.endsWith('ss') ? kwRaw.slice(0, -1) : kwRaw;
+    const cityToken = String(location || '').split(/,|\s+-\s*|\s*-\s+/)[0].trim().toLowerCase();
+    if (!kwStem || !cityToken) return null;
+
+    const rows = db.prepare('SELECT * FROM campaigns ORDER BY updated_at DESC, id DESC').all();
+    return rows.find(c => {
+      const cNicheRaw = String(c.niche || '').trim().toLowerCase();
+      const cNicheStem = cNicheRaw.length > 4 && cNicheRaw.endsWith('s') && !cNicheRaw.endsWith('ss') ? cNicheRaw.slice(0, -1) : cNicheRaw;
+      const cCity = String(c.location || '').split(/,|\s+-\s*|\s*-\s+/)[0].trim().toLowerCase();
+      const nicheMatch = cNicheStem && (cNicheStem === kwStem || cNicheStem.includes(kwStem) || kwStem.includes(cNicheStem));
+      const cityMatch = cCity && cCity === cityToken;
+      return nicheMatch && cityMatch;
+    }) || null;
+  }
+
+  static autoAssignMatching(campaignId, { niche = '', location = '', limit = 500 } = {}) {
     const campaign = this.findById(campaignId);
     if (!campaign) throw new Error('Campaign not found');
-    const kw = String(niche || campaign.niche || '').trim().toLowerCase();
-    const loc = String(location || campaign.location || '').split(',')[0].trim().toLowerCase();
+    const kwRaw = String(niche || campaign.niche || '').trim().toLowerCase();
+    const kw = kwRaw.length > 4 && kwRaw.endsWith('s') && !kwRaw.endsWith('ss') ? kwRaw.slice(0, -1) : kwRaw;
+    const loc = String(location || campaign.location || '').split(/,|\s+-\s*|\s*-\s+/)[0].trim().toLowerCase();
 
     const conditions = ['COALESCE(is_test, 0) = 0'];
     const params = [];
@@ -166,7 +187,7 @@ class Campaign {
       WHERE ${conditions.join(' AND ')}
       ORDER BY id DESC
       LIMIT ?
-    `).all(...params, Math.max(1, parseInt(limit, 10) || 50));
+    `).all(...params, Math.max(1, parseInt(limit, 10) || 500));
 
     return this.assignLeads(campaignId, rows.map(r => r.id));
   }

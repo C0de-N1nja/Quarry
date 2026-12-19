@@ -51,7 +51,7 @@ router.post('/bulk-sync-preview', async (req, res) => {
 
     const token = getRequestNotionKey(req);
     const results = [];
-    const CONCURRENCY = 3;
+    const CONCURRENCY = 2;
 
     for (let i = 0; i < leads.length; i += CONCURRENCY) {
       const chunk = leads.slice(i, i + CONCURRENCY);
@@ -82,13 +82,20 @@ router.post('/bulk-sync-preview', async (req, res) => {
         })
       );
       results.push(...chunkResults);
+      // Gentle pacing between chunks to stay comfortably inside Notion's 3 req/sec limit
+      if (i + CONCURRENCY < leads.length) {
+        await new Promise(r => setTimeout(r, 350));
+      }
     }
 
+    const failedResults = results.filter(r => !r.success);
     res.json({
       success: true,
       total: leads.length,
       syncedCount: results.filter(r => r.synced).length,
       generatedCount: results.filter(r => r.previewUrl).length,
+      failedCount: failedResults.length,
+      failedLeads: failedResults.map(r => ({ id: r.id, business_name: r.business_name, error: r.error })),
       results
     });
   } catch (err) {

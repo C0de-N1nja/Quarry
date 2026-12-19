@@ -8,6 +8,7 @@ import { ProspectsScreen } from './ProspectsScreen';
 import { FindDetailsScreen } from './FindDetailsScreen';
 import { OutreachScreen } from './OutreachScreen';
 import { PipelineScreen } from './PipelineScreen';
+import { ActivityScreen } from './ActivityScreen';
 import { CampaignsScreen } from './CampaignsScreen';
 import { TemplatesScreen } from './TemplatesScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -28,10 +29,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ArrowLeft,
-  ArrowRight
+  ArrowRight,
+  CalendarDays
 } from 'lucide-react';
 
-type ScreenId = 'campaigns' | 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'templates' | 'settings';
+type ScreenId = 'campaigns' | 'discover' | 'prospects' | 'research' | 'outreach' | 'pipeline' | 'activity' | 'templates' | 'settings';
 
 const SCREEN_LABELS: Record<ScreenId, string> = {
   campaigns: 'Campaigns',
@@ -40,6 +42,7 @@ const SCREEN_LABELS: Record<ScreenId, string> = {
   research: 'Find business details',
   outreach: 'Outreach',
   pipeline: 'Deals pipeline',
+  activity: 'Daily history',
   templates: 'Templates',
   settings: 'Settings'
 };
@@ -62,6 +65,20 @@ export function QuarryShell() {
   const [inspectedLeadId, setInspectedLeadId] = useState<string | number | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [todaySentCount, setTodaySentCount] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/leads/outreach-history?days=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!cancelled && d?.success && typeof d?.summary?.todayTotal === 'number') {
+          setTodaySentCount(d.summary.todayTotal);
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [leads, screen]);
 
   type NavEntry = { screen: ScreenId; leadId: string | number | null };
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ screen: 'discover', leadId: null }]);
@@ -191,8 +208,19 @@ export function QuarryShell() {
       }
     };
     window.addEventListener('keydown', onAltNav);
-    return () => window.removeEventListener('keydown', onAltNav);
-  }, [goBack, goForward]);
+    const onQuarryNav = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail || !detail.screen) return;
+      if (detail.screen in SCREEN_LABELS) {
+        navigateTo(detail.screen as ScreenId, detail.leadId ?? null);
+      }
+    };
+    window.addEventListener('quarry:navigate', onQuarryNav);
+    return () => {
+      window.removeEventListener('keydown', onAltNav);
+      window.removeEventListener('quarry:navigate', onQuarryNav);
+    };
+  }, [goBack, goForward, navigateTo]);
 
   // Restore saved sidebar state after mount (avoids SSR hydration mismatch)
   useEffect(() => {
@@ -285,7 +313,8 @@ export function QuarryShell() {
             { id: 'prospects', label: 'Prospects', icon: Users, count: prospectsCount },
             { id: 'research', label: 'Find details', icon: Radar, count: queueCount > 0 ? queueCount : undefined },
             { id: 'outreach', label: 'Outreach', icon: Send, count: queueCount > 0 ? queueCount : undefined },
-            { id: 'pipeline', label: 'Deals', icon: Kanban, count: activeDealsCount }
+            { id: 'pipeline', label: 'Deals', icon: Kanban, count: activeDealsCount },
+            { id: 'activity', label: 'Daily history', icon: CalendarDays, count: todaySentCount > 0 ? todaySentCount : undefined }
           ].map(item => {
             const Icon = item.icon;
             const active = screen === item.id;
@@ -495,6 +524,7 @@ export function QuarryShell() {
                 <CampaignsScreen
                   onGoToDiscover={() => navigateTo('discover', null)}
                   onOpenCampaignProspects={() => navigateTo('prospects', null)}
+                  onOpenActivity={() => navigateTo('activity', null)}
                   onBulkResearch={(ids) => {
                     navigateTo('research', null);
                     runBatchOsint(ids, false);
@@ -527,8 +557,14 @@ export function QuarryShell() {
               {screen === 'research' && (
                 <FindDetailsScreen onGoToOutreach={() => navigateTo('outreach', null)} />
               )}
-              {screen === 'outreach' && <OutreachScreen onEditTemplates={() => navigateTo('templates', null)} />}
+              {screen === 'outreach' && (
+                <OutreachScreen
+                  onInspect={(b) => navigateTo('outreach', b.id)}
+                  onEditTemplates={() => navigateTo('templates', null)}
+                />
+              )}
               {screen === 'pipeline' && <PipelineScreen onInspect={(b) => navigateTo('pipeline', b.id)} />}
+              {screen === 'activity' && <ActivityScreen onInspectLeadId={(id) => navigateTo('activity', id)} />}
               {screen === 'templates' && <TemplatesScreen onUseTemplate={() => navigateTo('outreach', null)} />}
               {screen === 'settings' && <SettingsScreen />}
             </>
