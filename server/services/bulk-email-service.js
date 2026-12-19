@@ -2,6 +2,40 @@ const nodemailer = require('nodemailer');
 const db = require('../db/database');
 const templateRegistry = require('./template-registry-service');
 
+const BLOCKED_EMAIL_LOCAL_PARTS = new Set([
+  'example', 'test', 'testing', 'yourname', 'your-email', 'youremail', 'email',
+  'name', 'user', 'username', 'sample', 'demo', 'placeholder', 'someone',
+  'noreply', 'no-reply', 'no_reply', 'donotreply', 'do-not-reply', 'do_not_reply',
+  'mailer-daemon', 'postmaster', 'hostmaster', 'bounce', 'bounces', 'abuse', 'spam'
+]);
+
+const BLOCKED_EMAIL_DOMAINS = new Set([
+  'example.com', 'example.org', 'example.net', 'domain.com', 'yourdomain.com',
+  'email.com', 'test.com', 'mysite.com', 'company.com', 'website.com',
+  'localhost', 'wixpress.com', 'sentry.io', 'sentry-next.wixpress.com',
+  'wordpress.org', 'w3.org', 'schema.org', 'gravatar.com', 'cloudflare.com',
+  'google.com', 'facebook.com', 'instagram.com', 'twitter.com', 'linkedin.com'
+]);
+
+function getJunkEmailReason(rawEmail) {
+  const email = String(rawEmail || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return 'No valid email address on lead';
+  }
+  if (/\.(png|jpe?g|gif|svg|webp|ico|css|js|woff2?|ttf|map)$/i.test(email)) {
+    return `Skipped asset filename mistaken for email (${email})`;
+  }
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return 'Invalid email format';
+  if (BLOCKED_EMAIL_LOCAL_PARTS.has(local)) {
+    return `Skipped placeholder/no-reply email (${email}) to protect domain reputation`;
+  }
+  if (BLOCKED_EMAIL_DOMAINS.has(domain) || domain.endsWith('.wixpress.com') || domain.endsWith('.sentry.io') || domain.endsWith('.example.com')) {
+    return `Skipped junk/placeholder domain (${email}) to protect domain reputation`;
+  }
+  return null;
+}
+
 class BulkEmailService {
   /**
    * Returns SMTP configuration status without exposing credentials.
@@ -88,14 +122,15 @@ class BulkEmailService {
       const email = String(lead.email || '').trim();
       const rendered = templateRegistry.renderForLead('email', lead, override);
 
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      const junkReason = getJunkEmailReason(email);
+      if (junkReason) {
         skippedCount++;
         results.push({
           leadId: lead.id,
           businessName: lead.business_name,
           email: email || null,
           status: 'skipped',
-          reason: 'No valid email address on lead'
+          reason: junkReason
         });
         continue;
       }
