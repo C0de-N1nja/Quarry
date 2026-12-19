@@ -589,6 +589,108 @@ class LeadController {
     }
   }
 
+  async auditBulk(req, res) {
+    try {
+      const rawIds = Array.isArray(req.body?.leadIds) ? req.body.leadIds : [];
+      const leadIds = Array.from(new Set(rawIds.map(id => Number(id)).filter(id => Number.isFinite(id) && id > 0)));
+      if (leadIds.length === 0) {
+        return res.status(400).json({ success: false, error: 'leadIds array is required' });
+      }
+
+      const force = Boolean(req.body?.force);
+      const concurrency = Math.max(1, Math.min(12, Number(req.body?.concurrency) || 8));
+      const websiteAuditService = require('../services/website-audit-service');
+
+      let auditedCount = 0;
+      let weakCount = 0;
+      let healthyCount = 0;
+      let skippedNoWebsite = 0;
+      let alreadyAudited = 0;
+      let failedCount = 0;
+      const results = [];
+
+      const queue = [];
+      for (const id of leadIds) {
+        const lead = Lead.findById(id);
+        if (!lead) continue;
+        const hasNoWeb = lead.has_no_website === 1 || lead.has_no_website === true || !lead.website || !String(lead.website).trim();
+        if (hasNoWeb) {
+          skippedNoWebsite++;
+          continue;
+        }
+        if (!force && lead.audit_overall_score !== null && lead.audit_overall_score !== undefined) {
+          alreadyAudited++;
+          const isWeak = Number(lead.audit_overall_score) < 75 || Number(lead.audit_problems_count || 0) >= 2;
+          if (isWeak) weakCount++;
+          else healthyCount++;
+          results.push({
+            leadId: id,
+            businessName: lead.business_name,
+            website: lead.website,
+            overallScore: Number(lead.audit_overall_score),
+            problemsCount: Number(lead.audit_problems_count || 0),
+            isWeak,
+            cached: true
+          });
+          continue;
+        }
+        queue.push(lead);
+      }
+
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < queue.length) {
+          const lead = queue[cursor++];
+          try {
+            const audit = await websiteAuditService.auditWebsite(lead.website, lead.id, {
+              fast: true,
+              timeoutMs: 7000
+            });
+            auditedCount++;
+            const overallScore = Number(audit?.overall_score ?? 0);
+            const problemsCount = Number(audit?.audit_data?.problems_count ?? 0);
+            const isWeak = overallScore < 75 || problemsCount >= 2;
+            if (isWeak) weakCount++;
+            else healthyCount++;
+            results.push({
+              leadId: lead.id,
+              businessName: lead.business_name,
+              website: lead.website,
+              overallScore,
+              problemsCount,
+              isWeak,
+              cached: false
+            });
+          } catch (err) {
+            failedCount++;
+            results.push({
+              leadId: lead.id,
+              businessName: lead.business_name,
+              website: lead.website,
+              error: err.message
+            });
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, queue.length)) }, () => worker()));
+
+      res.json({
+        success: true,
+        total: leadIds.length,
+        auditedCount,
+        alreadyAudited,
+        weakCount,
+        healthyCount,
+        skippedNoWebsite,
+        failedCount,
+        results
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
   async getWebsiteAudit(req, res) {
     try {
       const id = req.params.id;

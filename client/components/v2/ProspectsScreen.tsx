@@ -36,7 +36,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
-  ChevronsRight
+  ChevronsRight,
+  ShieldAlert
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -51,6 +52,29 @@ const columnHelper = createColumnHelper<BusinessItem>();
 function initials(name: string) {
   const parts = (name || 'B').trim().split(/\s+/);
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || 'B';
+}
+
+function isLeadWeakWebsite(b: BusinessItem): boolean {
+  const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
+  if (hasNoWeb) return false;
+  const hasScore = b.audit_overall_score !== null && b.audit_overall_score !== undefined;
+  const hasProblems = b.audit_problems_count !== null && b.audit_problems_count !== undefined;
+  if (!hasScore && !hasProblems) return false;
+  return (hasScore && Number(b.audit_overall_score) < 75) || (hasProblems && Number(b.audit_problems_count) >= 2);
+}
+
+function getAuditIssueLabels(b: BusinessItem): string[] {
+  const labels: string[] = [];
+  if (b.sig_no_ssl === 'problem') labels.push('No SSL');
+  if (b.sig_not_mobile === 'problem') labels.push('Not mobile-friendly');
+  if (b.sig_no_booking === 'problem') labels.push('No online booking');
+  if (b.sig_no_form === 'problem') labels.push('No contact form');
+  if (b.sig_outdated === 'problem') labels.push('Outdated site');
+  if (b.sig_no_call === 'problem') labels.push('No click-to-call');
+  if (b.sig_diy_builder === 'problem') labels.push('DIY builder');
+  if (b.sig_ad_leaking === 'problem') labels.push('Ad spend leaking');
+  if (b.sig_blocks_ai === 'problem') labels.push('Blocks AI search');
+  return labels;
 }
 
 export function ProspectsScreen({
@@ -120,10 +144,11 @@ export function ProspectsScreen({
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [nicheFilter, setNicheFilter] = useState('all');
-  const [quickFilter, setQuickFilter] = useState<'all' | 'due_today' | 'replied' | 'clients' | 'starred' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened' | 'flagged'>('all');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'due_today' | 'replied' | 'clients' | 'starred' | 'no_website' | 'has_website' | 'weak_site' | 'has_email' | 'preview_live' | 'opened' | 'flagged'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 100 });
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
+  const [isAuditingBulk, setIsAuditingBulk] = useState(false);
   const [isAssigningBulk, setIsAssigningBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
   const didAutoSyncOpensRef = useRef(false);
@@ -172,6 +197,7 @@ export function ProspectsScreen({
       if (quickFilter === 'starred' && !b.is_interested) return false;
       if (quickFilter === 'no_website' && !hasNoWeb) return false;
       if (quickFilter === 'has_website' && hasNoWeb) return false;
+      if (quickFilter === 'weak_site' && !isLeadWeakWebsite(b)) return false;
       if (quickFilter === 'has_email' && !b.email) return false;
       if (quickFilter === 'preview_live' && !b.preview_url) return false;
       if (quickFilter === 'opened' && !(Number(b.preview_opens) > 0)) return false;
@@ -186,6 +212,7 @@ export function ProspectsScreen({
   const starredCount = allProspects.filter(b => Boolean(b.is_interested)).length;
   const noWebCount = allProspects.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const hasWebCount = allProspects.length - noWebCount;
+  const weakSiteCount = allProspects.filter(b => isLeadWeakWebsite(b)).length;
   const emailCount = allProspects.filter(b => Boolean(b.email)).length;
   const previewCount = allProspects.filter(b => Boolean(b.preview_url)).length;
   const openedCount = allProspects.filter(b => Number(b.preview_opens) > 0).length;
@@ -231,6 +258,40 @@ export function ProspectsScreen({
       toast.info(`Stopped: generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion).`);
     } else {
       toast.success(`Synced ${res.syncedCount} / ${res.generatedCount} preview links to Notion`);
+    }
+  };
+
+  const handleBulkAudit = async () => {
+    const selectedLeads = allProspects.filter(b => bulkSelectedIds.has(b.id));
+    const withSites = selectedLeads.filter(b => !(b.has_no_website === true || b.has_no_website === 1 || !b.website));
+    if (withSites.length === 0) {
+      toast.info('Select leads that have a website to audit.');
+      return;
+    }
+
+    setIsAuditingBulk(true);
+    const toastId = toast.loading(`Auditing ${withSites.length} websites for real problems...`);
+    try {
+      const res = await fetch('/api/leads/audit-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ leadIds: withSites.map(b => b.id) })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Bulk audit failed');
+
+      await fetchQuarryLeads();
+      const totalChecked = (data.auditedCount || 0) + (data.alreadyAudited || 0);
+      toast.success(
+        `Checked ${totalChecked} sites: ${data.weakCount || 0} weak sites found, ${data.healthyCount || 0} healthy.${
+          data.weakCount > 0 ? ' Click "Weak site" to filter them!' : ''
+        }`,
+        { id: toastId, duration: 6000 }
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to audit selected websites', { id: toastId });
+    } finally {
+      setIsAuditingBulk(false);
     }
   };
 
@@ -365,6 +426,11 @@ export function ProspectsScreen({
       cell: ({ row }) => {
         const b = row.original;
         const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
+        const hasScore = b.audit_overall_score !== null && b.audit_overall_score !== undefined;
+        const weak = isLeadWeakWebsite(b);
+        const issues = getAuditIssueLabels(b);
+        const probCount = b.audit_problems_count ?? issues.length;
+
         return hasNoWeb ? (
           <span
             className="text-[11px] font-medium px-2 py-0.5 rounded-full whitespace-nowrap"
@@ -373,17 +439,34 @@ export function ProspectsScreen({
             No website
           </span>
         ) : (
-          <a
-            href={b.website!.startsWith('http') ? b.website! : `https://${b.website}`}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 max-w-[160px] truncate hover:underline"
-            style={{ backgroundColor: 'var(--q-info-soft)', color: 'var(--q-info)', border: '1px solid var(--q-info-border)' }}
-          >
-            <span className="truncate">{b.website!.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}</span>
-            <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-          </a>
+          <div className="flex flex-col items-start gap-1">
+            <a
+              href={b.website!.startsWith('http') ? b.website! : `https://${b.website}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="text-[11px] font-medium px-2 py-0.5 rounded-full inline-flex items-center gap-1 max-w-[160px] truncate hover:underline"
+              style={{ backgroundColor: 'var(--q-info-soft)', color: 'var(--q-info)', border: '1px solid var(--q-info-border)' }}
+            >
+              <span className="truncate">{b.website!.replace(/^https?:\/\/(www\.)?/, '').replace(/\/.*$/, '')}</span>
+              <ExternalLink className="w-2.5 h-2.5 shrink-0" />
+            </a>
+            {hasScore && (
+              <span
+                title={issues.length > 0 ? `Detected issues: ${issues.join(', ')}` : `Audit score: ${b.audit_overall_score}/100`}
+                className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full whitespace-nowrap"
+                style={
+                  weak
+                    ? { backgroundColor: 'var(--q-danger-soft)', color: 'var(--q-danger)', border: '1px solid var(--q-danger-border)' }
+                    : { backgroundColor: 'var(--q-ok-soft)', color: 'var(--q-ok)', border: '1px solid var(--q-ok-border)' }
+                }
+              >
+                {weak
+                  ? `${b.audit_overall_score}/100 · ${probCount} ${probCount === 1 ? 'issue' : 'issues'}`
+                  : `${b.audit_overall_score}/100 · Healthy`}
+              </span>
+            )}
+          </div>
         );
       }
     }),
@@ -750,6 +833,7 @@ export function ProspectsScreen({
             { id: 'opened', label: `Opened (${openedCount})` },
             { id: 'no_website', label: `No website (${noWebCount})` },
             { id: 'has_website', label: `Has website (${hasWebCount})` },
+            { id: 'weak_site', label: `Weak site (${weakSiteCount})` },
             { id: 'has_email', label: `Has email (${emailCount})` },
             { id: 'preview_live', label: `Preview live (${previewCount})` },
             { id: 'flagged', label: `Flagged (${flaggedCount})` }
@@ -993,6 +1077,17 @@ export function ProspectsScreen({
           >
             <Radar className="w-3.5 h-3.5" />
             <span>Find details</span>
+          </button>
+          <button
+            type="button"
+            disabled={isAuditingBulk}
+            onClick={handleBulkAudit}
+            title="Audit selected websites to find real problems (no SSL, not mobile, no booking, outdated)"
+            className="h-7 px-3 rounded-[7px] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            style={{ backgroundColor: '#1e293b', border: '1px solid #334155', color: '#fb923c' }}
+          >
+            <ShieldAlert className={`w-3.5 h-3.5 ${isAuditingBulk ? 'animate-pulse' : ''}`} />
+            <span>{isAuditingBulk ? 'Auditing...' : 'Audit sites'}</span>
           </button>
           <button
             type="button"

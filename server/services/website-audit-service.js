@@ -79,7 +79,7 @@ class WebsiteAuditService {
     try {
       const fetchStart = Date.now();
       response = await axios.get(clean, {
-        timeout: 10000,
+        timeout: Number(options.timeoutMs) || 10000,
         headers: {
           'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1 QuarryAuditor/1.0',
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
@@ -156,9 +156,9 @@ class WebsiteAuditService {
     const xContentTypeOptions = headers['x-content-type-options'] || null;
     const csp = Boolean(headers['content-security-policy']);
 
-    // 3. Deep WCAG Accessibility Audit via Pa11y (if available)
+    // 3. Deep WCAG Accessibility Audit via Pa11y (skip in fast bulk mode)
     let pa11yIssues = [];
-    if (pa11y && this.chromiumPath) {
+    if (!options.fast && pa11y && this.chromiumPath) {
       try {
         const pa11yResult = await pa11y(clean, {
           chromeLaunchConfig: {
