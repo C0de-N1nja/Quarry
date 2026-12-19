@@ -858,6 +858,7 @@ class Lead {
         l.city,
         l.category,
         l.campaign_id,
+        l.status as current_lead_status,
         c.name as campaign_name
       FROM lead_activities la
       LEFT JOIN leads l ON l.id = la.lead_id
@@ -929,8 +930,8 @@ class Lead {
           date: day,
           totalSent: 0,
           leadIds: new Set(),
-          repliedCount: 0,
-          wonCount: 0,
+          repliedLeadIds: new Set(),
+          wonLeadIds: new Set(),
           byChannel: { whatsapp: 0, email: 0, instagram: 0, facebook: 0, linkedin: 0, phone: 0, other: 0 },
           campaignMap: new Map(),
           entries: []
@@ -990,8 +991,13 @@ class Lead {
       const day = r.local_day || todayStr;
       if (!dayMap.has(day) && day !== todayStr) continue;
       const bucket = ensureDay(day);
-      if (isRepliedRow(r)) bucket.repliedCount++;
-      if (isWonRow(r)) bucket.wonCount++;
+      const currentStatus = String(r.current_lead_status || '').toLowerCase();
+      if (isRepliedRow(r) && (currentStatus === 'replied' || currentStatus === 'won') && r.lead_id) {
+        bucket.repliedLeadIds.add(r.lead_id);
+      }
+      if (isWonRow(r) && currentStatus === 'won' && r.lead_id) {
+        bucket.wonLeadIds.add(r.lead_id);
+      }
     }
 
     // Calculate consecutive-day streak ending today (or yesterday if none sent yet today)
@@ -1009,8 +1015,8 @@ class Lead {
       date: b.date,
       totalSent: b.totalSent,
       uniqueLeads: b.leadIds.size,
-      repliedCount: b.repliedCount,
-      wonCount: b.wonCount,
+      repliedCount: b.repliedLeadIds.size,
+      wonCount: b.wonLeadIds.size,
       byChannel: b.byChannel,
       byCampaign: Array.from(b.campaignMap.values()).sort((a, x) => x.count - a.count),
       entries: b.entries
