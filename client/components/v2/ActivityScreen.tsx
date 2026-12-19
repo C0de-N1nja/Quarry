@@ -115,7 +115,7 @@ function extractTouchLabel(title: string, details: string): string {
 }
 
 export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
-  const { leads } = useQuarry();
+  const { leads, fetchQuarryLeads } = useQuarry();
 
   const [daysRange, setDaysRange] = useState<'7' | '30' | '90' | '0'>('30');
   const [channelFilter, setChannelFilter] = useState<string>('all');
@@ -161,15 +161,19 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
     return m;
   }, [leads]);
 
-  const loadHistory = useCallback(async (silent = false) => {
+  const loadHistory = useCallback(async (silent = false, showToast = false) => {
     if (!silent) setLoading(true);
     try {
       const qs = new URLSearchParams({
         days: daysRange,
         channel: channelFilter,
-        campaignId: campaignFilter
+        campaignId: campaignFilter,
+        _t: String(Date.now())
       });
-      const res = await fetch(`/api/leads/outreach-history?${qs.toString()}`);
+      const [res] = await Promise.all([
+        fetch(`/api/leads/outreach-history?${qs.toString()}`, { cache: 'no-store' }),
+        showToast ? fetchQuarryLeads().catch(() => {}) : Promise.resolve()
+      ]);
       const json = await res.json();
       if (!res.ok || !json?.success) throw new Error(json?.error || 'Could not load outreach history');
       setData(json);
@@ -179,12 +183,15 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
           return { [json.dailyHistory[0].date]: true };
         });
       }
+      if (showToast) {
+        toast.success('Outreach history refreshed');
+      }
     } catch (err: any) {
       toast.error(err?.message || 'Failed to load daily history');
     } finally {
       setLoading(false);
     }
-  }, [daysRange, channelFilter, campaignFilter]);
+  }, [daysRange, channelFilter, campaignFilter, fetchQuarryLeads]);
 
   useEffect(() => {
     loadHistory(false);
@@ -303,7 +310,7 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => loadHistory(false)}
+            onClick={() => loadHistory(false, true)}
             disabled={loading}
             className="q-btn h-8 px-3 rounded-[9px] text-xs font-medium inline-flex items-center gap-1.5"
           >
