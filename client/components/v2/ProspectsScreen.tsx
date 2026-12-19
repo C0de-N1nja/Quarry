@@ -5,9 +5,11 @@ import {
   useReactTable,
   getCoreRowModel,
   getSortedRowModel,
+  getPaginationRowModel,
   flexRender,
   createColumnHelper,
-  SortingState
+  SortingState,
+  PaginationState
 } from '@tanstack/react-table';
 import Fuse from 'fuse.js';
 import { toast } from 'sonner';
@@ -30,7 +32,11 @@ import {
   Eye,
   Target,
   X,
-  Star
+  Star,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -116,10 +122,17 @@ export function ProspectsScreen({
   const [nicheFilter, setNicheFilter] = useState('all');
   const [quickFilter, setQuickFilter] = useState<'all' | 'due_today' | 'replied' | 'clients' | 'starred' | 'no_website' | 'has_website' | 'has_email' | 'preview_live' | 'opened' | 'flagged'>('all');
   const [sorting, setSorting] = useState<SortingState>([{ id: 'opportunity_score', desc: true }]);
+  const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 100 });
   const [isSyncingBulk, setIsSyncingBulk] = useState(false);
   const [isAssigningBulk, setIsAssigningBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
   const didAutoSyncOpensRef = useRef(false);
+  const tableTopRef = useRef<HTMLDivElement>(null);
+
+  // Reset to page 1 whenever filters or campaign scope change
+  useEffect(() => {
+    setPagination(prev => (prev.pageIndex === 0 ? prev : { ...prev, pageIndex: 0 }));
+  }, [query, cityFilter, nicheFilter, quickFilter, viewScope]);
 
   useEffect(() => {
     if (didAutoSyncOpensRef.current) return;
@@ -179,7 +192,7 @@ export function ProspectsScreen({
   const flaggedCount = allProspects.filter(b => getLeadDispositions(b.tags).length > 0 || Boolean(b.opted_out)).length;
   const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
 
-  const allVisibleSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
+  const allFilteredSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
 
   const handleBulkAssignToCampaign = async () => {
     if (!activeCampaignObj || bulkSelectedIds.size === 0) return;
@@ -224,21 +237,41 @@ export function ProspectsScreen({
   const columns = useMemo(() => [
     columnHelper.display({
       id: 'select',
-      header: () => (
-        <button
-          type="button"
-          onClick={() => allVisibleSelected ? clearBulkSelection() : selectAllBulk(filteredData.map(b => b.id))}
-          aria-label="Select all visible prospects"
-          className="w-4 h-4 rounded-[4px] flex items-center justify-center"
-          style={{
-            backgroundColor: allVisibleSelected ? 'var(--q-cta-bg)' : 'var(--q-card)',
-            border: `1.5px solid ${allVisibleSelected ? 'var(--q-cta-bg)' : 'var(--q-border-strong)'}`,
-            color: 'var(--q-cta-fg)'
-          }}
-        >
-          {allVisibleSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-        </button>
-      ),
+      header: ({ table: tbl }) => {
+        const pageIds = tbl.getRowModel().rows.map(r => r.original.id);
+        const pageAllSelected = pageIds.length > 0 && pageIds.every(id => bulkSelectedIds.has(id));
+        const pageSomeSelected = !pageAllSelected && pageIds.some(id => bulkSelectedIds.has(id));
+        return (
+          <button
+            type="button"
+            onClick={() => {
+              if (pageAllSelected) {
+                const next = Array.from(bulkSelectedIds).filter(id => !pageIds.includes(id));
+                if (next.length === 0) clearBulkSelection();
+                else selectAllBulk(next);
+              } else {
+                const merged = new Set<string | number>(bulkSelectedIds);
+                pageIds.forEach(id => merged.add(id));
+                selectAllBulk(Array.from(merged));
+              }
+            }}
+            aria-label="Select all prospects on this page"
+            title={pageAllSelected ? 'Deselect this page' : `Select ${pageIds.length} prospects on this page`}
+            className="w-4 h-4 rounded-[4px] flex items-center justify-center"
+            style={{
+              backgroundColor: pageAllSelected || pageSomeSelected ? 'var(--q-cta-bg)' : 'var(--q-card)',
+              border: `1.5px solid ${pageAllSelected || pageSomeSelected ? 'var(--q-cta-bg)' : 'var(--q-border-strong)'}`,
+              color: 'var(--q-cta-fg)'
+            }}
+          >
+            {pageAllSelected ? (
+              <Check className="w-2.5 h-2.5 stroke-[3]" />
+            ) : pageSomeSelected ? (
+              <span className="w-2 h-0.5 rounded-full bg-current" />
+            ) : null}
+          </button>
+        );
+      },
       cell: ({ row }) => {
         const b = row.original;
         const checked = bulkSelectedIds.has(b.id);
@@ -498,16 +531,55 @@ export function ProspectsScreen({
         );
       }
     })
-  ], [allVisibleSelected, filteredData, bulkSelectedIds, clearBulkSelection, selectAllBulk, toggleBulkSelect, onBulkResearch, onBulkOutreach]);
+  ], [bulkSelectedIds, clearBulkSelection, selectAllBulk, toggleBulkSelect, onBulkResearch, onBulkOutreach]);
 
   const table = useReactTable({
     data: filteredData,
     columns,
-    state: { sorting },
+    state: { sorting, pagination },
     onSortingChange: setSorting,
+    onPaginationChange: setPagination,
+    autoResetPageIndex: false,
     getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel()
+    getSortedRowModel: getSortedRowModel(),
+    getPaginationRowModel: getPaginationRowModel()
   });
+
+  const pageCount = Math.max(1, table.getPageCount());
+  const currentPage = Math.min(pagination.pageIndex, pageCount - 1);
+  const pageRows = table.getRowModel().rows;
+  const pageStart = filteredData.length === 0 ? 0 : currentPage * pagination.pageSize + 1;
+  const pageEnd = Math.min(filteredData.length, (currentPage + 1) * pagination.pageSize);
+  const allOnPageSelected = pageRows.length > 0 && pageRows.every(r => bulkSelectedIds.has(r.original.id));
+
+  // Clamp pageIndex if filteredData shrinks below current page
+  useEffect(() => {
+    if (pagination.pageIndex > 0 && pagination.pageIndex >= pageCount) {
+      setPagination(prev => ({ ...prev, pageIndex: Math.max(0, pageCount - 1) }));
+    }
+  }, [pagination.pageIndex, pageCount]);
+
+  const goToPage = (idx: number) => {
+    const clamped = Math.max(0, Math.min(pageCount - 1, idx));
+    setPagination(prev => ({ ...prev, pageIndex: clamped }));
+    tableTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const visiblePageNumbers = useMemo(() => {
+    const pages: Array<number | 'ellipsis'> = [];
+    if (pageCount <= 7) {
+      for (let i = 0; i < pageCount; i++) pages.push(i);
+      return pages;
+    }
+    pages.push(0);
+    if (currentPage > 2) pages.push('ellipsis');
+    const start = Math.max(1, currentPage - 1);
+    const end = Math.min(pageCount - 2, currentPage + 1);
+    for (let i = start; i <= end; i++) pages.push(i);
+    if (currentPage < pageCount - 3) pages.push('ellipsis');
+    pages.push(pageCount - 1);
+    return pages;
+  }, [pageCount, currentPage]);
 
   return (
     <div className="space-y-4 pb-16">
@@ -697,7 +769,44 @@ export function ProspectsScreen({
       </div>
 
       {/* Full-Width Master Data Table (Zero Map) */}
-      <div className="q-card rounded-2xl overflow-hidden">
+      <div ref={tableTopRef} className="q-card rounded-2xl overflow-hidden scroll-mt-4">
+        {/* Gmail / Apollo-style "Select all matching across pages" banner */}
+        {allOnPageSelected && filteredData.length > pageRows.length && (
+          <div
+            className="px-4 py-2 text-xs flex flex-wrap items-center justify-center gap-2"
+            style={{ backgroundColor: 'var(--q-ok-soft)', borderBottom: '1px solid var(--q-border)', color: 'var(--q-ink)' }}
+          >
+            {allFilteredSelected ? (
+              <>
+                <span>
+                  All <strong className="font-mono">{filteredData.length}</strong> matching prospects are selected.
+                </span>
+                <button
+                  type="button"
+                  onClick={clearBulkSelection}
+                  className="font-semibold underline hover:opacity-80"
+                  style={{ color: 'var(--q-ok)' }}
+                >
+                  Clear selection
+                </button>
+              </>
+            ) : (
+              <>
+                <span>
+                  All <strong className="font-mono">{pageRows.length}</strong> prospects on this page are selected.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => selectAllBulk(filteredData.map(b => b.id))}
+                  className="font-semibold underline hover:opacity-80"
+                  style={{ color: 'var(--q-ok)' }}
+                >
+                  Select all {filteredData.length} matching prospects
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -754,6 +863,98 @@ export function ProspectsScreen({
             </tbody>
           </table>
         </div>
+
+        {/* SaaS Pagination Footer */}
+        {filteredData.length > 0 && (
+          <div
+            className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+            style={{ backgroundColor: 'var(--q-surface)', borderTop: '1px solid var(--q-border)', color: 'var(--q-muted)' }}
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Showing <strong className="font-mono" style={{ color: 'var(--q-ink)' }}>{pageStart}-{pageEnd}</strong> of{' '}
+                <strong className="font-mono" style={{ color: 'var(--q-ink)' }}>{filteredData.length}</strong>
+              </span>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Per page</span>
+                <select
+                  value={pagination.pageSize}
+                  onChange={(e) => setPagination({ pageIndex: 0, pageSize: Number(e.target.value) })}
+                  aria-label="Prospects per page"
+                  className="q-input h-7 px-2 rounded-[7px] text-xs font-mono outline-none cursor-pointer"
+                >
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={250}>250</option>
+                </select>
+              </label>
+            </div>
+
+            {pageCount > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={currentPage === 0}
+                  onClick={() => goToPage(0)}
+                  aria-label="First page"
+                  className="q-btn h-7 w-7 rounded-[7px] flex items-center justify-center disabled:opacity-40"
+                >
+                  <ChevronsLeft className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage === 0}
+                  onClick={() => goToPage(currentPage - 1)}
+                  aria-label="Previous page"
+                  className="q-btn h-7 px-2 rounded-[7px] flex items-center gap-1 font-medium disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Prev</span>
+                </button>
+
+                <div className="flex items-center gap-1 mx-1">
+                  {visiblePageNumbers.map((item, idx) =>
+                    item === 'ellipsis' ? (
+                      <span key={`e-${idx}`} className="px-1.5 select-none">...</span>
+                    ) : (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => goToPage(item)}
+                        className={`h-7 min-w-[28px] px-2 rounded-[7px] font-mono text-xs font-semibold transition-colors ${
+                          item === currentPage ? 'q-cta' : 'q-btn'
+                        }`}
+                      >
+                        {item + 1}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount - 1}
+                  onClick={() => goToPage(currentPage + 1)}
+                  aria-label="Next page"
+                  className="q-btn h-7 px-2 rounded-[7px] flex items-center gap-1 font-medium disabled:opacity-40"
+                >
+                  <span className="hidden sm:inline">Next</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={currentPage >= pageCount - 1}
+                  onClick={() => goToPage(pageCount - 1)}
+                  aria-label="Last page"
+                  className="q-btn h-7 w-7 rounded-[7px] flex items-center justify-center disabled:opacity-40"
+                >
+                  <ChevronsRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Floating Bulk Action Bar */}
