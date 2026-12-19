@@ -8,6 +8,7 @@ router.get('/stats', leadController.getStats);
 router.get('/activities/all', leadController.getAllActivities);
 router.get('/outreach-history', leadController.getOutreachHistory);
 router.get('/lookup', leadController.lookupLeads);
+router.post('/lookup-batch', leadController.lookupBatch);
 router.post('/purge-all', leadController.purgeAll);
 router.post('/auto-resolve-websites', leadController.autoResolveAll);
 router.patch('/batch-stage', leadController.updateBatchStage);

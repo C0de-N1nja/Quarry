@@ -616,6 +616,24 @@ class LeadController {
       res.status(500).json({ success: false, error: err.message });
     }
   }
+
+  async lookupBatch(req, res) {
+    try {
+      const rawQueries = Array.isArray(req.body?.queries) ? req.body.queries : [];
+      const unique = Array.from(new Set(
+        rawQueries.map(q => String(q || '').trim()).filter(q => q.length >= 2)
+      )).slice(0, 60);
+
+      const matches = {};
+      for (const q of unique) {
+        const found = Lead.lookup(q, 1);
+        matches[q] = found.length > 0 ? found[0] : null;
+      }
+      res.json({ success: true, count: unique.length, matches });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
 }
 
 module.exports = new LeadController();

@@ -136,6 +136,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === 'QUARRY_LOOKUP_BATCH') {
+    if (!isAllowedWhatsAppSender(sender)) {
+      sendResponse({ ok: false, error: 'Unauthorized origin' });
+      return false;
+    }
+    const queries = Array.isArray(msg.queries) ? msg.queries : [];
+    if (queries.length === 0) {
+      sendResponse({ ok: true, matches: {} });
+      return false;
+    }
+    fetchQuarryApi('/api/leads/lookup-batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ queries })
+    })
+      .then(res => {
+        if (!res.ok) return sendResponse(res);
+        sendResponse({ ok: true, matches: res.data?.matches || {} });
+      })
+      .catch(err => sendResponse({ ok: false, error: err?.message || 'Batch lookup failed' }));
+    return true;
+  }
+
   if (msg.type === 'QUARRY_UPDATE_STAGE') {
     if (!isAllowedWhatsAppSender(sender)) {
       sendResponse({ ok: false, error: 'Unauthorized origin' });
