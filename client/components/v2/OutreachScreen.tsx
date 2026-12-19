@@ -393,6 +393,23 @@ export function OutreachScreen({ onInspect, onEditTemplates }: OutreachScreenPro
     }
 
     if (toneOverride === 'elevator') {
+      if (channel === 'email') {
+        if (noWeb) {
+          return {
+            subject: `Built a quick site for ${name}`,
+            body: `Hi ${name} team,\n\nSaw you have ${lead.rating}★ across ${lead.reviews_count || 0} Google reviews in ${city}, but no official website linked on Google Maps yet.\n\nI went ahead and built a working preview site for ${name} so you can see how it looks on mobile:\n${link}\n\nHappy to customize it with your photos/services and put it live if you like it. Worth a quick look?\n\nBest,\nRehan`
+          };
+        }
+        const gap = buildProblemSummary(lead);
+        const scorePart = lead.audit_overall_score !== null && lead.audit_overall_score !== undefined
+          ? ` (score: ${lead.audit_overall_score}/100)`
+          : '';
+        return {
+          subject: `Quick idea for ${name}`,
+          body: `Hi ${name} team,\n\nI noticed your strong ${lead.rating}★ rating in ${city}, but when I checked your website I spotted that ${gap}${scorePart}, which makes mobile visitors drop off before booking.\n\nI already put together a faster, mobile-ready preview for ${name} so you can see how it could look:\n${link}\n\nWant me to tweak anything on it or connect it to your domain?\n\nBest,\nRehan`
+        };
+      }
+
       if (noWeb) {
         return {
           subject: `Missing local bookings for ${name} (${city})`,

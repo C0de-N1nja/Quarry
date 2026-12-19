@@ -23,8 +23,8 @@ const DEFAULT_CHANNEL_TEMPLATES = {
   },
   email: {
     channel: 'email',
-    subject: 'Missing local bookings for {{BUSINESS_NAME}} ({{CITY}})',
-    body: `Hey {{BUSINESS_NAME}} team,\n\nI noticed you have {{RATING}}★ across {{REVIEWS}} Google reviews in {{CITY}}, but your online presence is leaving ready-to-book local customers on the table every month.\n\nI already put together a faster, conversion-ready preview for {{BUSINESS_NAME}} here:\n{{PREVIEW_URL}}\n\nI can help you get this live if you want.`
+    subject: 'Quick idea for {{BUSINESS_NAME}}',
+    body: `Hi {{BUSINESS_NAME}} team,\n\nI noticed your strong {{RATING}} rating in {{CITY}}, but when I checked your website I spotted that {{DETECTED_PROBLEM}}{{AUDIT_SCORE_TAG}}, which makes mobile visitors drop off before booking.\n\nI already put together a faster, mobile-ready preview for {{BUSINESS_NAME}} so you can see how it could look:\n{{PREVIEW_URL}}\n\nWant me to tweak anything on it or connect it to your domain?\n\nBest,\nRehan`
   },
   instagram: {
     channel: 'instagram',
@@ -51,6 +51,15 @@ const insertDefaultStmt = db.prepare(`
 for (const tpl of Object.values(DEFAULT_CHANNEL_TEMPLATES)) {
   insertDefaultStmt.run(tpl);
 }
+
+// Upgrade legacy unmodified default email template to the new Elevator Pitch
+try {
+  db.prepare(`
+    UPDATE channel_templates
+    SET subject = ?, body = ?, updated_at = CURRENT_TIMESTAMP
+    WHERE channel = 'email' AND subject = 'Missing local bookings for {{BUSINESS_NAME}} ({{CITY}})'
+  `).run(DEFAULT_CHANNEL_TEMPLATES.email.subject, DEFAULT_CHANNEL_TEMPLATES.email.body);
+} catch (_) {}
 
 class TemplateRegistryService {
   /**
@@ -206,13 +215,31 @@ class TemplateRegistryService {
     const rawSubject = customOverride?.subject !== undefined ? customOverride.subject : (stored.subject || '');
     const rawBody = customOverride?.body !== undefined ? customOverride.body : stored.body;
 
+    const noWeb = lead.has_no_website === true || lead.has_no_website === 1 || !lead.website;
+    const issues = [];
+    if (lead.sig_ad_leaking === 'problem') issues.push('your paid ads are sending traffic without quick conversion triggers');
+    if (lead.sig_no_ssl === 'problem') issues.push('the site is missing HTTPS security');
+    if (lead.sig_not_mobile === 'problem') issues.push('the site is not optimized for mobile visitors');
+    if (lead.sig_no_booking === 'problem') issues.push('there is no online booking option');
+    if (lead.sig_no_form === 'problem') issues.push('there is no quick contact form');
+    if (lead.sig_outdated === 'problem') issues.push('the website design looks outdated');
+    if (lead.sig_no_call === 'problem') issues.push('there is no one-tap click-to-call button');
+    if (lead.sig_diy_builder === 'problem') issues.push('it is running on a basic DIY builder');
+    const detectedProblem = noWeb
+      ? 'there is no official website linked on your Google Maps profile yet'
+      : (issues.length > 0 ? issues.slice(0, 2).join(' and ') : 'visitors on mobile do not have a fast one-tap way to book or message you');
+    const hasScore = lead.audit_overall_score !== null && lead.audit_overall_score !== undefined;
+
     const vars = {
       BUSINESS_NAME: lead.business_name || 'there',
       CITY: lead.city || 'your area',
       CATEGORY: lead.category || 'local services',
       RATING: lead.rating ? `${Number(lead.rating).toFixed(1)}★` : '5.0★',
       REVIEWS: lead.reviews_count !== undefined && lead.reviews_count !== null ? String(lead.reviews_count) : '0',
-      PREVIEW_URL: lead.preview_url || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app')
+      PREVIEW_URL: lead.preview_url || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app'),
+      DETECTED_PROBLEM: detectedProblem,
+      AUDIT_SCORE: hasScore ? String(lead.audit_overall_score) : '',
+      AUDIT_SCORE_TAG: hasScore ? ` (score: ${lead.audit_overall_score}/100)` : ''
     };
 
     const interpolate = (str) => String(str || '').replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] !== undefined ? vars[key] : '');
