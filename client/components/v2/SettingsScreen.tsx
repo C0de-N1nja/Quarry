@@ -1,0 +1,822 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { useQuarry } from '@/context/QuarryContext';
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
+import {
+  CheckCircle2,
+  Gauge,
+  Globe,
+  Loader2,
+  Mail,
+  Pencil,
+  Plus,
+  PlugZap,
+  Power,
+  ShieldCheck,
+  Trash2,
+  X
+} from 'lucide-react';
+
+interface BuiltInProvider {
+  id: string;
+  label: string;
+  configured: boolean;
+  host?: string | null;
+  from?: string | null;
+  used: number;
+  limit: number;
+  remaining: number;
+  isCustom?: boolean;
+}
+
+interface CustomSmtpAccount {
+  id: number;
+  providerId: string;
+  name: string;
+  provider_preset: string;
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  from_email: string;
+  daily_limit: number;
+  used_today: number;
+  remaining: number;
+  is_active: boolean;
+  has_password: boolean;
+}
+
+const SMTP_PRESETS = [
+  {
+    id: 'resend',
+    label: 'Resend',
+    host: 'smtp.resend.com',
+    port: 465,
+    secure: true,
+    daily_limit: 100,
+    defaultUser: 'resend',
+    hint: 'Set Username to "resend", Password to your Resend API key (re_...), and From Email to your verified domain.'
+  },
+  {
+    id: 'mailjet',
+    label: 'Mailjet',
+    host: 'in-v3.mailjet.com',
+    port: 587,
+    secure: false,
+    daily_limit: 200,
+    defaultUser: '',
+    hint: 'Paste your Mailjet API Key as Username, Secret Key as Password, and From Email as your verified sender.'
+  },
+  {
+    id: 'gmail',
+    label: 'Gmail',
+    host: 'smtp.gmail.com',
+    port: 465,
+    secure: true,
+    daily_limit: 50,
+    defaultUser: '',
+    hint: 'Use a 16-character Google App Password (myaccount.google.com/apppasswords), not your normal password.'
+  },
+  {
+    id: 'brevo',
+    label: 'Brevo',
+    host: 'smtp-relay.brevo.com',
+    port: 587,
+    secure: false,
+    daily_limit: 300,
+    defaultUser: '',
+    hint: 'Paste your Brevo SMTP login email and SMTP key (Account -> SMTP & API). Set From Email to your verified sender.'
+  },
+  {
+    id: 'zoho',
+    label: 'Zoho',
+    host: 'smtp.zoho.com',
+    port: 465,
+    secure: true,
+    daily_limit: 100,
+    defaultUser: '',
+    hint: 'Use your Zoho email address and an App-Specific Password if 2FA is enabled.'
+  },
+  {
+    id: 'outlook',
+    label: 'Outlook',
+    host: 'smtp.office365.com',
+    port: 587,
+    secure: false,
+    daily_limit: 100,
+    defaultUser: '',
+    hint: 'Use your Microsoft 365 / Outlook email address and App Password.'
+  },
+  {
+    id: 'sendgrid',
+    label: 'SendGrid',
+    host: 'smtp.sendgrid.net',
+    port: 587,
+    secure: false,
+    daily_limit: 100,
+    defaultUser: 'apikey',
+    hint: 'Set Username to "apikey", Password to your SendGrid API key, and From Email to your verified sender.'
+  },
+  {
+    id: 'custom',
+    label: 'Custom SMTP',
+    host: '',
+    port: 587,
+    secure: false,
+    daily_limit: 100,
+    defaultUser: '',
+    hint: 'Enter any SMTP host, port, username, password, and daily sending cap.'
+  }
+] as const;
+
+export function SettingsScreen() {
+  const { notionApiKey, setNotionApiKey, previewBaseUrl, setPreviewBaseUrl } = useQuarry();
+  const [keyDraft, setKeyDraft] = useState(notionApiKey);
+  const [urlDraft, setUrlDraft] = useState(previewBaseUrl);
+  const [providers, setProviders] = useState<BuiltInProvider[]>([]);
+  const [combined, setCombined] = useState<{ used: number; limit: number; remaining: number } | null>(null);
+  const [accounts, setAccounts] = useState<CustomSmtpAccount[]>([]);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
+
+  const [showForm, setShowForm] = useState(false);
+  const [activeTab, setActiveTab] = useState<'email' | 'integrations' | 'performance'>('email');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [perfPreset, setPerfPreset] = useState<'eco' | 'balanced' | 'turbo'>('balanced');
+  const [hwProfile, setHwProfile] = useState<{
+    cpuCores: number;
+    totalMemoryGb: number;
+    recommendedMapsConcurrency: number;
+    recommendedOsintConcurrency: number;
+    recommendedAuditConcurrency: number;
+  } | null>(null);
+  const [savingPerf, setSavingPerf] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/settings', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        const p = d?.hardware?.preset || d?.settings?.performance_preset;
+        if (p === 'eco' || p === 'balanced' || p === 'turbo') setPerfPreset(p);
+        if (d?.hardware) setHwProfile(d.hardware);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handlePerfChange = async (next: 'eco' | 'balanced' | 'turbo') => {
+    setSavingPerf(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ performance_preset: next })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Failed to save speed mode');
+      setPerfPreset(next);
+      if (data.hardware) setHwProfile(data.hardware);
+      toast.success(`Speed mode set to ${next.charAt(0).toUpperCase() + next.slice(1)}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update speed mode');
+    } finally {
+      setSavingPerf(false);
+    }
+  };
+  const [preset, setPreset] = useState<string>('gmail');
+  const [name, setName] = useState('');
+  const [host, setHost] = useState('smtp.gmail.com');
+  const [port, setPort] = useState('465');
+  const [secure, setSecure] = useState(true);
+  const [user, setUser] = useState('');
+  const [pass, setPass] = useState('');
+  const [fromEmail, setFromEmail] = useState('');
+  const [dailyLimit, setDailyLimit] = useState('50');
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testingId, setTestingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setKeyDraft(notionApiKey);
+    setUrlDraft(previewBaseUrl);
+  }, [notionApiKey, previewBaseUrl]);
+
+  const loadEmailConfig = async () => {
+    setLoadingAccounts(true);
+    try {
+      const [pRes, aRes] = await Promise.all([
+        fetch('/api/templates/email-providers', { cache: 'no-store' }),
+        fetch('/api/templates/smtp-accounts', { cache: 'no-store' })
+      ]);
+      const pJson = pRes.ok ? await pRes.json() : null;
+      const aJson = aRes.ok ? await aRes.json() : null;
+      if (Array.isArray(pJson?.providers)) setProviders(pJson.providers);
+      if (pJson?.combined) setCombined(pJson.combined);
+      if (Array.isArray(aJson?.accounts)) setAccounts(aJson.accounts);
+    } catch {
+      // Keep quiet on initial transient errors
+    } finally {
+      setLoadingAccounts(false);
+    }
+  };
+
+  useEffect(() => {
+    loadEmailConfig();
+  }, []);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    setNotionApiKey(keyDraft);
+    setPreviewBaseUrl(urlDraft);
+    toast.success('Settings saved');
+  };
+
+  const applyPreset = (presetId: string) => {
+    const p = SMTP_PRESETS.find(x => x.id === presetId) || SMTP_PRESETS[0];
+    setPreset(p.id);
+    setHost(p.host);
+    setPort(String(p.port));
+    setSecure(p.secure);
+    setDailyLimit(String(p.daily_limit));
+    const isDefaultLabel = !name.trim() || SMTP_PRESETS.some(x => name.trim() === `${x.label} Inbox`);
+    if (!editingId && isDefaultLabel) {
+      setName(p.id === 'custom' ? '' : `${p.label} Inbox`);
+    }
+    const isDefaultUser = !user.trim() || user.trim() === 'apikey' || user.trim() === 'resend';
+    if (!editingId && isDefaultUser) {
+      setUser(p.defaultUser);
+    }
+  };
+
+  const openAddForm = () => {
+    setEditingId(null);
+    setPreset('gmail');
+    setName('');
+    setHost('smtp.gmail.com');
+    setPort('465');
+    setSecure(true);
+    setUser('');
+    setPass('');
+    setFromEmail('');
+    setDailyLimit('50');
+    setShowForm(true);
+  };
+
+  const openEditForm = (a: CustomSmtpAccount) => {
+    setEditingId(a.id);
+    setPreset(a.provider_preset || 'custom');
+    setName(a.name);
+    setHost(a.host);
+    setPort(String(a.port));
+    setSecure(a.secure);
+    setUser(a.user);
+    setPass('');
+    setFromEmail(a.from_email || '');
+    setDailyLimit(String(a.daily_limit));
+    setShowForm(true);
+  };
+
+  const handleTestForm = async () => {
+    setTesting(true);
+    const tid = toast.loading('Testing SMTP connection...');
+    try {
+      const res = await fetch('/api/templates/smtp-accounts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: editingId ?? undefined,
+          host: host.trim(),
+          port: Number(port) || 587,
+          secure,
+          user: user.trim(),
+          pass: pass.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'SMTP verification failed');
+      toast.success(`Connection OK (${data.host}:${data.port})`, { id: tid });
+    } catch (err: any) {
+      toast.error(err?.message || 'Connection failed', { id: tid });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || !host.trim() || !user.trim()) {
+      toast.error('Label, host, and username are required');
+      return;
+    }
+    if (!editingId && !pass.trim()) {
+      toast.error('SMTP password / API key is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      const url = editingId ? `/api/templates/smtp-accounts/${editingId}` : '/api/templates/smtp-accounts';
+      const method = editingId ? 'PUT' : 'POST';
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          provider_preset: preset,
+          host: host.trim(),
+          port: Number(port) || 587,
+          secure,
+          user: user.trim(),
+          pass: pass.trim(),
+          from_email: fromEmail.trim(),
+          daily_limit: Number(dailyLimit) || 50
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not save account');
+      toast.success(editingId ? `Updated "${name.trim()}"` : `Added "${name.trim()}" to Auto email rotation`);
+      setShowForm(false);
+      setEditingId(null);
+      setPass('');
+      await loadEmailConfig();
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save account');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleActive = async (a: CustomSmtpAccount) => {
+    try {
+      const res = await fetch(`/api/templates/smtp-accounts/${a.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: !a.is_active })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not update account');
+      toast.success(!a.is_active ? `Activated "${a.name}"` : `Paused "${a.name}"`);
+      await loadEmailConfig();
+    } catch (err: any) {
+      toast.error(err?.message || 'Update failed');
+    }
+  };
+
+  const handleTestSaved = async (a: CustomSmtpAccount) => {
+    setTestingId(a.id);
+    const tid = toast.loading(`Testing ${a.name}...`);
+    try {
+      const res = await fetch('/api/templates/smtp-accounts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: a.id })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'SMTP verification failed');
+      toast.success(`${a.name} connected!`, { id: tid });
+    } catch (err: any) {
+      toast.error(err?.message || 'Connection failed', { id: tid });
+    } finally {
+      setTestingId(null);
+    }
+  };
+
+  const handleDeleteAccount = async (a: CustomSmtpAccount) => {
+    if (!window.confirm(`Delete email account "${a.name}"?`)) return;
+    try {
+      const res = await fetch(`/api/templates/smtp-accounts/${a.id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not delete account');
+      toast.success(`Deleted "${a.name}"`);
+      await loadEmailConfig();
+    } catch (err: any) {
+      toast.error(err?.message || 'Delete failed');
+    }
+  };
+
+  const builtIns = providers.filter(p => !p.isCustom);
+  const activePresetMeta = SMTP_PRESETS.find(p => p.id === preset) || SMTP_PRESETS[5];
+
+  return (
+    <div className="max-w-5xl grid grid-cols-1 md:grid-cols-[200px_1fr] gap-5 items-start">
+      {/* Left Vertical Settings Nav (Kole Jain 2-pane pattern) */}
+      <nav className="space-y-0.5 md:sticky md:top-4">
+        <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+          Workspace
+        </div>
+        {([
+          { id: 'email', label: 'Email Accounts', icon: Mail },
+          { id: 'integrations', label: 'Integrations', icon: Globe },
+          { id: 'performance', label: 'Performance', icon: Gauge }
+        ] as const).map(item => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={cn(
+                'w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left border',
+                active
+                  ? 'bg-[var(--q-card)] border-[var(--q-border)] shadow-xs text-[var(--q-ink)] font-semibold'
+                  : 'border-transparent text-[var(--q-muted)] font-medium hover:bg-[var(--q-surface)]/70 hover:text-[var(--q-ink)]'
+              )}
+            >
+              <Icon className={cn('w-3.5 h-3.5 shrink-0', active ? 'text-[var(--q-ink)]' : 'text-[var(--q-muted)]')} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Right Settings Content Pane */}
+      <div className="space-y-4 min-w-0">
+      {activeTab === 'integrations' && (
+      <Card className="overflow-hidden">
+        <form onSubmit={handleSave}>
+          <div className="p-5 border-b border-[var(--q-border)]">
+            <h3 className="text-sm font-semibold text-[var(--q-ink)]">Notion &amp; Dynamic Preview Links</h3>
+            <p className="text-xs mt-0.5 text-[var(--q-muted)]">
+              Sync leads to Notion and serve unique 14-day expiring previews via Vercel.
+            </p>
+          </div>
+
+          <div className="divide-y divide-[var(--q-border)]">
+            <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_320px] gap-3 items-center">
+              <div>
+                <div className="text-xs font-semibold text-[var(--q-ink)]">Notion API Key (Optional Override)</div>
+                <div className="text-[11px] text-[var(--q-muted)]">Uses server/.env by default when left blank</div>
+              </div>
+              <Input
+                type="password"
+                value={keyDraft}
+                onChange={(e) => setKeyDraft(e.target.value)}
+                placeholder="ntn_..."
+                className="font-mono h-8"
+              />
+            </div>
+
+            <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-[1fr_320px] gap-3 items-center">
+              <div>
+                <div className="text-xs font-semibold text-[var(--q-ink)]">Preview Base URL</div>
+                <div className="text-[11px] text-[var(--q-muted)]">Your Vercel deployment serving dynamic templates</div>
+              </div>
+              <Input
+                type="text"
+                value={urlDraft}
+                onChange={(e) => setUrlDraft(e.target.value)}
+                placeholder="https://your-preview-site.vercel.app"
+                className="font-mono h-8"
+              />
+            </div>
+          </div>
+
+          <div className="px-5 py-3 flex justify-end border-t border-[var(--q-border)] bg-[var(--q-canvas)]/60">
+            <Button type="submit" size="sm" className="font-semibold">
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      </Card>
+      )}
+
+      {/* Email Sending Accounts Manager */}
+      {activeTab === 'email' && (
+      <Card className="p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-[var(--q-ink)]">
+              Email Sending Accounts
+            </h3>
+            <p className="text-xs mt-0.5 text-[var(--q-muted)] max-w-xl">
+              Resend and Mailjet are built-in via <code>.env</code>. Plug in Gmail, Brevo, Zoho, Outlook, SendGrid, or custom SMTP below to scale daily quota automatically.
+            </p>
+          </div>
+          <Button size="sm" onClick={openAddForm} className="font-semibold shrink-0">
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Email Account</span>
+          </Button>
+        </div>
+
+        {/* Combined Capacity Summary */}
+        {combined && (
+          <div className="rounded-lg px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs bg-[var(--q-surface)]/70 border border-[var(--q-border)]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--q-ink)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+              <span>Total daily Auto capacity (UTC)</span>
+            </span>
+            <span className="font-mono tabular-nums font-semibold text-[var(--q-ink)]">
+              {combined.used} / {combined.limit} used
+              <span className="ml-1.5 font-normal text-[var(--q-muted)]">({combined.remaining} left)</span>
+            </span>
+          </div>
+        )}
+
+        {/* Built-in .env Providers */}
+        {builtIns.length > 0 && (
+          <div className="space-y-2 pt-3 border-t border-[var(--q-border)]">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+              Built-in Providers (.env)
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 rounded-lg border border-[var(--q-border)] overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-[var(--q-border)]">
+              {builtIns.map(p => (
+                <div
+                  key={p.id}
+                  className="px-3.5 py-3 flex items-center justify-between gap-2 bg-[var(--q-card)]"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[var(--q-ink)]">
+                      {p.label}
+                    </div>
+                    <div className="text-[11px] font-mono tabular-nums truncate text-[var(--q-muted)] mt-0.5">
+                      {p.configured ? `${p.used}/${p.limit} used today` : 'Add API key in .env'}
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[10.5px] font-medium text-[var(--q-ink)] shrink-0">
+                    <span className={cn('w-1.5 h-1.5 rounded-full', p.configured ? 'bg-[var(--q-ok)]' : 'bg-[var(--q-border-strong)]')} />
+                    {p.configured ? 'Ready' : 'Optional'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Custom SMTP Accounts List */}
+        <div className="space-y-2 pt-3 border-t border-[var(--q-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+              Custom Accounts ({accounts.length})
+            </div>
+            <span className="text-[10.5px] text-[var(--q-muted)]">
+              Auto-bounce sync polls primary .env Resend / Mailjet keys
+            </span>
+          </div>
+
+          {loadingAccounts ? (
+            <div className="py-4 text-center text-xs text-[var(--q-muted)]">
+              Loading email accounts...
+            </div>
+          ) : accounts.length > 0 ? (
+            <div className="rounded-lg border border-[var(--q-border)] overflow-hidden divide-y divide-[var(--q-border)] bg-[var(--q-card)]">
+              {accounts.map(a => (
+                <div
+                  key={a.id}
+                  className={cn(
+                    'px-3.5 py-3 flex flex-wrap items-center justify-between gap-2.5 hover:bg-[var(--q-surface)]/45 transition-colors',
+                    !a.is_active && 'opacity-60'
+                  )}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                      <span className="font-semibold text-[var(--q-ink)]">{a.name}</span>
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-surface)] text-[10px] font-mono uppercase font-medium text-[var(--q-muted)]">
+                        {a.provider_preset}
+                      </span>
+                      <span className="text-[10.5px] font-mono tabular-nums text-[var(--q-muted)]">
+                        {a.used_today}/{a.daily_limit} today
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono truncate text-[var(--q-muted)]">
+                      {a.from_email || a.user} · {a.host}:{a.port}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button variant="outline" size="xs" disabled={testingId === a.id} onClick={() => handleTestSaved(a)}>
+                      {testingId === a.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlugZap className="w-3 h-3" />}
+                      <span>Test</span>
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => handleToggleActive(a)}
+                      title={a.is_active ? 'Pause account' : 'Activate account'}
+                      className="gap-1.5 font-medium"
+                    >
+                      <span className={cn('w-1.5 h-1.5 rounded-full', a.is_active ? 'bg-[var(--q-ok)]' : 'bg-[var(--q-border-strong)]')} />
+                      <span>{a.is_active ? 'Active' : 'Paused'}</span>
+                    </Button>
+                    <Button variant="ghost" size="icon" className="h-7 w-7 text-[var(--q-muted)] hover:text-[var(--q-ink)]" onClick={() => openEditForm(a)} title="Edit account">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-[var(--q-muted)] hover:text-rose-600"
+                      onClick={() => handleDeleteAccount(a)}
+                      title="Delete account"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg p-3.5 text-xs bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+              No custom accounts added yet. Click <strong>Add Email Account</strong> to plug in Gmail, Brevo, Zoho, Outlook, SendGrid, or your own SMTP server. Passwords stay locally in your SQLite database and are never exposed back to the browser.
+            </div>
+          )}
+        </div>
+
+        {/* Add / Edit Inline Form */}
+        {showForm && (
+          <form onSubmit={handleSaveAccount} className="rounded-xl p-4 space-y-3 bg-[var(--q-surface)] border border-[var(--q-border-strong)]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-bold text-[var(--q-ink)]">
+                {editingId ? 'Edit Email Account' : 'Add Custom Email Account'}
+              </div>
+              <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setShowForm(false)} aria-label="Close form">
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+
+            {/* 1-Click Presets */}
+            <div className="flex flex-wrap gap-1.5">
+              {SMTP_PRESETS.map(p => (
+                <Button
+                  key={p.id}
+                  variant={preset === p.id ? 'default' : 'secondary'}
+                  size="xs"
+                  onClick={() => applyPreset(p.id)}
+                  className="rounded-full font-semibold"
+                >
+                  {p.label}
+                </Button>
+              ))}
+            </div>
+
+            <p className="text-[11px] text-[var(--q-muted)]">
+              {activePresetMeta.hint}
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                  Account Label
+                </label>
+                <Input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. My Gmail or Brevo Backup"
+                  className="h-8 bg-[var(--q-card)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                  From Email (Optional)
+                </label>
+                <Input
+                  type="text"
+                  value={fromEmail}
+                  onChange={(e) => setFromEmail(e.target.value)}
+                  placeholder="Your Name <you@domain.com>"
+                  className="h-8 font-mono bg-[var(--q-card)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                  SMTP Host
+                </label>
+                <Input
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="smtp.gmail.com"
+                  className="h-8 font-mono bg-[var(--q-card)]"
+                />
+              </div>
+              <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                    Port
+                  </label>
+                  <Input
+                    type="number"
+                    value={port}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setPort(v);
+                      setSecure(Number(v) === 465);
+                    }}
+                    className="h-8 font-mono bg-[var(--q-card)]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                    Daily Cap
+                  </label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={dailyLimit}
+                    onChange={(e) => setDailyLimit(e.target.value)}
+                    className="h-8 font-mono bg-[var(--q-card)]"
+                  />
+                </div>
+                <label className="h-8 px-2 rounded-lg inline-flex items-center gap-1.5 text-[11px] font-medium cursor-pointer text-[var(--q-ink)] border border-[var(--q-border)] bg-[var(--q-card)]">
+                  <input type="checkbox" checked={secure} onChange={(e) => setSecure(e.target.checked)} className="accent-[var(--q-ink)]" />
+                  <span>SSL</span>
+                </label>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                  SMTP Username / Email
+                </label>
+                <Input
+                  type="text"
+                  value={user}
+                  onChange={(e) => setUser(e.target.value)}
+                  placeholder="you@gmail.com or apikey"
+                  className="h-8 font-mono bg-[var(--q-card)]"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wide mb-1 text-[var(--q-muted)]">
+                  {editingId ? 'New Password / API Key (leave blank to keep)' : 'App Password / API Key'}
+                </label>
+                <Input
+                  type="password"
+                  value={pass}
+                  onChange={(e) => setPass(e.target.value)}
+                  placeholder={editingId ? '••••••••' : 'Paste app password or SMTP key'}
+                  className="h-8 font-mono bg-[var(--q-card)]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <Button variant="secondary" size="sm" disabled={testing} onClick={handleTestForm}>
+                {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}
+                <span>Test Connection</span>
+              </Button>
+              <Button type="submit" size="sm" disabled={saving} className="font-semibold">
+                {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{editingId ? 'Save Account' : 'Add Account'}</span>
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card>
+      )}
+
+      {/* Adaptive Speed & Performance Mode */}
+      {activeTab === 'performance' && (
+      <Card className="p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--q-ink)]">Speed &amp; Performance</h3>
+          <p className="text-xs mt-0.5 text-[var(--q-muted)]">
+            Automatically scales to any laptop or desktop CPU/RAM. Switch modes based on whether you are multitasking.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {([
+            { id: 'eco', label: 'Eco', desc: 'Gentle on RAM/battery (best for older laptops or multitasking)' },
+            { id: 'balanced', label: 'Balanced', desc: 'Auto-tuned to your CPU cores and free RAM (recommended)' },
+            { id: 'turbo', label: 'Turbo', desc: 'Maximum safe parallel workers for fastest scans and audits' }
+          ] as const).map(opt => {
+            const active = perfPreset === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={savingPerf}
+                onClick={() => handlePerfChange(opt.id)}
+                className={cn(
+                  'text-left rounded-xl p-3.5 transition-colors border cursor-pointer disabled:opacity-60',
+                  active
+                    ? 'bg-[var(--q-accent-soft)] border-[var(--q-accent)] shadow-xs'
+                    : 'bg-[var(--q-surface)]/60 border-[var(--q-border)] hover:bg-[var(--q-surface)]'
+                )}
+              >
+                <div className="text-xs font-semibold flex items-center justify-between gap-2 text-[var(--q-ink)]">
+                  <span>{opt.label}</span>
+                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-accent)] shrink-0" />}
+                </div>
+                <div className="text-[11px] mt-1 leading-snug text-[var(--q-muted)]">
+                  {opt.desc}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {hwProfile && (
+          <div className="pt-2 border-t border-[var(--q-border)] text-[11px] font-mono tabular-nums text-[var(--q-muted)]">
+            {hwProfile.cpuCores} cores · {hwProfile.totalMemoryGb}GB RAM · Maps {hwProfile.recommendedMapsConcurrency} · Find Details {hwProfile.recommendedOsintConcurrency} · Audit {hwProfile.recommendedAuditConcurrency} workers
+          </div>
+        )}
+      </Card>
+      )}
+      </div>
+    </div>
+  );
+}

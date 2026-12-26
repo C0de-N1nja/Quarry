@@ -1,0 +1,20 @@
+{
+  "templates": [
+    {
+      "niche": "dentist",
+      "label": "Dentist / Dental Clinic",
+      "keywords": ["dentist", "dental", "orthodont", "implant", "clinic", "oral"],
+      "localPath": "templates/dentist",
+      "liveUrl": "https://your-dental-preview.vercel.app",
+      "authMode": "auto"
+    },
+    {
+      "niche": "flooring",
+      "label": "Flooring & Tiling",
+      "keywords": ["floor", "tiling", "tile", "carpet", "laminate", "hardwood", "sanding"],
+      "localPath": "templates/flooring",
+      "liveUrl": "https://your-flooring-preview.vercel.app",
+      "authMode": "auto"
+    }
+  ]
+}

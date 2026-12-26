@@ -1,0 +1,372 @@
+const crawlerService = require('../services/crawler-service');
+const Lead = require('../models/Lead');
+const notificationService = require('../services/notification-service');
+const eventBus = require('../services/event-bus');
+
+async function runMapsSearchAndAssign({ keyword, location, parsedLimit, activeJobId, country = null, campaignId = null, wholeCity = false, resume = false, deferComplete = false }) {
+  const mapsScraperService = require('../services/maps-scraper-service');
+  const result = await mapsScraperService.searchMapsLeads(
+    keyword,
+    location,
+    parsedLimit,
+    activeJobId,
+    country,
+    { wholeCity: Boolean(wholeCity), resume: Boolean(resume), deferComplete: Boolean(deferComplete), campaignId: campaignId || null }
+  );
+  if (Array.isArray(result.leads) && result.leads.length > 0) {
+    const Campaign = require('../models/Campaign');
+    const leadIds = result.leads.map(l => l.id).filter(Boolean);
+    let assignedCid = null;
+    if (campaignId) {
+      const activeCamp = Campaign.findById(Number(campaignId));
+      const stem = (s) => {
+        const w = String(s || '').trim().toLowerCase();
+        return w.length > 4 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
+      };
+      const cityTok = (s) => String(s || '').split(/,|\s+-\s*|\s*-\s+/)[0].trim().toLowerCase();
+      const campCity = activeCamp ? cityTok(activeCamp.location) : '';
+      const campNiche = activeCamp ? stem(activeCamp.niche) : '';
+      const scanCity = cityTok(location);
+      const scanNiche = stem(keyword);
+      const matchesActive = Boolean(activeCamp) && (
+        (!campCity || campCity === scanCity) &&
+        (!campNiche || campNiche === scanNiche || campNiche.includes(scanNiche) || scanNiche.includes(campNiche))
+      );
+
+      if (matchesActive) {
+        Campaign.assignLeads(Number(campaignId), leadIds);
+        assignedCid = Number(campaignId);
+      } else {
+        // Prevent cross-city/niche pollution: route to matching campaign or auto-create a fresh one
+        let targetCamp = Campaign.findMatchingCampaign(keyword, location);
+        if (!targetCamp) {
+          const shortCity = String(location || '').split(',')[0].trim();
+          targetCamp = Campaign.create({
+            name: `${shortCity} ${keyword}`.trim(),
+            niche: keyword,
+            location,
+            channel: 'whatsapp'
+          });
+        }
+        if (targetCamp?.id) {
+          Campaign.assignLeads(Number(targetCamp.id), leadIds);
+          assignedCid = Number(targetCamp.id);
+          result.autoSwitchedCampaign = { id: assignedCid, name: targetCamp.name };
+        }
+      }
+    } else {
+      // Fallback: if user scanned a city+niche that matches an existing campaign, attach unassigned leads cleanly
+      const matched = Campaign.findMatchingCampaign(keyword, location);
+      if (matched) {
+        Campaign.assignLeads(matched.id, leadIds, { onlyUnassigned: true });
+        assignedCid = matched.id;
+      }
+    }
+    if (assignedCid !== null) {
+      result.campaignId = assignedCid;
+      for (const l of result.leads) {
+        if (!l.campaign_id || campaignId) {
+          l.campaign_id = assignedCid;
+        }
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Search Controller: Handles web scraping searches and CSV imports.
+ */
+class SearchController {
+  async searchProspects(req, res) {
+    try {
+      const { keyword, location, limit = 15, country = 'US' } = req.body;
+      if (!keyword || !location) {
+        return res.status(400).json({ success: false, error: 'Both keyword and location are required' });
+      }
+
+      const discovered = await crawlerService.searchProspects(keyword, location, parseInt(limit, 10), country);
+      const result = Lead.insertBatch(discovered);
+
+      try {
+        notificationService.sendScrapeComplete({
+          engine: 'Web Crawler Engine',
+          keyword,
+          location,
+          found: discovered.length,
+          inserted: result.count,
+          upgraded: result.upgraded || 0
+        });
+      } catch (notifErr) {}
+
+      res.json({
+        success: true,
+        found: discovered.length,
+        inserted: result.count,
+        leads: result.leads
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async uploadCsv(req, res) {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ success: false, error: 'No CSV file uploaded' });
+      }
+
+      const parsed = crawlerService.parseCsv(req.file.buffer);
+      const result = Lead.insertBatch(parsed);
+
+      try {
+        notificationService.sendNotification(
+          'CSV Ingestion Complete',
+          `Imported ${result.count} leads into database (${parsed.length} rows processed).`
+        );
+      } catch (notifErr) {}
+
+      res.json({
+        success: true,
+        found: parsed.length,
+        inserted: result.count,
+        leads: result.leads
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async searchMaps(req, res) {
+    try {
+      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false } = req.body;
+      const isAsync = req.body?.async === true;
+      if (!keyword || !location) {
+        return res.status(400).json({ success: false, error: 'Both keyword (niche) and location (city) are required' });
+      }
+
+      const parsedLimit = wholeCity ? 100000 : Math.max(1, Math.min(10000, parseInt(limit, 10) || 100));
+      const activeJobId = jobId || `scan_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+      if (isAsync) {
+        const telemetryService = require('../services/telemetry-service');
+        telemetryService.initJob(activeJobId, {
+          keyword,
+          city: location,
+          limit: parsedLimit,
+          wholeCity: Boolean(wholeCity),
+          resume: Boolean(resume),
+          campaignId: campaignId || null
+        });
+
+        // Fire-and-forget background scan so HTTP timeouts / reloads never hide the progress UI
+        (async () => {
+          try {
+            const result = await runMapsSearchAndAssign({
+              keyword,
+              location,
+              parsedLimit,
+              activeJobId,
+              country,
+              campaignId,
+              wholeCity,
+              resume,
+              deferComplete: true
+            });
+            telemetryService.updateStatus(activeJobId, 'completed', {
+              percent: 100,
+              found: result.found,
+              inserted: result.inserted,
+              upgraded: result.upgraded || 0,
+              result
+            });
+            eventBus.broadcast('scan:completed', {
+              jobId: activeJobId,
+              keyword,
+              location,
+              found: result.found,
+              inserted: result.inserted,
+              campaignId: result.campaignId || null
+            });
+          } catch (bgErr) {
+            console.error(`[SearchController] Async Maps scan failed (${activeJobId}):`, bgErr.message);
+            telemetryService.updateStatus(activeJobId, 'error', { error: bgErr.message });
+          }
+        })();
+
+        return res.status(202).json({
+          success: true,
+          async: true,
+          jobId: activeJobId,
+          status: 'initializing'
+        });
+      }
+
+      const result = await runMapsSearchAndAssign({
+        keyword,
+        location,
+        parsedLimit,
+        activeJobId,
+        country,
+        campaignId,
+        wholeCity,
+        resume,
+        deferComplete: false
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  getActiveMapsJobs(req, res) {
+    try {
+      const telemetryService = require('../services/telemetry-service');
+      res.json({ success: true, jobs: telemetryService.getActiveJobs() });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async getCoverage(req, res) {
+    try {
+      const keyword = String(req.query.keyword || '').trim();
+      const location = String(req.query.location || '').trim();
+      const country = req.query.country ? String(req.query.country).trim() : null;
+      if (!keyword || !location) {
+        return res.status(400).json({ success: false, error: 'Both keyword and location query parameters are required' });
+      }
+      const mapsScraperService = require('../services/maps-scraper-service');
+      const coverage = await mapsScraperService.getCityCoverage(keyword, location, country);
+      res.json(coverage);
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async getBoundary(req, res) {
+    try {
+      const location = String(req.query.location || '').trim();
+      if (!location) {
+        return res.status(400).json({ success: false, error: 'location query parameter is required' });
+      }
+      const mapsScraperService = require('../services/maps-scraper-service');
+      const geo = await mapsScraperService.resolveCityBoundary(location);
+      if (!geo) {
+        return res.json({ success: false, boundary: null });
+      }
+      res.json({ success: true, boundary: geo });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  getTelemetry(req, res) {
+    try {
+      const { jobId } = req.params;
+      const telemetryService = require('../services/telemetry-service');
+      const job = telemetryService.getJob(jobId);
+      if (!job) {
+        return res.status(404).json({ success: false, error: 'Telemetry job not found' });
+      }
+      res.json({ success: true, ...job });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  streamTelemetry(req, res) {
+    try {
+      const { jobId } = req.params;
+      const telemetryService = require('../services/telemetry-service');
+      telemetryService.subscribeSSE(jobId, res);
+    } catch (err) {
+      res.status(500).end();
+    }
+  }
+
+  getProviders(req, res) {
+    try {
+      const { listProviders } = require('../services/providers');
+      res.json({ success: true, providers: listProviders() });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async searchDirectory(req, res) {
+    try {
+      const { providerId, city, niche, limit = 100, campaignId = null } = req.body || {};
+      if (!providerId || !city || !niche) {
+        return res.status(400).json({ success: false, error: 'providerId, city, and niche are required' });
+      }
+      const { getProvider } = require('../services/providers');
+      const provider = getProvider(providerId);
+      if (!provider || !provider.supportsSearch) {
+        return res.status(404).json({ success: false, error: `Search provider "${providerId}" not found` });
+      }
+
+      const rawLeads = await provider.search({
+        city: String(city).trim(),
+        niche: String(niche).trim(),
+        limit: Math.max(1, Math.min(400, Number(limit) || 100))
+      });
+
+      const Lead = require('../models/Lead');
+      const Contact = require('../models/Contact');
+      const Campaign = require('../models/Campaign');
+      const batch = Lead.insertBatch(rawLeads.map(r => ({
+        ...r,
+        campaign_id: campaignId ? Number(campaignId) : undefined
+      })));
+
+      const savedLeads = Array.isArray(batch?.leads) ? batch.leads : [];
+      // Persist any directly-tagged emails into contacts table via Contact.upsert
+      for (const item of rawLeads) {
+        if (!item.email) continue;
+        const match = savedLeads.find(
+          l => (item.place_id && l.place_id === item.place_id) || l.business_name === item.business_name
+        );
+        if (match?.id) {
+          try {
+            Contact.upsert({
+              lead_id: match.id,
+              email: item.email,
+              phone: item.phone || null
+            });
+            match.email = item.email;
+          } catch (e) {
+            console.warn(`[SearchDirectory] Contact.upsert failed for lead ${match.id}:`, e.message);
+          }
+        }
+      }
+
+      if (campaignId && savedLeads.length > 0 && typeof Campaign.assignLeads === 'function') {
+        try { Campaign.assignLeads(Number(campaignId), savedLeads.map(l => l.id)); } catch {}
+      }
+
+      res.json({
+        success: true,
+        provider: provider.id,
+        total: savedLeads.length,
+        newCount: batch?.insertedCount ?? batch?.newCount ?? savedLeads.length,
+        leads: savedLeads
+      });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  cancelTelemetry(req, res) {
+    try {
+      const { jobId } = req.params;
+      const telemetryService = require('../services/telemetry-service');
+      const success = telemetryService.cancelJob(jobId);
+      res.json({ success });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+}
+
+module.exports = new SearchController();
