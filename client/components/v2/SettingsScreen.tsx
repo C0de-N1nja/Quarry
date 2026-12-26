@@ -19,6 +19,8 @@ import {
   PlugZap,
   Power,
   ShieldCheck,
+  Sparkles,
+  Play,
   Trash2,
   X
 } from 'lucide-react';
@@ -145,7 +147,36 @@ export function SettingsScreen() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
 
   const [showForm, setShowForm] = useState(false);
-  const [activeTab, setActiveTab] = useState<'email' | 'integrations' | 'performance'>('email');
+  const [activeTab, setActiveTab] = useState<'email' | 'autopilot' | 'integrations' | 'performance'>('email');
+  const [autopilot, setAutopilot] = useState<{
+    enabled: boolean;
+    autoFollowUps: boolean;
+    autoEnrich: boolean;
+    dailyFollowUpCap: number;
+    enrichBatchSize: number;
+    digestEnabled: boolean;
+    digestHour: number;
+    digestEmail: string;
+    telegramBotToken: string;
+    telegramChatId: string;
+    mobileUrl: string;
+  }>({
+    enabled: false,
+    autoFollowUps: true,
+    autoEnrich: true,
+    dailyFollowUpCap: 150,
+    enrichBatchSize: 20,
+    digestEnabled: true,
+    digestHour: 9,
+    digestEmail: '',
+    telegramBotToken: '',
+    telegramChatId: '',
+    mobileUrl: ''
+  });
+  const [autopilotLastRun, setAutopilotLastRun] = useState<any>(null);
+  const [savingAutopilot, setSavingAutopilot] = useState(false);
+  const [runningAutopilot, setRunningAutopilot] = useState(false);
+  const [sendingTestDigest, setSendingTestDigest] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [perfPreset, setPerfPreset] = useState<'eco' | 'balanced' | 'turbo'>('balanced');
   const [hwProfile, setHwProfile] = useState<{
@@ -166,7 +197,71 @@ export function SettingsScreen() {
         if (d?.hardware) setHwProfile(d.hardware);
       })
       .catch(() => {});
+
+    fetch('/api/settings/autopilot', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d?.config) setAutopilot(prev => ({ ...prev, ...d.config }));
+        if (d?.lastRun) setAutopilotLastRun(d.lastRun);
+      })
+      .catch(() => {});
   }, []);
+
+  const handleSaveAutopilot = async (patchOverride?: Partial<typeof autopilot>) => {
+    const next = patchOverride ? { ...autopilot, ...patchOverride } : autopilot;
+    setSavingAutopilot(true);
+    try {
+      const res = await fetch('/api/settings/autopilot', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(next)
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Failed to save Autopilot settings');
+      if (data.config) setAutopilot(prev => ({ ...prev, ...data.config }));
+      toast.success(next.enabled ? 'Autopilot saved (Active)' : 'Autopilot settings saved');
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to save Autopilot settings');
+    } finally {
+      setSavingAutopilot(false);
+    }
+  };
+
+  const handleRunAutopilotNow = async () => {
+    setRunningAutopilot(true);
+    try {
+      const res = await fetch('/api/settings/autopilot/run-now', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Autopilot cycle failed');
+      if (data.lastRun) setAutopilotLastRun(data.lastRun);
+      const r = data.result || {};
+      toast.success(`Autopilot cycle done: ${r.followUpsSent || 0} follow-ups sent, ${r.audited || 0} audited, ${r.enriched || 0} enriched`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to run Autopilot cycle');
+    } finally {
+      setRunningAutopilot(false);
+    }
+  };
+
+  const handleSendTestDigest = async () => {
+    setSendingTestDigest(true);
+    try {
+      await handleSaveAutopilot();
+      const res = await fetch('/api/settings/autopilot/test-digest', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Test digest failed');
+      const via = Array.isArray(data.result?.sentVia) ? data.result.sentVia : [];
+      if (via.length === 0) {
+        toast.info('Set a Digest Email or Telegram Bot Token + Chat ID first.');
+      } else {
+        toast.success(`Test digest sent via ${via.join(' + ')}`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to send test digest');
+    } finally {
+      setSendingTestDigest(false);
+    }
+  };
 
   const handlePerfChange = async (next: 'eco' | 'balanced' | 'turbo') => {
     setSavingPerf(true);
@@ -409,6 +504,7 @@ export function SettingsScreen() {
         </div>
         {([
           { id: 'email', label: 'Email Accounts', icon: Mail },
+          { id: 'autopilot', label: 'Autopilot', icon: Sparkles },
           { id: 'integrations', label: 'Integrations', icon: Globe },
           { id: 'performance', label: 'Performance', icon: Gauge }
         ] as const).map(item => {
@@ -435,6 +531,164 @@ export function SettingsScreen() {
 
       {/* Right Settings Content Pane */}
       <div className="space-y-4 min-w-0">
+      {activeTab === 'autopilot' && (
+      <Card className="overflow-hidden">
+        <div className="p-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--q-border)]">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-[var(--q-ink)]">Quarry Autopilot</h3>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium border border-[var(--q-border)] bg-[var(--q-surface)] text-[var(--q-body)]">
+                <span className={cn('w-1.5 h-1.5 rounded-full', autopilot.enabled ? 'bg-[var(--q-ok)]' : 'bg-[var(--q-border-strong)]')} />
+                {autopilot.enabled ? 'Active (every 15m)' : 'Off'}
+              </span>
+            </div>
+            <p className="text-xs mt-0.5 text-[var(--q-muted)]">
+              Hands-free email follow-ups during each lead&apos;s local 9 AM to 5 PM window, idle-only site audits &amp; OSINT, and a daily mobile summary. Never auto-sends cold WhatsApp or social DMs.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant={autopilot.enabled ? 'secondary' : 'default'}
+            disabled={savingAutopilot}
+            onClick={() => handleSaveAutopilot({ enabled: !autopilot.enabled })}
+            className="font-semibold shrink-0"
+          >
+            <Power className="w-3.5 h-3.5" />
+            <span>{autopilot.enabled ? 'Turn Off' : 'Turn On Autopilot'}</span>
+          </Button>
+        </div>
+
+        <div className="divide-y divide-[var(--q-border)]">
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Auto Email Follow-Ups (Local Business Hours)</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Sends due Msg 2 / Msg 3 / Hot-Open emails across your active SMTP rotation only when the lead is between 9 AM and 5 PM local time.</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autopilot.autoFollowUps}
+              onChange={(e) => setAutopilot(p => ({ ...p, autoFollowUps: e.target.checked }))}
+              className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Idle-Only Auto Audit &amp; Find Details</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Audits new websites and finds emails automatically in small batches whenever no manual scan is running.</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autopilot.autoEnrich}
+              onChange={(e) => setAutopilot(p => ({ ...p, autoEnrich: e.target.checked }))}
+              className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)] mb-1">Daily Auto Follow-Up Cap</div>
+              <Input
+                type="number"
+                min={1}
+                max={1000}
+                value={autopilot.dailyFollowUpCap}
+                onChange={(e) => setAutopilot(p => ({ ...p, dailyFollowUpCap: Number(e.target.value) || 150 }))}
+                className="h-8 font-mono"
+              />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)] mb-1">Mobile / Tailscale Quarry URL</div>
+              <Input
+                type="text"
+                value={autopilot.mobileUrl}
+                onChange={(e) => setAutopilot(p => ({ ...p, mobileUrl: e.target.value }))}
+                placeholder="http://quarry:3000"
+                className="h-8 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="px-5 py-4 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold text-[var(--q-ink)]">Daily Mobile Digest</div>
+                <div className="text-[11px] text-[var(--q-muted)]">Sends a morning summary of sent emails, replies waiting, and hot preview opens to your email or Telegram.</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={autopilot.digestEnabled}
+                onChange={(e) => setAutopilot(p => ({ ...p, digestEnabled: e.target.checked }))}
+                className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <div className="text-[11px] font-medium text-[var(--q-muted)] mb-1">Digest Email</div>
+                <Input
+                  type="email"
+                  value={autopilot.digestEmail}
+                  onChange={(e) => setAutopilot(p => ({ ...p, digestEmail: e.target.value }))}
+                  placeholder="you@yourdomain.com"
+                  className="h-8"
+                />
+              </div>
+              <div>
+                <div className="text-[11px] font-medium text-[var(--q-muted)] mb-1">Telegram Bot Token (Optional)</div>
+                <Input
+                  type="password"
+                  value={autopilot.telegramBotToken}
+                  onChange={(e) => setAutopilot(p => ({ ...p, telegramBotToken: e.target.value }))}
+                  placeholder="123456:ABC..."
+                  className="h-8 font-mono"
+                />
+              </div>
+              <div>
+                <div className="text-[11px] font-medium text-[var(--q-muted)] mb-1">Telegram Chat ID (Optional)</div>
+                <Input
+                  type="text"
+                  value={autopilot.telegramChatId}
+                  onChange={(e) => setAutopilot(p => ({ ...p, telegramChatId: e.target.value }))}
+                  placeholder="e.g. 987654321"
+                  className="h-8 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          {autopilotLastRun && (
+            <div className="px-5 py-3 bg-[var(--q-surface)]/70 text-[11px] text-[var(--q-muted)] flex flex-wrap items-center justify-between gap-2 tabular-nums">
+              <span>
+                Last cycle ({new Date(autopilotLastRun.at).toLocaleString()}):{' '}
+                <strong className="text-[var(--q-ink)]">{autopilotLastRun.followUpsSent || 0} sent</strong> ·{' '}
+                {autopilotLastRun.audited || 0} audited · {autopilotLastRun.enriched || 0} enriched
+              </span>
+              {Array.isArray(autopilotLastRun.notes) && autopilotLastRun.notes.length > 0 && (
+                <span className="truncate max-w-md">{autopilotLastRun.notes[0]}</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--q-border)] bg-[var(--q-canvas)]/60">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={runningAutopilot} onClick={handleRunAutopilotNow}>
+              {runningAutopilot ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+              <span>Run Cycle Now</span>
+            </Button>
+            <Button variant="outline" size="sm" disabled={sendingTestDigest} onClick={handleSendTestDigest}>
+              {sendingTestDigest ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+              <span>Send Test Digest</span>
+            </Button>
+          </div>
+          <Button size="sm" disabled={savingAutopilot} onClick={() => handleSaveAutopilot()} className="font-semibold">
+            {savingAutopilot && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>Save Autopilot</span>
+          </Button>
+        </div>
+      </Card>
+      )}
+
       {activeTab === 'integrations' && (
       <Card className="overflow-hidden">
         <form onSubmit={handleSave}>

@@ -94,6 +94,9 @@ if (require.main === module) {
     }
     const bulkEmailService = require('./services/bulk-email-service');
     bulkEmailService.startAutoBounceSync();
+    try {
+      require('./services/autopilot-service').start();
+    } catch (_) {}
     // Clean any orphaned Quarry headless browsers and stale scan temp dirs left by a prior crash/OOM
     try {
       const mapsScraperService = require('./services/maps-scraper-service');

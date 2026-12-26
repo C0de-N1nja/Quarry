@@ -379,6 +379,38 @@ class BulkEmailService {
         throw new Error(`Custom SMTP account "${providerId}" was not found or is paused`);
       }
       const from = (row.from_email || process.env.FROM_EMAIL || row.user || '').trim();
+      // Brevo HTTPS REST API transport (works over port 443 even on VPS hosts that block SMTP port 587)
+      if (String(row.pass || '').trim().startsWith('xkeysib-')) {
+        const axios = require('axios');
+        const parseAddr = (raw) => {
+          const m = String(raw || '').match(/^(?:"?([^"<]+)"?\s*)?<([^>]+)>$/);
+          if (m) return { name: m[1]?.trim() || undefined, email: m[2].trim() };
+          return { email: String(raw || '').trim() };
+        };
+        return {
+          providerId: `smtp_${row.id}`,
+          customAccountId: row.id,
+          from,
+          transporter: {
+            async sendMail({ from: f, to, subject, text, html }) {
+              const sender = parseAddr(f || from);
+              const payload = {
+                sender,
+                to: [{ email: String(to || '').trim() }],
+                subject: String(subject || ''),
+                textContent: text || undefined,
+                htmlContent: html || undefined
+              };
+              const res = await axios.post('https://api.brevo.com/v3/smtp/email', payload, {
+                headers: { 'api-key': String(row.pass).trim(), 'content-type': 'application/json' },
+                timeout: 15000
+              });
+              return { messageId: res.data?.messageId || `brevo_${Date.now()}`, response: '250 OK (Brevo HTTPS API)' };
+            },
+            close() {}
+          }
+        };
+      }
       return {
         providerId: `smtp_${row.id}`,
         customAccountId: row.id,
