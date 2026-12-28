@@ -65,7 +65,7 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
 
     return base.filter(b => {
       if (filterChip === 'no_website') return b.has_no_website === true || b.has_no_website === 1 || !b.website;
-      if (filterChip === 'low_reviews') return (b.reviews_count || 0) < 20;
+      if (filterChip === 'low_reviews') return (b.reviews_count || 0) > 0 && (b.reviews_count || 0) < 20;
       return true;
     });
   }, [businesses, searchQuery, fuse, filterChip]);

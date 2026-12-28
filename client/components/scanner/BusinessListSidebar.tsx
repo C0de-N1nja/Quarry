@@ -50,7 +50,7 @@ export function BusinessListSidebar() {
         return b.has_no_website === true || b.has_no_website === 1 || !b.website;
       }
       if (filterChip === 'low_reviews') {
-        return (b.reviews_count || 0) < 20;
+        return (b.reviews_count || 0) > 0 && (b.reviews_count || 0) < 20;
       }
       return true;
     });
@@ -179,7 +179,7 @@ export function BusinessListSidebar() {
             const isReviewed = reviewedIds.has(b.id) || b.is_reviewed;
             const isBulkChecked = bulkSelectedIds.has(b.id);
             const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
-            const isLowRev = (b.reviews_count || 0) < 20;
+            const isLowRev = (b.reviews_count || 0) > 0 && (b.reviews_count || 0) < 20;
 
             return (
               <div

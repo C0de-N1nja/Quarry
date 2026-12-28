@@ -1443,7 +1443,16 @@ const buildProblemSummary = (lead: any) => {
 
   const activeWhyReasons = useMemo(() => {
     if (!activeLead) return [];
-    const reasons: string[] = [`${activeLead.rating}★ across ${activeLead.reviews_count} Google reviews`];
+    const ratingNum = Number(activeLead.rating) || 0;
+    const revCount = Number(activeLead.reviews_count) || 0;
+    const reasons: string[] = [];
+    if (ratingNum > 0 && revCount > 0) {
+      reasons.push(`${ratingNum}★ across ${revCount} Google reviews`);
+    } else if (revCount > 0) {
+      reasons.push(`${revCount} Google reviews`);
+    } else if (ratingNum > 0) {
+      reasons.push(`${ratingNum}★ on Google`);
+    }
     if (activeHasNoWeb) {
       reasons.push('No official website linked on Google Maps');
     } else {
@@ -2619,7 +2628,11 @@ const buildProblemSummary = (lead: any) => {
                       {activeLead.business_name}
                     </div>
                     <div className="text-[11px] text-[var(--q-muted)] tabular-nums">
-                      {activeLead.rating}★ · {activeLead.reviews_count || 0} reviews · {activeLead.city || 'Local'}
+                      {[
+                        (Number(activeLead.rating) || 0) > 0 ? `${activeLead.rating}★` : null,
+                        (Number(activeLead.reviews_count) || 0) > 0 ? `${activeLead.reviews_count} reviews` : null,
+                        activeLead.city || 'Local',
+                      ].filter(Boolean).join(' · ')}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       {(Number(activeLead.preview_opens) || 0) > 0 && (

@@ -248,7 +248,7 @@ export function DiscoverScreen({
       const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
       if (websiteFilter === 'no_website' && !hasNoWeb) return false;
       if (websiteFilter === 'has_website' && hasNoWeb) return false;
-      if (reviewFilter === 'low' && (b.reviews_count || 0) >= 20) return false;
+      if (reviewFilter === 'low' && ((b.reviews_count || 0) <= 0 || (b.reviews_count || 0) >= 20)) return false;
       if (emailFilter === 'has_email' && !b.email) return false;
       if (emailFilter === 'needs_email' && b.email) return false;
       if (onlyNewInRun && b.isNewInRun !== true) return false;
@@ -268,7 +268,7 @@ export function DiscoverScreen({
 
   const noWebsiteCount = businesses.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const hasWebsiteCount = businesses.length - noWebsiteCount;
-  const lowReviewsCount = businesses.filter(b => (b.reviews_count || 0) < 20).length;
+  const lowReviewsCount = businesses.filter(b => (b.reviews_count || 0) > 0 && (b.reviews_count || 0) < 20).length;
   const emailCount = businesses.filter(b => Boolean(b.email)).length;
   const needsEmailCount = businesses.length - emailCount;
   const newInRunCount = businesses.filter(b => b.isNewInRun === true).length;

@@ -127,10 +127,19 @@ function buildRatingIntro(lead = {}) {
 }
 
 function applyRatingGuard(text, lead = {}) {
-  if (isHighRating(lead.rating)) return String(text || '');
+  const reviews = Number(lead.reviews_count) || 0;
+  let out = String(text || '');
+  if (reviews <= 0) {
+    out = out
+      .replace(/\s*\(\s*0\s+reviews?\s*\)/gi, '')
+      .replace(/\s+across\s+0\s+reviews?\b/gi, '')
+      .replace(/\b0\s+Google\s+reviews?\b/gi, 'Google listing')
+      .replace(/\b0\s+reviews?\b/gi, '');
+  }
+  if (isHighRating(lead.rating) && reviews > 0) return out.replace(/\s{2,}/g, ' ').replace(/ \n/g, '\n');
   const name = cleanBusinessNameForPitch(lead.business_name);
   const city = lead.city || 'your area';
-  return String(text || '')
+  return out
     .replace(/\bhas\s+strong\s+reviews\s*\([^)]*\)/gi, `is listed in ${city}`)
     .replace(/\b(strong|great|impressive|stellar|top-rated)\s+(\d(?:\.\d)?★?\s+)?reviews\b(\s*\([^)]*\))?/gi, 'listing on Google')
     .replace(/\bsaw your\s+(?:\d(?:\.\d)?\s*★?\s*)?reviews\s+in\s+([^.,!?]+)/gi, `came across ${name} in $1`)

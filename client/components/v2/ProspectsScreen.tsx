@@ -312,10 +312,10 @@ export function ProspectsScreen({
       }
       if (reviewsFilter !== 'all') {
         const rev = Number(b.reviews_count ?? 0);
-        if (reviewsFilter === 'lt10' && rev >= 10) return false;
-        if (reviewsFilter === 'lt20' && rev >= 20) return false;
-        if (reviewsFilter === 'lt50' && rev >= 50) return false;
-        if (reviewsFilter === 'lt100' && rev >= 100) return false;
+        if (reviewsFilter === 'lt10' && (rev <= 0 || rev >= 10)) return false;
+        if (reviewsFilter === 'lt20' && (rev <= 0 || rev >= 20)) return false;
+        if (reviewsFilter === 'lt50' && (rev <= 0 || rev >= 50)) return false;
+        if (reviewsFilter === 'lt100' && (rev <= 0 || rev >= 100)) return false;
         if (reviewsFilter === 'gte50' && rev < 50) return false;
         if (reviewsFilter === 'gte100' && rev < 100) return false;
         if (reviewsFilter === 'gte500' && rev < 500) return false;
