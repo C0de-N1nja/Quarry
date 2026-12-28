@@ -779,8 +779,8 @@ class LeadController {
   async syncWhatsAppEvent(req, res) {
     try {
       const id = req.params.id;
-      const { direction = 'outgoing', text = '', replyType = 'human', followUpDays = 3, autoMarkReplied = true, chatAlias = '' } = req.body || {};
-      const result = Lead.recordWhatsAppSyncEvent(id, { direction, text, replyType, followUpDays, autoMarkReplied, chatAlias });
+      const { direction = 'outgoing', text = '', replyType = 'human', fromMe = false, followUpDays = 3, autoMarkReplied = true, chatAlias = '' } = req.body || {};
+      const result = Lead.recordWhatsAppSyncEvent(id, { direction, text, replyType, fromMe, followUpDays, autoMarkReplied, chatAlias });
       if (!result) return res.status(404).json({ success: false, error: 'Lead not found' });
 
       if (!result.deduplicated && result.lead) {

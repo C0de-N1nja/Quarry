@@ -712,32 +712,31 @@ const buildProblemSummary = (lead: any) => {
     }
 
     const isEmail = channel === 'email';
-    const hasRating = Number(lead.rating) > 0;
+    const hasRating = Number(lead.rating) >= 4.0;
     const ratingIntro = hasRating
-      ? (Number(lead.reviews_count) > 0
-        ? `your ${lead.rating}★ rating (${lead.reviews_count} reviews) in ${city}`
-        : `your ${lead.rating}★ listing in ${city}`)
+      ? (Number(lead.reviews_count) >= 15
+        ? `your ${Number(lead.rating).toFixed(1)}★ listing (${lead.reviews_count} reviews) in ${city}`
+        : `your ${Number(lead.rating).toFixed(1)}★ listing in ${city}`)
       : `your business in ${city}`;
 
     if (stepOverride === 'followup') {
       return {
-        subject: `Quick follow-up on ${name}'s sample site`,
-        body: `Hi ${name} team,\n\nJust checking in in case my last ${isEmail ? 'email' : 'message'} got buried. I put together a sample website for ${name} here:\n${link}\n\nLet me know if you want any changes or if you'd like me to put it live for you.`
+        subject: `Re: quick page idea for ${name}`,
+        body: `Hi there,\n\nJust in case my last ${isEmail ? 'email' : 'message'} got buried, I kept the sample site for ${name} live here so you can check it on your phone:\n${link}\n\nIt stays up for 14 days with no pressure at all. If you want your real photos and hours added, just reply "yes" and I will handle it.`
       };
     }
 
     if (stepOverride === 'followup_3') {
       return {
-        subject: `Last note about ${name}'s sample site`,
-        body: `Hi ${name} team,\n\nI won't keep ${isEmail ? 'emailing' : 'messaging'} after this. The sample website I made for ${name} is still up here whenever you have a minute:\n${link}\n\nHope you have a good week either way.`
+        subject: `closing the sample site for ${name}`,
+        body: `Hi there,\n\nI will stop ${isEmail ? 'emailing' : 'messaging'} after this. The sample site for ${name} is still up for a few more days if you want a peek:\n${link}\n\nIf timing is better later, just reply anytime. Wishing you a busy week.`
       };
     }
 
     if (stepOverride === 'opened') {
-      const openPhrase = opens > 1 ? `a couple of times` : `recently`;
       return {
-        subject: `Thoughts on the ${name} sample site?`,
-        body: `Hi ${name} team,\n\nI noticed you looked at the ${name} sample website ${openPhrase}:\n${link}\n\nIs there anything you'd want me to change with the services, photos, or contact buttons before we put it live?`
+        subject: `any edits for ${name}?`,
+        body: `Hi there,\n\nJust checking back on the sample site I sent for ${name}${opens > 1 ? ' earlier' : ''}:\n${link}\n\nWould you like me to swap in your real photos, prices, or phone button so you can see how the finished version looks? A quick "yes" or "not now" helps me close it out.`
       };
     }
 
@@ -765,54 +764,54 @@ const buildProblemSummary = (lead: any) => {
       if (channel === 'email') {
         if (noWeb) {
           return {
-            subject: `Made a sample website for ${name}`,
-            body: `Hi ${name} team,\n\nI came across ${ratingIntro} and noticed you do not have a website linked yet.\n\nI put together a simple sample website for ${name} so you can see how it looks on a phone:\n${link}\n\nIf you like it, I can add your real photos and services and put it live for you. Let me know what you think.\n\nBest,\n${senderName}`
+            subject: `quick page idea for ${name}`,
+            body: `Hi there,\n\nI came across ${ratingIntro} and noticed there is no website linked on your Google profile yet.\n\nI put together a simple sample site for ${name} so people on phones can call or request a booking in one tap.\n\nOkay if I send the link over?\n\nBest,\n${senderName}`
           };
         }
         const gap = buildProblemSummary(lead);
         return {
-          subject: `Made a sample website for ${name}`,
-          body: `Hi ${name} team,\n\nI came across ${ratingIntro} and checked your current site. I noticed ${gap}.\n\nI put together a cleaner sample website for ${name} so you can compare it:\n${link}\n\nIf you want me to change anything or put it live for you, just reply.\n\nBest,\n${senderName}`
+          subject: `mobile idea for ${name}`,
+          body: `Hi there,\n\nI came across ${ratingIntro} and checked your page on my phone. I noticed ${gap}.\n\nI built a clean sample page for ${name} that puts your phone button and booking option right up front.\n\nWorth sending the link over?\n\nBest,\n${senderName}`
         };
       }
 
       if (noWeb) {
         return {
-          subject: `Made a sample website for ${name}`,
-          body: `Hi ${name} team, I came across ${ratingIntro} and noticed there's no website linked yet. I put together a quick sample site for you here: ${link}. Let me know if you'd like me to put it live.`
+          subject: `quick page idea for ${name}`,
+          body: `Hi ${name}, I came across ${ratingIntro} and noticed there's no website linked yet. I made a simple sample site for you. Okay if I send the link here?`
         };
       }
       const gap = buildProblemSummary(lead);
       return {
-        subject: `Made a sample website for ${name}`,
-        body: `Hi ${name} team, I checked your site in ${city} and noticed ${gap}. I put together a cleaner sample website for ${name} here: ${link}. Happy to adjust anything if you like it.`
+        subject: `mobile idea for ${name}`,
+        body: `Hi ${name}, I checked your site in ${city} on my phone and noticed ${gap}. I mocked up a simpler version. Okay to share the link?`
       };
     }
 
     if (toneOverride === 'short') {
       return {
-        subject: `Sample website for ${name}`,
-        body: `Hi ${name} team, I came across ${ratingIntro} and put together a quick sample website for you:\n${link}\n\nWould you like me to put it live for you?`
+        subject: `quick page idea for ${name}`,
+        body: `Hi there,\n\nI came across ${ratingIntro} and put together a simple sample site for ${name}.\n\nOkay if I send the link over?`
       };
     }
 
     if (toneOverride === 'problem') {
       const gap = buildProblemSummary(lead);
       return {
-        subject: `Quick note about ${name}'s website`,
-        body: `Hi ${name} team,\n\nI came across ${ratingIntro} and noticed ${gap}.\n\nI put together a cleaner sample website for ${name} here:\n${link}\n\nLet me know if you'd like me to set it live for you.`
+        subject: `mobile idea for ${name}`,
+        body: `Hi there,\n\nI came across ${ratingIntro} and noticed ${gap}.\n\nI built a simpler sample site for ${name}. Worth sending the link over?`
       };
     }
 
     if (toneOverride === 'friendly') {
       return {
-        subject: `Made a sample website for ${name}`,
-        body: `Hey ${name} team,\n\nI came across ${ratingIntro} and put together a quick sample website using your details:\n${link}\n\nTake a look whenever you have a minute and let me know what you think.`
+        subject: `quick page idea for ${name}`,
+        body: `Hi there,\n\nI came across ${ratingIntro} and put together a quick sample site using your details.\n\nOkay if I share the link so you can peek at it on your phone?`
       };
     }
 
-    const subject = hit?.subject || `Made a sample website for ${name}`;
-    const body = hit?.body || `Hi ${name} team,\n\nI came across ${ratingIntro} and put together a sample website for ${name}:\n${link}\n\nLet me know if you'd like me to put it live for you.`;
+    const subject = hit?.subject || `quick page idea for ${name}`;
+    const body = hit?.body || `Hi there,\n\nI came across ${ratingIntro} and put together a simple sample site for ${name}.\n\nOkay if I send the link over?`;
     return { subject, body };
   };
 

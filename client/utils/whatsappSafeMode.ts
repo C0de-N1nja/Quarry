@@ -187,8 +187,8 @@ export function buildSafeWhatsAppOpener(input: SafeDraftInput): string {
     3
   );
 
-  const hasRating = Number(input.rating) > 0;
-  const ratingPhrase = hasRating ? `${input.rating}★ listing in ${input.city}` : `business in ${input.city}`;
+  const hasRating = Number(input.rating) >= 4.0;
+  const ratingPhrase = hasRating ? `${Number(input.rating).toFixed(1)}★ listing in ${input.city}` : `business in ${input.city}`;
 
   if (input.tone === 'short') {
     if (input.noWeb) {
@@ -234,7 +234,9 @@ export function buildSafeWhatsAppOpener(input: SafeDraftInput): string {
 
   const webVariants = [
     `${greeting} ${input.name}, I looked at your website in ${input.city} and noticed ${input.gapSummary}. I put together a cleaner sample version for ${input.name}. ${askPermission}`,
-    `${greeting} ${input.name}, your ${ratingPhrase} looks great, though on your website ${input.gapSummary}. I made a simpler sample site for you. ${askPermission}`,
+    hasRating
+      ? `${greeting} ${input.name}, your ${ratingPhrase} stands out, though on your website ${input.gapSummary}. I made a simpler sample site for you. ${askPermission}`
+      : `${greeting} ${input.name}, I came across your business in ${input.city} and noticed ${input.gapSummary}. I made a simpler sample site for you. ${askPermission}`,
     `${greeting} ${input.name}, I noticed ${input.gapSummary} on ${input.name}'s website in ${input.city}, so I put together a cleaner sample version using your details. ${askPermission}`
   ];
   return pick(webVariants, seed, 1);

@@ -335,7 +335,7 @@ async function getCityCoverage(keywordIn, cityIn, countryIn = null) {
   }
 
   const cityGeo = await resolveCityBoundary(city);
-  const parsedLoc = parseSearchLocation(city, countryIn || cityGeo?.countryCode || 'US');
+  const parsedLoc = parseSearchLocation(city, cityGeo?.countryCode || countryIn || 'US');
   const resolvedCountryRaw = countryIn || cityGeo?.countryCode || parsedLoc.country || 'US';
   const targetCountry = (resolvedCountryRaw === 'UK' ? 'GB' : resolvedCountryRaw).toUpperCase();
   const { keywordKey, cityKey } = normalizeCoverageKeys(keyword, city, targetCountry);
@@ -1236,8 +1236,8 @@ class MapsScraperService {
 
     // Resolve exact worldwide city GPS bounding box & ISO country code via OpenStreetMap Nominatim (free)
     const cityGeo = await resolveCityBoundary(city);
-    const parsedLoc = parseSearchLocation(city, countryIn || cityGeo?.countryCode || 'US');
-    const resolvedCountryRaw = countryIn || cityGeo?.countryCode || parsedLoc.country || 'US';
+    const parsedLoc = parseSearchLocation(city, cityGeo?.countryCode || countryIn || 'US');
+    const resolvedCountryRaw = (parsedLoc.country && parsedLoc.country !== 'US' ? parsedLoc.country : null) || cityGeo?.countryCode || countryIn || parsedLoc.country || 'US';
     const targetCountry = (resolvedCountryRaw === 'UK' ? 'GB' : resolvedCountryRaw).toUpperCase();
 
     const activeJobId = jobId || `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -1539,8 +1539,18 @@ class MapsScraperService {
         const realCategory = place.category || (Array.isArray(place.categories) && place.categories[0]) || null;
         const businessStatus = (place.status || place.business_status || '').trim();
         const rawPhone = (place.phone || '').trim();
-        const e164 = rawPhone ? phoneService.normalizeNumber(rawPhone, inferredCountry) : null;
         const placeCity = extractCity(place);
+        const placeTz = timezoneService.detectTimezone({
+          phone: rawPhone,
+          city: placeCity,
+          address: place.address || ''
+        });
+        const placeAddrCountry = String(place.complete_address?.country_code || '').trim().toUpperCase();
+        const leadCountry = placeAddrCountry && placeAddrCountry.length === 2
+          ? (placeAddrCountry === 'GB' ? 'UK' : placeAddrCountry)
+          : (!placeTz.isDefault && placeTz.country && placeTz.country !== 'US' ? placeTz.country : inferredCountry);
+        const leadTimezone = !placeTz.isDefault ? placeTz.timezone : inferredTimezone;
+        const e164 = rawPhone ? phoneService.normalizeNumber(rawPhone, leadCountry) : null;
         const inLocalPack = currentRank <= 3 ? 1 : 0;
         const isUnclaimed = (place.is_claimed === false || place.claimed === false || (isSocialOrNone && reviewsCount < 10)) ? 1 : 0;
         const rawReviewsArr = Array.isArray(place.user_reviews)
@@ -1595,8 +1605,8 @@ class MapsScraperService {
           search_keyword: keyword.trim(),
           business_status: businessStatus || 'OPERATIONAL',
           place_id: place.place_id || null,
-          country: inferredCountry,
-          timezone: inferredTimezone,
+          country: leadCountry,
+          timezone: leadTimezone,
           facebook_url: socialUrls.facebook_url,
           instagram_url: socialUrls.instagram_url,
           rating,

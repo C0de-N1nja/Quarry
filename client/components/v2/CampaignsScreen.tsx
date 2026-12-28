@@ -1,11 +1,10 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuarry } from '@/context/QuarryContext';
 import { ComboInput, ComboOption } from './ComboInput';
 import { CampaignTrackerView } from './CampaignTrackerView';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
@@ -27,19 +26,28 @@ import {
   Send,
   Link2,
   Trash2,
-  CheckCircle2,
   Sparkles,
   Download,
   Users,
-  ExternalLink,
   ChevronDown,
   ChevronUp,
   ChevronRight,
-  CalendarDays,
   FolderOpen,
   Folder,
+  FolderTree,
+  LayoutGrid,
+  List,
+  SlidersHorizontal,
+  ArrowLeft,
+  ArrowUpDown,
   PowerOff,
-  History,
+  Pencil,
+  X,
+  Check,
+  Globe,
+  Mail,
+  MessageCircle,
+  Trophy,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -51,6 +59,7 @@ interface CampaignStats {
   contacted_leads: number;
   opened_leads: number;
   total_opens: number;
+  replied_leads?: number;
   won_leads: number;
   follow_up_due: number;
 }
@@ -64,6 +73,9 @@ interface CampaignItem {
   status: string;
   goal_count: number;
   notes?: string;
+  created_at?: string;
+  updated_at?: string;
+  target_date?: string | null;
   stats: CampaignStats;
 }
 
@@ -78,6 +90,256 @@ interface CampaignsScreenProps {
   onOpenDueInOutreach?: () => void;
   onBulkResearch: (ids: Array<string | number>) => void;
   onBulkOutreach: () => void;
+}
+
+type ViewMode = 'folders' | 'grid' | 'list' | 'tree';
+type GroupByMode = 'niche-country' | 'country-niche' | 'flat';
+type SortByMode = 'leads' | 'name' | 'updated' | 'uncontacted' | 'no-website';
+type DensityMode = 'comfortable' | 'compact';
+type GroupLevel = 'niche' | 'country';
+
+interface VisibleMetrics {
+  noWebsite: boolean;
+  hasEmail: boolean;
+  repliedWon: boolean;
+  channel: boolean;
+  progress: boolean;
+}
+
+interface StoredPrefs {
+  viewMode: ViewMode;
+  groupBy: GroupByMode;
+  sortBy: SortByMode;
+  density: DensityMode;
+  visibleMetrics: VisibleMetrics;
+}
+
+const PREFS_STORAGE_KEY = 'quarry_campaigns_prefs_v1';
+
+const DEFAULT_VISIBLE_METRICS: VisibleMetrics = {
+  noWebsite: true,
+  hasEmail: true,
+  repliedWon: true,
+  channel: true,
+  progress: true,
+};
+
+const DEFAULT_PREFS: StoredPrefs = {
+  viewMode: 'folders',
+  groupBy: 'niche-country',
+  sortBy: 'leads',
+  density: 'comfortable',
+  visibleMetrics: DEFAULT_VISIBLE_METRICS,
+};
+
+const COUNTRY_ALIASES: Record<string, string> = {
+  usa: 'United States',
+  us: 'United States',
+  'united states': 'United States',
+  'united states of america': 'United States',
+  uk: 'United Kingdom',
+  gb: 'United Kingdom',
+  'united kingdom': 'United Kingdom',
+  england: 'United Kingdom',
+  scotland: 'United Kingdom',
+  wales: 'United Kingdom',
+  uae: 'UAE',
+  'united arab emirates': 'UAE',
+  canada: 'Canada',
+  australia: 'Australia',
+  'new zealand': 'New Zealand',
+  nz: 'New Zealand',
+  turkey: 'Turkey',
+  'türkiye': 'Turkey',
+  turkiye: 'Turkey',
+  qatar: 'Qatar',
+  kuwait: 'Kuwait',
+  singapore: 'Singapore',
+  netherlands: 'Netherlands',
+  ireland: 'Ireland',
+  germany: 'Germany',
+  france: 'France',
+  spain: 'Spain',
+  italy: 'Italy',
+  pakistan: 'Pakistan',
+  india: 'India',
+  'saudi arabia': 'Saudi Arabia',
+  ksa: 'Saudi Arabia',
+  bahrain: 'Bahrain',
+  oman: 'Oman',
+};
+
+function normalizeCountryFolder(location?: string | null): string {
+  const raw = String(location || '').trim();
+  if (!raw) return 'Other';
+  const parts = raw.split(',').map(p => p.trim()).filter(Boolean);
+  const tail = (parts[parts.length - 1] || raw).toLowerCase();
+  if (COUNTRY_ALIASES[tail]) return COUNTRY_ALIASES[tail];
+  return parts[parts.length - 1] || 'Other';
+}
+
+function extractCityLabel(location?: string | null): string {
+  const raw = String(location || '').trim();
+  if (!raw) return '';
+  return raw.split(',')[0].trim();
+}
+
+function getGroupLevels(groupBy: GroupByMode): GroupLevel[] {
+  if (groupBy === 'niche-country') return ['niche', 'country'];
+  if (groupBy === 'country-niche') return ['country', 'niche'];
+  return [];
+}
+
+function getGroupValue(c: CampaignItem, level: GroupLevel): string {
+  return level === 'niche'
+    ? normalizeNicheFolder(c.niche)
+    : normalizeCountryFolder(c.location);
+}
+
+function getUncontactedCount(c: CampaignItem): number {
+  return Math.max(0, (Number(c.stats?.total_leads) || 0) - (Number(c.stats?.contacted_leads) || 0));
+}
+
+function getSentPct(s: CampaignStats): number {
+  const total = Number(s?.total_leads) || 0;
+  if (total <= 0) return 0;
+  return Math.min(100, Math.round(((Number(s?.contacted_leads) || 0) / total) * 100));
+}
+
+function parseTimestamp(ts?: string | null): number {
+  if (!ts) return 0;
+  const iso = ts.includes('T') ? ts : `${ts.replace(' ', 'T')}Z`;
+  const parsed = Date.parse(iso);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function getInitials(label: string): string {
+  const parts = label.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return label.slice(0, 2).toUpperCase() || 'CM';
+}
+
+function sortCampaignList(items: CampaignItem[], sortBy: SortByMode, sortDir: 'asc' | 'desc' = 'desc'): CampaignItem[] {
+  const factor = sortBy === 'name' ? (sortDir === 'desc' ? -1 : 1) : (sortDir === 'asc' ? -1 : 1);
+  return [...items].sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case 'name':
+        cmp = a.name.localeCompare(b.name);
+        break;
+      case 'updated':
+        cmp = parseTimestamp(b.updated_at || b.created_at) - parseTimestamp(a.updated_at || a.created_at);
+        break;
+      case 'uncontacted':
+        cmp = getUncontactedCount(b) - getUncontactedCount(a);
+        break;
+      case 'no-website':
+        cmp = (Number(b.stats?.no_website_leads) || 0) - (Number(a.stats?.no_website_leads) || 0);
+        break;
+      case 'leads':
+      default:
+        cmp = (Number(b.stats?.total_leads) || 0) - (Number(a.stats?.total_leads) || 0);
+        break;
+    }
+    if (cmp !== 0) return cmp * factor;
+    return a.name.localeCompare(b.name);
+  });
+}
+
+interface FolderSummary {
+  key: string;
+  label: string;
+  level: GroupLevel;
+  items: CampaignItem[];
+  subCount: number;
+  totalLeads: number;
+  noWebsiteLeads: number;
+  emailsFound: number;
+  contactedLeads: number;
+  uncontactedLeads: number;
+  repliedLeads: number;
+  wonLeads: number;
+  followUpsDue: number;
+  latestUpdated: number;
+  hasActive: boolean;
+}
+
+function buildFolderSummaries(
+  items: CampaignItem[],
+  level: GroupLevel,
+  nextLevel: GroupLevel | null,
+  activeCampaignId: number | null,
+  sortBy: SortByMode
+): FolderSummary[] {
+  const map = new Map<string, FolderSummary & { subSet: Set<string> }>();
+  for (const c of items) {
+    const label = getGroupValue(c, level);
+    if (!map.has(label)) {
+      map.set(label, {
+        key: label,
+        label,
+        level,
+        items: [],
+        subCount: 0,
+        subSet: new Set<string>(),
+        totalLeads: 0,
+        noWebsiteLeads: 0,
+        emailsFound: 0,
+        contactedLeads: 0,
+        uncontactedLeads: 0,
+        repliedLeads: 0,
+        wonLeads: 0,
+        followUpsDue: 0,
+        latestUpdated: 0,
+        hasActive: false,
+      });
+    }
+    const g = map.get(label)!;
+    g.items.push(c);
+    if (nextLevel) g.subSet.add(getGroupValue(c, nextLevel));
+    g.totalLeads += Number(c.stats?.total_leads) || 0;
+    g.noWebsiteLeads += Number(c.stats?.no_website_leads) || 0;
+    g.emailsFound += Number(c.stats?.emails_found) || 0;
+    g.contactedLeads += Number(c.stats?.contacted_leads) || 0;
+    g.uncontactedLeads += getUncontactedCount(c);
+    g.repliedLeads += Number(c.stats?.replied_leads) || 0;
+    g.wonLeads += Number(c.stats?.won_leads) || 0;
+    g.followUpsDue += Number(c.stats?.follow_up_due) || 0;
+    const ts = parseTimestamp(c.updated_at || c.created_at);
+    if (ts > g.latestUpdated) g.latestUpdated = ts;
+    if (activeCampaignId === c.id) g.hasActive = true;
+  }
+
+  const list: FolderSummary[] = Array.from(map.values()).map(({ subSet, ...rest }) => ({
+    ...rest,
+    subCount: subSet.size,
+  }));
+
+  list.sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case 'name':
+        cmp = a.label.localeCompare(b.label);
+        break;
+      case 'updated':
+        cmp = b.latestUpdated - a.latestUpdated;
+        break;
+      case 'uncontacted':
+        cmp = b.uncontactedLeads - a.uncontactedLeads;
+        break;
+      case 'no-website':
+        cmp = b.noWebsiteLeads - a.noWebsiteLeads;
+        break;
+      case 'leads':
+      default:
+        cmp = b.totalLeads - a.totalLeads;
+        break;
+    }
+    if (cmp !== 0) return cmp;
+    return a.label.localeCompare(b.label);
+  });
+
+  return list;
 }
 
 export function CampaignsScreen({
@@ -111,6 +373,7 @@ export function CampaignsScreen({
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
 
+  // Create form state
   const [name, setName] = useState('');
   const [nameTouched, setNameTouched] = useState(false);
   const [niche, setNiche] = useState('');
@@ -119,197 +382,142 @@ export function CampaignsScreen({
   const [channel, setChannel] = useState<'whatsapp' | 'email'>('whatsapp');
   const [goalCount, setGoalCount] = useState('25');
   const [creating, setCreating] = useState(false);
+
+  // Edit form state (in campaign detail)
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editNiche, setEditNiche] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editChannel, setEditChannel] = useState<'whatsapp' | 'email'>('whatsapp');
+  const [editStatus, setEditStatus] = useState('active');
+  const [editGoal, setEditGoal] = useState('25');
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const [templateNiches, setTemplateNiches] = useState<string[]>([]);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deleteWithLeads, setDeleteWithLeads] = useState(true);
   const [todaySummary, setTodaySummary] = useState<{ totalSent: number; campaignCount: number } | null>(null);
-  const [activeNicheTab, setActiveNicheTab] = useState<string>('all');
-  const [collapsedCountries, setCollapsedCountries] = useState<Record<string, boolean>>({});
-  const toggleCountryGroup = (key: string) => {
-    setCollapsedCountries(prev => ({ ...prev, [key]: !prev[key] }));
-  };
+
+  // Persisted view preferences
+  const [viewMode, setViewMode] = useState<ViewMode>(DEFAULT_PREFS.viewMode);
+  const [groupBy, setGroupBy] = useState<GroupByMode>(DEFAULT_PREFS.groupBy);
+  const [sortBy, setSortBy] = useState<SortByMode>(DEFAULT_PREFS.sortBy);
+  const [listSortDir, setListSortDir] = useState<'asc' | 'desc'>('asc');
+  const [density, setDensity] = useState<DensityMode>(DEFAULT_PREFS.density);
+  const [visibleMetrics, setVisibleMetrics] = useState<VisibleMetrics>(DEFAULT_VISIBLE_METRICS);
+  const prefsHydrated = useRef(false);
+
+  // Display options popover
+  const [showDisplayMenu, setShowDisplayMenu] = useState(false);
+  const displayMenuRef = useRef<HTMLDivElement>(null);
+
+  // Navigation / filter state
+  const [folderPath, setFolderPath] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<'all' | 'due' | 'pending' | 'active'>('all');
-  const [campaignSearch, setCampaignSearch] = useState<string>('');
-  const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [campaignSearch, setCampaignSearch] = useState('');
+  const [collapsedTopGroups, setCollapsedTopGroups] = useState<Record<string, boolean>>({});
+  const [collapsedSubGroups, setCollapsedSubGroups] = useState<Record<string, boolean>>({});
   const [localTrackingId, setLocalTrackingId] = useState<number | null>(null);
+
   const trackingCampaignId = onSelectCampaign ? selectedCampaignId : localTrackingId;
+
   const openCampaignDetail = (id: number | null) => {
     setConfirmDeleteId(null);
+    setShowEdit(false);
     if (onSelectCampaign) onSelectCampaign(id);
     else setLocalTrackingId(id);
   };
 
-  const normalizeCountryFolder = (location?: string | null): string => {
-    const raw = String(location || '').trim();
-    if (!raw) return 'Other';
-    const parts = raw.split(',').map(p => p.trim()).filter(Boolean);
-    const tail = (parts[parts.length - 1] || raw).toLowerCase();
-    const aliases: Record<string, string> = {
-      usa: 'United States',
-      us: 'United States',
-      'united states': 'United States',
-      'united states of america': 'United States',
-      uk: 'United Kingdom',
-      gb: 'United Kingdom',
-      'united kingdom': 'United Kingdom',
-      england: 'United Kingdom',
-      uae: 'UAE',
-      'united arab emirates': 'UAE',
-      canada: 'Canada',
-      australia: 'Australia',
-      'new zealand': 'New Zealand',
-      nz: 'New Zealand',
-      turkey: 'Turkey',
-      'türkiye': 'Turkey',
-      turkiye: 'Turkey',
-      qatar: 'Qatar',
-      kuwait: 'Kuwait',
-      singapore: 'Singapore',
-      netherlands: 'Netherlands',
-      ireland: 'Ireland',
-      germany: 'Germany',
-      france: 'France',
-      spain: 'Spain',
-      italy: 'Italy',
-      pakistan: 'Pakistan',
-      india: 'India',
-      'saudi arabia': 'Saudi Arabia',
-      ksa: 'Saudi Arabia',
-      bahrain: 'Bahrain',
-      oman: 'Oman'
-    };
-    if (aliases[tail]) return aliases[tail];
-    return parts[parts.length - 1] || 'Other';
-  };
-
-  const nicheFolders = useMemo(() => {
-    const map = new Map<string, {
-      niche: string;
-      items: CampaignItem[];
-      totalLeads: number;
-      noWebsiteLeads: number;
-      contactedLeads: number;
-      wonLeads: number;
-      hasActive: boolean;
-    }>();
-
-    for (const c of campaigns) {
-      const folder = normalizeNicheFolder(c.niche);
-      if (!map.has(folder)) {
-        map.set(folder, {
-          niche: folder,
-          items: [],
-          totalLeads: 0,
-          noWebsiteLeads: 0,
-          contactedLeads: 0,
-          wonLeads: 0,
-          hasActive: false
-        });
-      }
-      const g = map.get(folder)!;
-      g.items.push(c);
-      g.totalLeads += Number(c.stats?.total_leads) || 0;
-      g.noWebsiteLeads += Number(c.stats?.no_website_leads) || 0;
-      g.contactedLeads += Number(c.stats?.contacted_leads) || 0;
-      g.wonLeads += Number(c.stats?.won_leads) || 0;
-      if (activeCampaignId === c.id) g.hasActive = true;
-    }
-
-    return Array.from(map.values())
-      .map(g => ({
-        ...g,
-        items: [...g.items].sort((a, b) => {
-          const aAct = a.id === activeCampaignId;
-          const bAct = b.id === activeCampaignId;
-          if (aAct !== bAct) return aAct ? -1 : 1;
-          return 0;
-        })
-      }))
-      .sort((a, b) => {
-        if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
-        if (b.items.length !== a.items.length) return b.items.length - a.items.length;
-        return a.niche.localeCompare(b.niche);
-      });
-  }, [campaigns, activeCampaignId]);
-
-  const campaignTotals = useMemo(() => {
-    let totalLeads = 0;
-    let noWebsite = 0;
-    let contacted = 0;
-    let opened = 0;
-    let followUpsDue = 0;
-    let notStarted = 0;
-    for (const c of campaigns) {
-      const s = c.stats;
-      totalLeads += Number(s?.total_leads) || 0;
-      noWebsite += Number(s?.no_website_leads) || 0;
-      contacted += Number(s?.contacted_leads) || 0;
-      opened += Number(s?.opened_leads) || 0;
-      followUpsDue += Number(s?.follow_up_due) || 0;
-      if ((Number(s?.contacted_leads) || 0) === 0) notStarted++;
-    }
-    return { totalLeads, noWebsite, contacted, opened, followUpsDue, notStarted };
-  }, [campaigns]);
-
-  const getInitials = (label: string) => {
-    const parts = label.trim().split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return label.slice(0, 2).toUpperCase() || 'CM';
-  };
-
-  const visibleFolders = useMemo(() => {
-    const q = campaignSearch.trim().toLowerCase();
-    return nicheFolders
-      .filter(f => activeNicheTab === 'all' || f.niche === activeNicheTab)
-      .map(f => ({
-        ...f,
-        items: f.items.filter(c => {
-          if (statusFilter === 'due' && !(c.stats?.follow_up_due > 0)) return false;
-          if (statusFilter === 'pending' && (Number(c.stats?.contacted_leads) || 0) > 0) return false;
-          if (statusFilter === 'active' && activeCampaignId !== c.id) return false;
-          if (!q) return true;
-          return `${c.name} ${c.location} ${c.niche}`.toLowerCase().includes(q);
-        })
-      }))
-      .filter(f => f.items.length > 0);
-  }, [nicheFolders, activeNicheTab, statusFilter, campaignSearch, activeCampaignId]);
-
-  const openCreateForNiche = (prefillNiche?: string) => {
-    if (prefillNiche) {
-      setNiche(prefillNiche);
-      setNameTouched(false);
-      setShowCreate(true);
-    } else if (!showCreate && activeNicheTab !== 'all') {
-      setNiche(activeNicheTab);
-      setNameTouched(false);
-      setShowCreate(true);
-    } else {
-      setShowCreate(v => !v);
-    }
-  };
-
-  const toggleFolder = (folderName: string) => {
-    setCollapsedFolders(prev => ({ ...prev, [folderName]: !prev[folderName] }));
-  };
-
+  // Load persisted preferences from localStorage once after mount
   useEffect(() => {
-    let cancelled = false;
-    fetch('/api/leads/outreach-history?days=1')
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => {
-        if (!cancelled && d?.success && d?.today) {
-          setTodaySummary({
-            totalSent: Number(d.today.totalSent) || 0,
-            campaignCount: Array.isArray(d.today.byCampaign) ? d.today.byCampaign.length : 0
+    try {
+      const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
+        if (parsed.viewMode && ['folders', 'grid', 'list', 'tree'].includes(parsed.viewMode)) {
+          setViewMode(parsed.viewMode);
+        }
+        if (parsed.groupBy && ['niche-country', 'country-niche', 'flat'].includes(parsed.groupBy)) {
+          setGroupBy(parsed.groupBy);
+        }
+        if (parsed.sortBy && ['leads', 'name', 'updated', 'uncontacted', 'no-website'].includes(parsed.sortBy)) {
+          setSortBy(parsed.sortBy);
+        }
+        if (parsed.density && ['comfortable', 'compact'].includes(parsed.density)) {
+          setDensity(parsed.density);
+        }
+        if (parsed.visibleMetrics && typeof parsed.visibleMetrics === 'object') {
+          setVisibleMetrics({
+            noWebsite: parsed.visibleMetrics.noWebsite !== false,
+            hasEmail: parsed.visibleMetrics.hasEmail !== false,
+            repliedWon: parsed.visibleMetrics.repliedWon !== false,
+            channel: parsed.visibleMetrics.channel !== false,
+            progress: parsed.visibleMetrics.progress !== false,
           });
         }
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [campaigns.length]);
-  const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [campaignLeadsMap, setCampaignLeadsMap] = useState<Record<number, any[]>>({});
+      }
+    } catch {
+      // Ignore storage errors
+    } finally {
+      prefsHydrated.current = true;
+    }
+  }, []);
+
+  // Save preferences whenever changed after hydration
+  useEffect(() => {
+    if (!prefsHydrated.current) return;
+    try {
+      const payload: StoredPrefs = { viewMode, groupBy, sortBy, density, visibleMetrics };
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [viewMode, groupBy, sortBy, density, visibleMetrics]);
+
+  // Close Display popover on outside click or Escape
+  useEffect(() => {
+    if (!showDisplayMenu) return;
+    const handleClick = (e: MouseEvent) => {
+      if (displayMenuRef.current && !displayMenuRef.current.contains(e.target as Node)) {
+        setShowDisplayMenu(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowDisplayMenu(false);
+    };
+    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showDisplayMenu]);
+
+  // Keep sortDir sensible when sortBy changes via dropdown
+  const handleSelectSort = (next: SortByMode) => {
+    setSortBy(next);
+    setListSortDir(next === 'name' ? 'asc' : 'desc');
+  };
+
+  const handleToggleColumnSort = (col: SortByMode) => {
+    if (sortBy === col) {
+      setListSortDir(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(col);
+      setListSortDir(col === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleGroupByChange = (next: GroupByMode) => {
+    setGroupBy(next);
+    setFolderPath([]);
+    setCollapsedTopGroups({});
+    setCollapsedSubGroups({});
+  };
+
+  const levels = useMemo(() => getGroupLevels(groupBy), [groupBy]);
+  const isCompact = density === 'compact';
 
   const loadCampaigns = async () => {
     try {
@@ -342,6 +550,22 @@ export function CampaignsScreen({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    fetch('/api/leads/outreach-history?days=1')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!cancelled && d?.success && d?.today) {
+          setTodaySummary({
+            totalSent: Number(d.today.totalSent) || 0,
+            campaignCount: Array.isArray(d.today.byCampaign) ? d.today.byCampaign.length : 0
+          });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [campaigns.length]);
+
+  useEffect(() => {
     if (nameTouched) return;
     const cityShort = location.split(',')[0].trim();
     const cleanNiche = niche.trim();
@@ -356,6 +580,117 @@ export function CampaignsScreen({
       setName('');
     }
   }, [niche, location, nameTouched]);
+
+  const campaignTotals = useMemo(() => {
+    let totalLeads = 0;
+    let noWebsite = 0;
+    let contacted = 0;
+    let opened = 0;
+    let followUpsDue = 0;
+    let dueCampaigns = 0;
+    let notStarted = 0;
+    for (const c of campaigns) {
+      const s = c.stats;
+      totalLeads += Number(s?.total_leads) || 0;
+      noWebsite += Number(s?.no_website_leads) || 0;
+      contacted += Number(s?.contacted_leads) || 0;
+      opened += Number(s?.opened_leads) || 0;
+      const due = Number(s?.follow_up_due) || 0;
+      followUpsDue += due;
+      if (due > 0) dueCampaigns++;
+      if ((Number(s?.contacted_leads) || 0) === 0) notStarted++;
+    }
+    return { totalLeads, noWebsite, contacted, opened, followUpsDue, dueCampaigns, notStarted };
+  }, [campaigns]);
+
+  // Global status + search filter (searches across all levels)
+  const searchQuery = campaignSearch.trim().toLowerCase();
+  const filteredCampaigns = useMemo(() => {
+    const matched = campaigns.filter(c => {
+      if (statusFilter === 'due' && !(c.stats?.follow_up_due > 0)) return false;
+      if (statusFilter === 'pending' && (Number(c.stats?.contacted_leads) || 0) > 0) return false;
+      if (statusFilter === 'active' && activeCampaignId !== c.id) return false;
+      if (!searchQuery) return true;
+      const normNiche = normalizeNicheFolder(c.niche);
+      const normCountry = normalizeCountryFolder(c.location);
+      return `${c.name} ${c.location} ${c.niche} ${normNiche} ${normCountry}`.toLowerCase().includes(searchQuery);
+    });
+    return sortCampaignList(matched, sortBy, viewMode === 'list' ? listSortDir : (sortBy === 'name' ? 'asc' : 'desc'));
+  }, [campaigns, statusFilter, searchQuery, activeCampaignId, sortBy, viewMode, listSortDir]);
+
+  // Folder drill-down scope
+  const clampedFolderPath = useMemo(() => {
+    const out: string[] = [];
+    for (let i = 0; i < folderPath.length && i < levels.length; i++) {
+      out.push(folderPath[i]);
+    }
+    return out;
+  }, [folderPath, levels]);
+
+  const scopedCampaigns = useMemo(() => {
+    if (clampedFolderPath.length === 0) return filteredCampaigns;
+    return filteredCampaigns.filter(c =>
+      clampedFolderPath.every((seg, i) => getGroupValue(c, levels[i]) === seg)
+    );
+  }, [filteredCampaigns, clampedFolderPath, levels]);
+
+  const currentFolderDepth = clampedFolderPath.length;
+  const showingSubFolders = !searchQuery && currentFolderDepth < levels.length;
+
+  const currentFolders = useMemo(() => {
+    if (!showingSubFolders) return [];
+    const currentLevel = levels[currentFolderDepth];
+    const nextLevel = levels[currentFolderDepth + 1] || null;
+    return buildFolderSummaries(scopedCampaigns, currentLevel, nextLevel, activeCampaignId, sortBy);
+  }, [showingSubFolders, levels, currentFolderDepth, scopedCampaigns, activeCampaignId, sortBy]);
+
+  // Tree view grouping
+  const treeGroups = useMemo(() => {
+    const primaryLevel = levels[0] || null;
+    const secondaryLevel = levels[1] || null;
+    if (!primaryLevel) {
+      return [{
+        key: '__all__',
+        label: 'All Campaigns',
+        level: 'niche' as GroupLevel,
+        items: filteredCampaigns,
+        subCount: 0,
+        totalLeads: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.total_leads) || 0), 0),
+        noWebsiteLeads: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.no_website_leads) || 0), 0),
+        emailsFound: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.emails_found) || 0), 0),
+        contactedLeads: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.contacted_leads) || 0), 0),
+        uncontactedLeads: filteredCampaigns.reduce((acc, c) => acc + getUncontactedCount(c), 0),
+        repliedLeads: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.replied_leads) || 0), 0),
+        wonLeads: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.won_leads) || 0), 0),
+        followUpsDue: filteredCampaigns.reduce((acc, c) => acc + (Number(c.stats?.follow_up_due) || 0), 0),
+        latestUpdated: 0,
+        hasActive: filteredCampaigns.some(c => activeCampaignId === c.id),
+        subGroups: [] as Array<{ key: string; label: string; items: CampaignItem[]; totalLeads: number; noSite: number; sent: number }>,
+      }];
+    }
+    const topFolders = buildFolderSummaries(filteredCampaigns, primaryLevel, secondaryLevel, activeCampaignId, sortBy);
+    return topFolders.map(tf => {
+      if (!secondaryLevel) {
+        return {
+          ...tf,
+          items: sortCampaignList(tf.items, sortBy, sortBy === 'name' ? 'asc' : 'desc'),
+          subGroups: [],
+        };
+      }
+      const subFolders = buildFolderSummaries(tf.items, secondaryLevel, null, activeCampaignId, sortBy);
+      return {
+        ...tf,
+        subGroups: subFolders.map(sf => ({
+          key: `${tf.key}::${sf.key}`,
+          label: sf.label,
+          items: sortCampaignList(sf.items, sortBy, sortBy === 'name' ? 'asc' : 'desc'),
+          totalLeads: sf.totalLeads,
+          noSite: sf.noWebsiteLeads,
+          sent: sf.contactedLeads,
+        })),
+      };
+    });
+  }, [filteredCampaigns, levels, activeCampaignId, sortBy]);
 
   const nicheOptions = useMemo<ComboOption[]>(() => {
     const seen = new Set<string>();
@@ -408,6 +743,47 @@ export function CampaignsScreen({
     return list;
   }, [country, searchHistory, leads]);
 
+  // Context-aware create prefill from current folder path
+  const currentContextPrefill = useMemo(() => {
+    let prefillNiche = '';
+    let prefillCountry = '';
+    clampedFolderPath.forEach((seg, idx) => {
+      if (levels[idx] === 'niche') prefillNiche = seg;
+      if (levels[idx] === 'country') prefillCountry = seg;
+    });
+    return { niche: prefillNiche, country: prefillCountry };
+  }, [clampedFolderPath, levels]);
+
+  const openCreateWithPrefill = (prefillNiche?: string, prefillCountry?: string) => {
+    if (prefillNiche !== undefined || prefillCountry !== undefined) {
+      if (prefillNiche) setNiche(prefillNiche);
+      if (prefillCountry && prefillCountry !== 'Other') setCountry(prefillCountry);
+      setNameTouched(false);
+      setShowCreate(true);
+    } else if (!showCreate && (currentContextPrefill.niche || currentContextPrefill.country)) {
+      if (currentContextPrefill.niche) setNiche(currentContextPrefill.niche);
+      if (currentContextPrefill.country && currentContextPrefill.country !== 'Other') {
+        setCountry(currentContextPrefill.country);
+      }
+      setNameTouched(false);
+      setShowCreate(true);
+    } else {
+      setShowCreate(v => !v);
+    }
+  };
+
+  const toggleTopGroup = (key: string) => {
+    setCollapsedTopGroups(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleSubGroup = (key: string) => {
+    setCollapsedSubGroups(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleMetric = (key: keyof VisibleMetrics) => {
+    setVisibleMetrics(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
@@ -434,10 +810,9 @@ export function CampaignsScreen({
       setActiveCampaignId(data.campaign.id);
       if (data.campaign.niche) setCategory(data.campaign.niche);
       if (data.campaign.location) setRegionInput(data.campaign.location);
-      const createdFolder = normalizeNicheFolder(data.campaign.niche);
-      setCollapsedFolders(prev => ({ ...prev, [createdFolder]: false }));
-      if (activeNicheTab !== 'all' && activeNicheTab !== createdFolder) {
-        setActiveNicheTab(createdFolder);
+      const createdTop = levels[0] ? getGroupValue(data.campaign, levels[0]) : '';
+      if (createdTop) {
+        setCollapsedTopGroups(prev => ({ ...prev, [createdTop]: false }));
       }
       setName('');
       setNameTouched(false);
@@ -450,6 +825,49 @@ export function CampaignsScreen({
       toast.error(err?.message || 'Failed to create campaign');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const openEditForm = (c: CampaignItem) => {
+    setEditName(c.name);
+    setEditNiche(c.niche || '');
+    setEditLocation(c.location || '');
+    setEditChannel(c.channel === 'email' ? 'email' : 'whatsapp');
+    setEditStatus(c.status || 'active');
+    setEditGoal(String(c.goal_count || 25));
+    setShowEdit(v => !v);
+    setConfirmDeleteId(null);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent, c: CampaignItem) => {
+    e.preventDefault();
+    if (!editName.trim()) {
+      toast.error('Campaign name is required');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/campaigns/${c.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: editName.trim(),
+          niche: editNiche.trim(),
+          location: editLocation.trim(),
+          channel: editChannel,
+          status: editStatus,
+          goal_count: Math.max(1, Number(editGoal) || 25),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not update campaign');
+      toast.success(`Updated "${data.campaign.name}"`);
+      setShowEdit(false);
+      await Promise.all([loadCampaigns(), refreshCampaigns()]);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update campaign');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -493,25 +911,7 @@ export function CampaignsScreen({
     if (!res.ok || data?.success === false) {
       throw new Error(data?.error || 'Could not load campaign leads');
     }
-    const list = Array.isArray(data?.leads) ? data.leads : [];
-    setCampaignLeadsMap(prev => ({ ...prev, [campaignId]: list }));
-    return list;
-  };
-
-  const toggleViewLeads = async (c: CampaignItem) => {
-    if (expandedId === c.id) {
-      setExpandedId(null);
-      return;
-    }
-    setExpandedId(c.id);
-    setBusyId(c.id);
-    try {
-      await fetchCampaignLeads(c.id);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load campaign leads');
-    } finally {
-      setBusyId(null);
-    }
+    return Array.isArray(data?.leads) ? data.leads : [];
   };
 
   const handleVerifyCampaign = async (c: CampaignItem) => {
@@ -608,6 +1008,291 @@ export function CampaignsScreen({
     }
   };
 
+  const renderChannelChip = (ch: string) => {
+    const isEmail = ch === 'email';
+    return (
+      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+        {isEmail ? <Mail className="w-2.5 h-2.5" /> : <MessageCircle className="w-2.5 h-2.5" />}
+        {isEmail ? 'Email' : 'WhatsApp'}
+      </span>
+    );
+  };
+
+  const renderCampaignCard = (c: CampaignItem, showContextPath: boolean) => {
+    const isActive = activeCampaignId === c.id;
+    const s = c.stats;
+    const sentPct = getSentPct(s);
+    const uncontacted = getUncontactedCount(c);
+    const cityLabel = extractCityLabel(c.location);
+    const nicheLabel = normalizeNicheFolder(c.niche);
+    const countryLabel = normalizeCountryFolder(c.location);
+    const replied = Number(s.replied_leads) || 0;
+    const won = Number(s.won_leads) || 0;
+    const contextSubtitle = showContextPath
+      ? `${nicheLabel} / ${countryLabel}`
+      : (cityLabel && cityLabel.toLowerCase() !== c.name.toLowerCase() ? cityLabel : (c.location || 'Any region'));
+
+    return (
+      <div
+        key={c.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => openCampaignDetail(c.id)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openCampaignDetail(c.id);
+          }
+        }}
+        className={cn(
+          'group rounded-xl border bg-[var(--q-card)] text-left transition-colors cursor-pointer flex flex-col justify-between',
+          'hover:border-[var(--q-border-strong)] hover:bg-[var(--q-hover)]/40',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+          isActive ? 'border-[var(--q-accent-border)]' : 'border-[var(--q-border)]',
+          isCompact ? 'p-3 gap-2' : 'p-4 gap-3'
+        )}
+      >
+        <div className="space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={cn(
+                  'rounded-lg shrink-0 flex items-center justify-center font-semibold border transition-colors',
+                  isCompact ? 'w-8 h-8 text-[10px]' : 'w-10 h-10 text-[11px]',
+                  isActive
+                    ? 'bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]'
+                    : 'bg-[var(--q-surface)] text-[var(--q-ink)] border-[var(--q-border)]'
+                )}
+              >
+                {getInitials(c.name)}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={cn('font-semibold text-[var(--q-ink)] truncate', isCompact ? 'text-xs' : 'text-sm')}>
+                    {c.name}
+                  </span>
+                  {isActive && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-accent)] shrink-0" title="Active campaign" />
+                  )}
+                </div>
+                <div className="text-[11px] text-[var(--q-muted)] truncate">
+                  {contextSubtitle}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {s.follow_up_due > 0 && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium tabular-nums bg-[var(--q-warn-soft)] border border-[var(--q-warn-border)] text-[var(--q-warn)]">
+                  {s.follow_up_due} due
+                </span>
+              )}
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--q-muted)] transition-transform group-hover:translate-x-0.5" />
+            </div>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="flex items-baseline gap-1.5 tabular-nums">
+              <span className={cn('font-semibold font-mono text-[var(--q-ink)]', isCompact ? 'text-base' : 'text-lg')}>
+                {(Number(s.total_leads) || 0).toLocaleString()}
+              </span>
+              <span className="text-[11px] text-[var(--q-muted)]">leads</span>
+            </div>
+            <span className="text-[11px] font-mono tabular-nums text-[var(--q-muted)]">
+              {uncontacted.toLocaleString()} uncontacted
+            </span>
+          </div>
+
+          {visibleMetrics.progress && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] tabular-nums text-[var(--q-muted)]">
+                <span>{(Number(s.contacted_leads) || 0).toLocaleString()} sent</span>
+                <span className="font-mono">{sentPct}%</span>
+              </div>
+              <Progress value={sentPct} className="h-1 bg-[var(--q-border)]/80" />
+            </div>
+          )}
+
+          {(visibleMetrics.noWebsite || visibleMetrics.hasEmail || visibleMetrics.repliedWon || visibleMetrics.channel) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {visibleMetrics.noWebsite && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+                  <Globe className="w-2.5 h-2.5 text-[var(--q-warn)]" />
+                  {(Number(s.no_website_leads) || 0).toLocaleString()} no site
+                </span>
+              )}
+              {visibleMetrics.hasEmail && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+                  <Mail className="w-2.5 h-2.5 text-[var(--q-accent)]" />
+                  {(Number(s.emails_found) || 0).toLocaleString()}
+                </span>
+              )}
+              {visibleMetrics.repliedWon && (
+                <span className={cn(
+                  'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-mono tabular-nums bg-[var(--q-surface)] border border-[var(--q-border)]',
+                  (replied > 0 || won > 0) ? 'text-[var(--q-ok)]' : 'text-[var(--q-muted)]'
+                )}>
+                  <Trophy className="w-2.5 h-2.5" />
+                  {replied > 0 ? `${replied} rep / ${won} won` : `${won} won`}
+                </span>
+              )}
+              {visibleMetrics.channel && renderChannelChip(c.channel)}
+            </div>
+          )}
+        </div>
+
+        <div className={cn('flex items-center justify-between gap-2 pt-2 border-t border-[var(--q-border)]')}>
+          <span className="text-[10.5px] text-[var(--q-muted)] capitalize">
+            {c.status || 'active'}
+          </span>
+          {isActive ? (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveCampaignId(null);
+                toast.info(`Deactivated "${c.name}" - now viewing all leads`);
+              }}
+              className="h-6 px-2 text-[10.5px] text-[var(--q-accent)] border-[var(--q-accent-border)] bg-[var(--q-accent-soft)]"
+            >
+              <Check className="w-2.5 h-2.5" />
+              <span>Active</span>
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={(e) => {
+                e.stopPropagation();
+                activateCampaign(c);
+              }}
+              className="h-6 px-2 text-[10.5px]"
+            >
+              <Target className="w-2.5 h-2.5" />
+              <span>Set Active</span>
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderBreadcrumbBar = (detailCampaign?: CampaignItem | null) => {
+    const segs: Array<{ label: string; targetPath: string[] }> = [];
+    if (detailCampaign) {
+      levels.forEach((lvl, idx) => {
+        const val = getGroupValue(detailCampaign, lvl);
+        const prefix = levels.slice(0, idx + 1).map(l => getGroupValue(detailCampaign, l));
+        segs.push({ label: val, targetPath: prefix });
+      });
+    } else {
+      clampedFolderPath.forEach((seg, idx) => {
+        segs.push({ label: seg, targetPath: clampedFolderPath.slice(0, idx + 1) });
+      });
+    }
+
+    const canGoBack = Boolean(detailCampaign) || clampedFolderPath.length > 0;
+    const handleBack = () => {
+      if (detailCampaign) {
+        if (levels.length > 0 && clampedFolderPath.length === 0) {
+          setFolderPath(levels.map(l => getGroupValue(detailCampaign, l)));
+        }
+        openCampaignDetail(null);
+        loadCampaigns();
+      } else if (clampedFolderPath.length > 0) {
+        setFolderPath(prev => prev.slice(0, -1));
+      }
+    };
+
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--q-border)] bg-[var(--q-card)]">
+        <nav aria-label="Campaign folder path" className="flex flex-wrap items-center gap-1 min-w-0 text-xs">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!canGoBack}
+            onClick={handleBack}
+            aria-label="Go back"
+            title="Go back"
+            className="h-7 w-7 shrink-0 mr-0.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </Button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setFolderPath([]);
+              if (detailCampaign) {
+                openCampaignDetail(null);
+                loadCampaigns();
+              }
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2 py-1 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+              segs.length === 0 && !detailCampaign
+                ? 'font-semibold text-[var(--q-ink)] bg-[var(--q-surface)]'
+                : 'text-[var(--q-muted)] hover:text-[var(--q-ink)] hover:bg-[var(--q-hover)]'
+            )}
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-[var(--q-accent)]" />
+            <span>All Campaigns</span>
+          </button>
+
+          {segs.map((seg, i) => {
+            const isCurrent = !detailCampaign && i === segs.length - 1;
+            return (
+              <React.Fragment key={`${seg.label}-${i}`}>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--q-muted)] shrink-0" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFolderPath(seg.targetPath);
+                    if (detailCampaign) {
+                      setViewMode('folders');
+                      openCampaignDetail(null);
+                      loadCampaigns();
+                    }
+                  }}
+                  className={cn(
+                    'px-2 py-1 rounded-md transition-colors cursor-pointer truncate max-w-[180px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+                    isCurrent
+                      ? 'font-semibold text-[var(--q-ink)] bg-[var(--q-surface)]'
+                      : 'text-[var(--q-muted)] hover:text-[var(--q-ink)] hover:bg-[var(--q-hover)]'
+                  )}
+                >
+                  {seg.label}
+                </button>
+              </React.Fragment>
+            );
+          })}
+
+          {detailCampaign && (
+            <>
+              <ChevronRight className="w-3.5 h-3.5 text-[var(--q-muted)] shrink-0" />
+              <span className="px-2 py-1 rounded-md font-semibold text-[var(--q-ink)] bg-[var(--q-surface)] truncate max-w-[220px]">
+                {detailCampaign.name}
+              </span>
+            </>
+          )}
+        </nav>
+
+        {!detailCampaign && clampedFolderPath.length > 0 && (
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => openCreateWithPrefill(currentContextPrefill.niche, currentContextPrefill.country)}
+            className="shrink-0 font-medium"
+          >
+            <Plus className="w-3 h-3" />
+            <span>New here</span>
+          </Button>
+        )}
+      </div>
+    );
+  };
+
   if (loading) {
     return (
       <div className="py-12 text-center text-xs text-[var(--q-muted)]">
@@ -616,6 +1301,7 @@ export function CampaignsScreen({
     );
   }
 
+  // Campaign Detail View with Breadcrumbs + Existing Management Actions + Inline Edit
   if (trackingCampaignId !== null) {
     const selectedCamp = campaigns.find(item => item.id === trackingCampaignId);
     const isActive = selectedCamp ? activeCampaignId === selectedCamp.id : false;
@@ -707,17 +1393,85 @@ export function CampaignsScreen({
               variant="ghost"
               size="icon"
               disabled={isBusy}
+              onClick={() => openEditForm(selectedCamp)}
+              title="Edit campaign"
+              aria-label="Edit campaign"
+              className="h-7 w-7 text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={isBusy}
               onClick={() => {
+                setShowEdit(false);
                 setDeleteWithLeads(true);
                 setConfirmDeleteId(confirmDeleteId === selectedCamp.id ? null : selectedCamp.id);
               }}
               title="Delete campaign"
+              aria-label="Delete campaign"
               className="h-7 w-7 text-[var(--q-muted)] hover:text-[var(--q-danger)]"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </Button>
           </div>
         </Card>
+
+        {showEdit && (
+          <Card className="p-4">
+            <form onSubmit={(e) => handleSaveEdit(e, selectedCamp)} className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--q-ink)]">Edit Campaign</span>
+                <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setShowEdit(false)} aria-label="Close edit form">
+                  <X className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Name</label>
+                  <Input value={editName} onChange={(e) => setEditName(e.target.value)} className="h-8" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Niche</label>
+                  <Input value={editNiche} onChange={(e) => setEditNiche(e.target.value)} className="h-8" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Location</label>
+                  <Input value={editLocation} onChange={(e) => setEditLocation(e.target.value)} className="h-8" placeholder="City, Country" />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Channel</label>
+                  <Select value={editChannel} onValueChange={(v) => setEditChannel(v as 'whatsapp' | 'email')} className="w-full">
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="email">Email</option>
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Status</label>
+                  <Select value={editStatus} onValueChange={setEditStatus} className="w-full">
+                    <option value="active">Active</option>
+                    <option value="paused">Paused</option>
+                    <option value="completed">Completed</option>
+                  </Select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium mb-1 text-[var(--q-muted)]">Goal</label>
+                  <Input type="number" min={1} value={editGoal} onChange={(e) => setEditGoal(e.target.value)} className="h-8" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" size="xs" onClick={() => setShowEdit(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" size="xs" disabled={savingEdit} className="font-semibold">
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        )}
 
         {confirmDeleteId === selectedCamp.id && (
           <div className="rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 bg-[var(--q-danger-soft)] border border-[var(--q-danger-border)]">
@@ -752,29 +1506,32 @@ export function CampaignsScreen({
     ) : null;
 
     return (
-      <CampaignTrackerView
-        campaignId={trackingCampaignId}
-        onBack={() => {
-          openCampaignDetail(null);
-          loadCampaigns();
-        }}
-        onInspectLead={onInspectLead}
-        onOpenLeadInOutreach={(leadId, ch) => {
-          if (selectedCamp) activateCampaign(selectedCamp);
-          onOpenLeadInOutreach?.(leadId, ch);
-        }}
-        onOpenDueInOutreach={() => {
-          if (selectedCamp) activateCampaign(selectedCamp);
-          if (onOpenDueInOutreach) onOpenDueInOutreach();
-          else onBulkOutreach();
-        }}
-        managementBar={managementBar}
-      />
+      <div className="space-y-3">
+        {renderBreadcrumbBar(selectedCamp || null)}
+        <CampaignTrackerView
+          campaignId={trackingCampaignId}
+          onBack={() => {
+            openCampaignDetail(null);
+            loadCampaigns();
+          }}
+          onInspectLead={onInspectLead}
+          onOpenLeadInOutreach={(leadId, ch) => {
+            if (selectedCamp) activateCampaign(selectedCamp);
+            onOpenLeadInOutreach?.(leadId, ch);
+          }}
+          onOpenDueInOutreach={() => {
+            if (selectedCamp) activateCampaign(selectedCamp);
+            if (onOpenDueInOutreach) onOpenDueInOutreach();
+            else onBulkOutreach();
+          }}
+          managementBar={managementBar}
+        />
+      </div>
     );
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -782,7 +1539,7 @@ export function CampaignsScreen({
             Campaigns
           </h1>
           <p className="text-xs mt-0.5 text-[var(--q-muted)]">
-            Organize leads by niche and city, track your outreach funnel, and run batch actions per campaign.
+            Browse by niche, country, and city, switch views freely, and manage outreach per campaign.
           </p>
         </div>
 
@@ -807,9 +1564,9 @@ export function CampaignsScreen({
               )}
             </Button>
           )}
-          <Button size="sm" onClick={() => openCreateForNiche()} className="font-semibold">
+          <Button size="sm" onClick={() => openCreateWithPrefill()} className="font-semibold">
             <Plus className="w-3.5 h-3.5" />
-            <span>{showCreate ? 'Close' : (activeNicheTab !== 'all' ? `New ${activeNicheTab} Campaign` : 'New Campaign')}</span>
+            <span>{showCreate ? 'Close' : 'New Campaign'}</span>
           </Button>
         </div>
       </div>
@@ -817,44 +1574,44 @@ export function CampaignsScreen({
       {/* KPI Summary Strip */}
       {campaigns.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Card className="px-4 py-3.5">
+          <Card className="px-4 py-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[var(--q-muted)]">Total Leads</span>
               <span className="text-[11px] font-mono tabular-nums text-[var(--q-muted)]">{campaigns.length} campaigns</span>
             </div>
-            <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
+            <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
               {campaignTotals.totalLeads.toLocaleString()}
             </div>
           </Card>
 
-          <Card className="px-4 py-3.5">
+          <Card className="px-4 py-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[var(--q-muted)]">No Website</span>
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-warn)]" />
             </div>
-            <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
+            <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
               {campaignTotals.noWebsite.toLocaleString()}
             </div>
           </Card>
 
-          <Card className="px-4 py-3.5">
+          <Card className="px-4 py-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[var(--q-muted)]">Contacted</span>
               <span className="text-[11px] font-mono tabular-nums text-[var(--q-muted)]">
                 {campaignTotals.opened.toLocaleString()} opened
               </span>
             </div>
-            <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
+            <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
               {campaignTotals.contacted.toLocaleString()}
             </div>
           </Card>
 
-          <Card className="px-4 py-3.5">
+          <Card className="px-4 py-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-medium text-[var(--q-muted)]">Follow-Ups Due</span>
-              <span className={cn('w-1.5 h-1.5 rounded-full', campaignTotals.followUpsDue > 0 ? 'bg-amber-500' : 'bg-[var(--q-border)]')} />
+              <span className={cn('w-1.5 h-1.5 rounded-full', campaignTotals.followUpsDue > 0 ? 'bg-[var(--q-warn)]' : 'bg-[var(--q-border-strong)]')} />
             </div>
-            <div className="mt-1.5 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
+            <div className="mt-1 text-2xl font-semibold tracking-tight tabular-nums text-[var(--q-ink)]">
               {campaignTotals.followUpsDue.toLocaleString()}
             </div>
           </Card>
@@ -924,7 +1681,7 @@ export function CampaignsScreen({
                 </label>
                 <Select
                   value={channel}
-                  onChange={e => setChannel(e.target.value as 'whatsapp' | 'email')}
+                  onValueChange={v => setChannel(v as 'whatsapp' | 'email')}
                   className="w-full"
                 >
                   <option value="whatsapp">WhatsApp</option>
@@ -945,7 +1702,10 @@ export function CampaignsScreen({
               </div>
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setShowCreate(false)}>
+                Cancel
+              </Button>
               <Button type="submit" size="sm" disabled={creating} className="font-semibold">
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>{creating ? 'Creating...' : 'Create & Activate Campaign'}</span>
@@ -955,48 +1715,40 @@ export function CampaignsScreen({
         </Card>
       )}
 
-      {/* Niche Folder Tabs + Status Filter + Search */}
+      {/* User Choice Toolbar */}
       {campaigns.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5">
-              <Button
-                variant={activeNicheTab === 'all' ? 'secondary' : 'ghost'}
-                size="xs"
-                onClick={() => setActiveNicheTab('all')}
-                className={cn(
-                  'rounded-md px-2.5 font-medium',
-                  activeNicheTab === 'all' && 'bg-[var(--q-card)] shadow-xs text-[var(--q-ink)] border border-[var(--q-border)]'
-                )}
-              >
-                All ({campaigns.length})
-              </Button>
-              {nicheFolders.map(folder => {
-                const isSelected = activeNicheTab === folder.niche;
-                return (
-                  <Button
-                    key={folder.niche}
-                    variant={isSelected ? 'secondary' : 'ghost'}
-                    size="xs"
-                    onClick={() => setActiveNicheTab(folder.niche)}
-                    className={cn(
-                      'rounded-md px-2.5 font-medium',
-                      isSelected && 'bg-[var(--q-card)] shadow-xs text-[var(--q-ink)] border border-[var(--q-border)]'
-                    )}
-                  >
-                    <Folder className="w-3 h-3" />
-                    <span>{folder.niche} ({folder.items.length})</span>
-                  </Button>
-                );
-              })}
+          {/* Left: Search + Status filter */}
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--q-muted)] pointer-events-none" />
+              <Input
+                type="text"
+                value={campaignSearch}
+                onChange={(e) => setCampaignSearch(e.target.value)}
+                placeholder="Search niche, country, city..."
+                aria-label="Search campaigns"
+                className="h-8 pl-8 pr-7 w-56 sm:w-64"
+              />
+              {campaignSearch && (
+                <button
+                  type="button"
+                  onClick={() => setCampaignSearch('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--q-muted)] hover:text-[var(--q-ink)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5">
               {([
-                { id: 'all', label: 'Any status' },
-                { id: 'due', label: `Due (${campaigns.filter(c => c.stats?.follow_up_due > 0).length})` },
+                { id: 'all', label: 'All' },
+                { id: 'due', label: `Due (${campaignTotals.dueCampaigns})` },
                 { id: 'pending', label: `Not started (${campaignTotals.notStarted})` },
-              ] as const).map(tab => {
+                ...(activeCampaignId ? [{ id: 'active' as const, label: 'Active' }] : []),
+              ] as Array<{ id: 'all' | 'due' | 'pending' | 'active'; label: string }>).map(tab => {
                 const active = statusFilter === tab.id;
                 return (
                   <Button
@@ -1005,8 +1757,8 @@ export function CampaignsScreen({
                     size="xs"
                     onClick={() => setStatusFilter(tab.id)}
                     className={cn(
-                      'rounded-md px-2.5 font-medium',
-                      active && 'bg-[var(--q-card)] shadow-xs text-[var(--q-ink)] border border-[var(--q-border)]'
+                      'rounded-md px-2 font-medium h-7',
+                      active && 'bg-[var(--q-card)] text-[var(--q-ink)] border border-[var(--q-border)] shadow-none'
                     )}
                   >
                     {tab.label}
@@ -1016,275 +1768,168 @@ export function CampaignsScreen({
             </div>
           </div>
 
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--q-muted)]" />
-            <Input
-              type="text"
-              value={campaignSearch}
-              onChange={(e) => setCampaignSearch(e.target.value)}
-              placeholder="Search campaigns or cities..."
-              className="h-8 pl-8 pr-3 w-56"
-            />
+          {/* Right: Group By, Sort By, Display popover, View switcher */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(viewMode === 'folders' || viewMode === 'tree') && (
+              <Select
+                value={groupBy}
+                onValueChange={v => handleGroupByChange(v as GroupByMode)}
+                aria-label="Group campaigns by"
+                className="h-8 w-[178px]"
+                leadingIcon={<FolderTree className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
+                minMenuWidth={190}
+              >
+                <option value="niche-country">Niche &gt; Country &gt; City</option>
+                <option value="country-niche">Country &gt; Niche &gt; City</option>
+                <option value="flat">None (Flat)</option>
+              </Select>
+            )}
+
+            <Select
+              value={sortBy}
+              onValueChange={v => handleSelectSort(v as SortByMode)}
+              aria-label="Sort campaigns by"
+              className="h-8 w-[158px]"
+              leadingIcon={<ArrowUpDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
+              minMenuWidth={172}
+            >
+              <option value="leads">Most Leads</option>
+              <option value="name">Name (A-Z)</option>
+              <option value="updated">Recently Updated</option>
+              <option value="uncontacted">Most Uncontacted</option>
+              <option value="no-website">Most No-Website</option>
+            </Select>
+
+            {/* Display Options Popover */}
+            <div className="relative" ref={displayMenuRef}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowDisplayMenu(v => !v)}
+                aria-expanded={showDisplayMenu}
+                aria-haspopup="dialog"
+                className={cn(
+                  'h-8 px-2.5 gap-1.5 font-medium',
+                  showDisplayMenu && 'border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]'
+                )}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Display</span>
+              </Button>
+
+              {showDisplayMenu && (
+                <div
+                  role="dialog"
+                  aria-label="Display options"
+                  className="absolute right-0 mt-1.5 w-60 rounded-xl border border-[var(--q-border)] bg-[var(--q-card)] p-3 z-40 shadow-[var(--q-card-shadow)] space-y-3"
+                >
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                      Density
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)]">
+                      {(['comfortable', 'compact'] as const).map(mode => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setDensity(mode)}
+                          className={cn(
+                            'px-2 py-1 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer',
+                            density === mode
+                              ? 'bg-[var(--q-card)] text-[var(--q-ink)] border border-[var(--q-border)]'
+                              : 'text-[var(--q-muted)] hover:text-[var(--q-ink)]'
+                          )}
+                        >
+                          {mode}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2 border-t border-[var(--q-border)]">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                      Visible Metrics
+                    </div>
+                    {([
+                      { key: 'noWebsite', label: 'No website' },
+                      { key: 'hasEmail', label: 'Has email' },
+                      { key: 'repliedWon', label: 'Replied / Won' },
+                      { key: 'channel', label: 'Channel badge' },
+                      { key: 'progress', label: 'Progress bar' },
+                    ] as Array<{ key: keyof VisibleMetrics; label: string }>).map(item => (
+                      <label
+                        key={item.key}
+                        className="flex items-center gap-2 py-1 px-1 rounded-md text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer select-none"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={visibleMetrics[item.key]}
+                          onChange={() => toggleMetric(item.key)}
+                          className="accent-[var(--q-accent)] rounded"
+                        />
+                        <span>{item.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Layout Switcher */}
+            <div
+              role="group"
+              aria-label="Campaign view layout"
+              className="inline-flex items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5"
+            >
+              {([
+                { id: 'folders', label: 'Folders view', icon: Folder },
+                { id: 'grid', label: 'Grid view', icon: LayoutGrid },
+                { id: 'list', label: 'List view', icon: List },
+                { id: 'tree', label: 'Tree view', icon: FolderTree },
+              ] as const).map(opt => {
+                const Icon = opt.icon;
+                const active = viewMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-label={opt.label}
+                    aria-pressed={active}
+                    title={opt.label}
+                    onClick={() => setViewMode(opt.id)}
+                    className={cn(
+                      'inline-flex items-center justify-center h-7 w-7 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+                      active
+                        ? 'bg-[var(--q-card)] text-[var(--q-accent)] border border-[var(--q-border)]'
+                        : 'text-[var(--q-muted)] hover:text-[var(--q-ink)] border border-transparent'
+                    )}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
-      {/* Niche-Grouped Campaign Folders */}
-      {campaigns.length > 0 ? (
-        visibleFolders.length > 0 ? (
-          <div className="space-y-4">
-            {visibleFolders.map(folder => {
-              const isCollapsed = activeNicheTab === 'all' && Boolean(collapsedFolders[folder.niche]);
-              return (
-                <Card key={folder.niche} className="overflow-hidden">
-                  {/* Unified Folder Header */}
-                  <div className={cn('px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-[var(--q-card)]', !isCollapsed && 'border-b border-[var(--q-border)]')}>
-                    <button
-                      type="button"
-                      onClick={() => activeNicheTab === 'all' && toggleFolder(folder.niche)}
-                      className="flex flex-wrap items-center gap-2.5 text-left min-w-0 cursor-pointer"
-                    >
-                      {isCollapsed ? (
-                        <Folder className="w-4 h-4 shrink-0 text-[var(--q-muted)]" />
-                      ) : (
-                        <FolderOpen className="w-4 h-4 shrink-0 text-[var(--q-ink)]" />
-                      )}
-                      <span className="text-sm font-semibold tracking-tight text-[var(--q-ink)]">
-                        {folder.niche}
-                      </span>
-                      <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
-                        {folder.items.length}
-                      </span>
-                      <span className="text-xs hidden sm:inline text-[var(--q-muted)] tabular-nums">
-                        {folder.totalLeads.toLocaleString()} leads · {folder.noWebsiteLeads.toLocaleString()} no site · {folder.contactedLeads.toLocaleString()} sent · {folder.wonLeads} won
-                      </span>
-                    </button>
+      {/* Breadcrumb Bar (Folders mode) */}
+      {campaigns.length > 0 && viewMode === 'folders' && !searchQuery && renderBreadcrumbBar(null)}
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Button variant="outline" size="xs" onClick={() => openCreateForNiche(folder.niche)} className="font-medium">
-                        <Plus className="w-3 h-3" />
-                        <span>New {folder.niche}</span>
-                      </Button>
-                      {activeNicheTab === 'all' && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-[var(--q-muted)]"
-                          onClick={() => toggleFolder(folder.niche)}
-                          title={isCollapsed ? `Expand ${folder.niche} folder` : `Collapse ${folder.niche} folder`}
-                        >
-                          {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
+      {/* Search indicator when jumping across folders */}
+      {campaigns.length > 0 && viewMode === 'folders' && searchQuery && (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--q-border)] bg-[var(--q-surface)] text-xs">
+          <span className="text-[var(--q-muted)]">
+            Showing <strong className="text-[var(--q-ink)]">{filteredCampaigns.length}</strong> campaign{filteredCampaigns.length === 1 ? '' : 's'} matching &ldquo;{campaignSearch.trim()}&rdquo; across all folders
+          </span>
+          <Button variant="ghost" size="xs" onClick={() => setCampaignSearch('')}>
+            Clear
+          </Button>
+        </div>
+      )}
 
-                  {/* Campaigns inside this Niche Folder */}
-                  {!isCollapsed && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="text-[11px] uppercase tracking-wider text-[var(--q-muted)] bg-[var(--q-surface)]/70 border-b border-[var(--q-border)]">
-                            <th className="py-2 px-4 font-medium">Campaign</th>
-                            <th className="py-2 px-2.5 font-medium text-right">Leads</th>
-                            <th className="py-2 px-2.5 font-medium text-right hidden md:table-cell">No Site</th>
-                            <th className="py-2 px-2.5 font-medium text-right hidden md:table-cell">Emails</th>
-                            <th className="py-2 px-2.5 font-medium text-right hidden lg:table-cell">Previews</th>
-                            <th className="py-2 px-3 font-medium text-right w-32">Sent</th>
-                            <th className="py-2 px-2.5 font-medium text-right hidden sm:table-cell">Opened</th>
-                            <th className="py-2 px-2.5 font-medium text-right hidden sm:table-cell">Won</th>
-                            <th className="py-2 px-4 font-medium text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--q-border)]">
-                          {(() => {
-                            const countryMap = new Map<string, CampaignItem[]>();
-                            for (const c of folder.items) {
-                              const country = normalizeCountryFolder(c.location);
-                              if (!countryMap.has(country)) countryMap.set(country, []);
-                              countryMap.get(country)!.push(c);
-                            }
-                            const countryGroups = Array.from(countryMap.entries())
-                              .map(([country, items]) => ({
-                                country,
-                                items,
-                                totalLeads: items.reduce((acc, it) => acc + (Number(it.stats?.total_leads) || 0), 0),
-                                noSite: items.reduce((acc, it) => acc + (Number(it.stats?.no_website_leads) || 0), 0),
-                                sent: items.reduce((acc, it) => acc + (Number(it.stats?.contacted_leads) || 0), 0),
-                                hasActive: items.some(it => activeCampaignId === it.id)
-                              }))
-                              .sort((a, b) => {
-                                if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
-                                if (b.items.length !== a.items.length) return b.items.length - a.items.length;
-                                return a.country.localeCompare(b.country);
-                              });
-
-                            return countryGroups.map(cg => {
-                              const cgKey = `${folder.niche}::${cg.country}`;
-                              const cgCollapsed = Boolean(collapsedCountries[cgKey]);
-                              return (
-                                <React.Fragment key={cgKey}>
-                                  <tr
-                                    onClick={() => toggleCountryGroup(cgKey)}
-                                    className="bg-[var(--q-surface)]/90 hover:bg-[var(--q-surface)] cursor-pointer select-none"
-                                  >
-                                    <td colSpan={9} className="py-2 px-4">
-                                      <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2">
-                                          {cgCollapsed ? (
-                                            <ChevronRight className="w-3.5 h-3.5 text-[var(--q-muted)]" />
-                                          ) : (
-                                            <ChevronDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />
-                                          )}
-                                          <span className="text-[11.5px] font-semibold text-[var(--q-ink)]">
-                                            {cg.country}
-                                          </span>
-                                          <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0 rounded bg-[var(--q-card)] border border-[var(--q-border)] text-[var(--q-muted)]">
-                                            {cg.items.length}
-                                          </span>
-                                        </div>
-                                        <span className="text-[11px] text-[var(--q-muted)] tabular-nums">
-                                          {cg.totalLeads.toLocaleString()} leads · {cg.noSite.toLocaleString()} no site · {cg.sent.toLocaleString()} sent
-                                        </span>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                  {!cgCollapsed && cg.items.map(c => {
-                            const isActive = activeCampaignId === c.id;
-                            const s = c.stats;
-                            const total = Math.max(1, Number(s.total_leads) || 0);
-                            const sentPct = s.total_leads > 0 ? Math.min(100, Math.round(((Number(s.contacted_leads) || 0) / total) * 100)) : 0;
-                            const channelLabel = c.channel === 'email' ? 'Email' : 'WhatsApp';
-
-                            return (
-                              <tr
-                                key={c.id}
-                                onClick={() => openCampaignDetail(c.id)}
-                                className={cn(
-                                  'group cursor-pointer transition-colors hover:bg-[var(--q-surface)]/60',
-                                  isActive && 'bg-[var(--q-surface)]/50'
-                                )}
-                              >
-                                <td className={cn('py-3 px-4 min-w-[220px]', isActive && 'shadow-[inset_2px_0_0_var(--q-ink)]')}>
-                                  <div className="flex items-center gap-3">
-                                    <div
-                                      className={cn(
-                                        'w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-[11px] font-semibold border transition-colors',
-                                        isActive
-                                          ? 'bg-[var(--q-ink)] text-[var(--q-card)] border-[var(--q-ink)]'
-                                          : 'bg-[var(--q-surface)] text-[var(--q-ink)] border-[var(--q-border)]'
-                                      )}
-                                    >
-                                      {getInitials(c.name)}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex flex-wrap items-center gap-1.5">
-                                        <span className="font-semibold text-[13px] text-[var(--q-ink)] truncate">
-                                          {c.name}
-                                        </span>
-                                        {isActive && (
-                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[var(--q-card)] border border-[var(--q-border)] text-[var(--q-ink)]">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-accent)]" />
-                                            Active
-                                          </span>
-                                        )}
-                                        {s.follow_up_due > 0 && (
-                                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium tabular-nums bg-[var(--q-card)] border border-amber-500/30 text-amber-600 dark:text-amber-400">
-                                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                                            {s.follow_up_due} due
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="text-[11px] mt-0.5 text-[var(--q-muted)] truncate">
-                                        {c.location || 'Any region'} · {channelLabel}
-                                      </div>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td className="py-3 px-2.5 text-right font-mono tabular-nums font-semibold text-[var(--q-ink)]">
-                                  {s.total_leads.toLocaleString()}
-                                </td>
-                                <td className="py-3 px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]">
-                                  {s.no_website_leads.toLocaleString()}
-                                </td>
-                                <td className="py-3 px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]">
-                                  {s.emails_found.toLocaleString()}
-                                </td>
-                                <td className="py-3 px-2.5 text-right font-mono tabular-nums hidden lg:table-cell text-[var(--q-muted)]">
-                                  {s.preview_ready_leads.toLocaleString()}
-                                </td>
-                                <td className="py-3 px-3 text-right">
-                                  <div className="inline-flex flex-col items-end gap-1 w-20">
-                                    <span className={cn('font-mono tabular-nums font-semibold', s.contacted_leads > 0 ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')}>
-                                      {s.contacted_leads.toLocaleString()}
-                                    </span>
-                                    <Progress value={sentPct} className="h-1 w-full bg-[var(--q-border)]/70" />
-                                  </div>
-                                </td>
-                                <td className={cn('py-3 px-2.5 text-right font-mono tabular-nums hidden sm:table-cell', s.opened_leads > 0 ? 'font-semibold text-[var(--q-ink)]' : 'text-[var(--q-muted)]')}>
-                                  {s.opened_leads.toLocaleString()}
-                                </td>
-                                <td className={cn('py-3 px-2.5 text-right font-mono tabular-nums hidden sm:table-cell', s.won_leads > 0 ? 'font-semibold text-[var(--q-ok)]' : 'text-[var(--q-muted)]')}>
-                                  {s.won_leads}
-                                </td>
-                                <td className="py-3 px-4 text-right whitespace-nowrap">
-                                  <div className="inline-flex items-center gap-1.5">
-                                    {isActive ? (
-                                      <Button
-                                        variant="outline"
-                                        size="xs"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setActiveCampaignId(null);
-                                          toast.info(`Deactivated "${c.name}" - now viewing all leads`);
-                                        }}
-                                        className="text-[var(--q-muted)] hover:text-[var(--q-ink)]"
-                                      >
-                                        <PowerOff className="w-3 h-3" />
-                                        <span>Deactivate</span>
-                                      </Button>
-                                    ) : (
-                                      <Button
-                                        variant="outline"
-                                        size="xs"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          activateCampaign(c);
-                                        }}
-                                      >
-                                        <Target className="w-3 h-3" />
-                                        <span>Set Active</span>
-                                      </Button>
-                                    )}
-                                    <ChevronRight className="w-4 h-4 shrink-0 text-[var(--q-muted)] transition-transform group-hover:translate-x-0.5" />
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                                </React.Fragment>
-                              );
-                            });
-                          })()}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
-        ) : (
-          <Card className="p-8 text-center space-y-2">
-            <div className="text-sm font-semibold text-[var(--q-ink)]">
-              No campaigns match your filters
-            </div>
-            <Button variant="outline" size="xs" onClick={() => { setCampaignSearch(''); setActiveNicheTab('all'); setStatusFilter('all'); }}>
-              Clear filters
-            </Button>
-          </Card>
-        )
-      ) : (
+      {/* Main Content */}
+      {campaigns.length === 0 ? (
         <Card className="p-10 text-center space-y-3">
           <Target className="w-7 h-7 mx-auto text-[var(--q-muted)]" />
           <div className="text-sm font-semibold text-[var(--q-ink)]">
@@ -1298,6 +1943,603 @@ export function CampaignsScreen({
             <span>Create First Campaign</span>
           </Button>
         </Card>
+      ) : filteredCampaigns.length === 0 ? (
+        <Card className="p-8 text-center space-y-2">
+          <div className="text-sm font-semibold text-[var(--q-ink)]">
+            No campaigns match your filters
+          </div>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              setCampaignSearch('');
+              setStatusFilter('all');
+              setFolderPath([]);
+            }}
+          >
+            Clear filters
+          </Button>
+        </Card>
+      ) : viewMode === 'folders' ? (
+        showingSubFolders ? (
+          currentFolders.length > 0 ? (
+            <div className={cn(
+              'grid gap-3',
+              isCompact
+                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5'
+                : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+            )}>
+              {currentFolders.map(folder => {
+                const isTopLevel = currentFolderDepth === 0;
+                const nextLevel = levels[currentFolderDepth + 1] || null;
+                const nextLabelPlural = nextLevel === 'country'
+                  ? (folder.subCount === 1 ? 'country' : 'countries')
+                  : (folder.subCount === 1 ? 'niche' : 'niches');
+                const sentPct = folder.totalLeads > 0
+                  ? Math.min(100, Math.round((folder.contactedLeads / folder.totalLeads) * 100))
+                  : 0;
+
+                return (
+                  <button
+                    key={folder.key}
+                    type="button"
+                    onClick={() => setFolderPath(prev => [...prev, folder.key])}
+                    className={cn(
+                      'group rounded-xl border bg-[var(--q-card)] text-left transition-colors cursor-pointer flex flex-col justify-between',
+                      'hover:border-[var(--q-border-strong)] hover:bg-[var(--q-hover)]/45',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+                      folder.hasActive ? 'border-[var(--q-accent-border)]' : 'border-[var(--q-border)]',
+                      isCompact ? 'p-3 gap-2' : 'p-4 gap-3'
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2.5 w-full">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={cn(
+                            'rounded-lg border shrink-0 flex items-center justify-center transition-colors',
+                            isCompact ? 'w-9 h-9' : 'w-11 h-11',
+                            isTopLevel
+                              ? 'bg-[var(--q-accent-soft)] border-[var(--q-accent-border)]/70 text-[var(--q-accent)]'
+                              : 'bg-[var(--q-surface)] border-[var(--q-border-strong)] text-[var(--q-accent)]'
+                          )}
+                        >
+                          <Folder
+                            className={cn(
+                              isCompact ? 'w-4 h-4' : 'w-5 h-5',
+                              isTopLevel ? 'fill-[var(--q-accent)]/20' : 'fill-[var(--q-accent)]/12'
+                            )}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={cn('font-semibold text-[var(--q-ink)] truncate', isCompact ? 'text-[13px]' : 'text-sm')}>
+                              {folder.label}
+                            </span>
+                            {folder.hasActive && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-accent)] shrink-0" title="Contains active campaign" />
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[var(--q-muted)] tabular-nums truncate mt-0.5">
+                            {nextLevel ? `${folder.subCount} ${nextLabelPlural} · ` : ''}
+                            {folder.items.length} campaign{folder.items.length === 1 ? '' : 's'}
+                          </div>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[var(--q-muted)] shrink-0 mt-1 transition-transform group-hover:translate-x-0.5" />
+                    </div>
+
+                    <div className="w-full space-y-2">
+                      <div className="flex items-baseline justify-between gap-2 tabular-nums">
+                        <span className={cn('font-mono font-semibold text-[var(--q-ink)]', isCompact ? 'text-xs' : 'text-sm')}>
+                          {folder.totalLeads.toLocaleString()} leads
+                        </span>
+                        {folder.followUpsDue > 0 && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-[var(--q-warn-soft)] border border-[var(--q-warn-border)] text-[var(--q-warn)]">
+                            {folder.followUpsDue} due
+                          </span>
+                        )}
+                      </div>
+
+                      {visibleMetrics.progress && (
+                        <Progress value={sentPct} className="h-1 bg-[var(--q-border)]/80" />
+                      )}
+
+                      {!isCompact && (visibleMetrics.noWebsite || visibleMetrics.hasEmail || visibleMetrics.repliedWon) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] font-mono tabular-nums text-[var(--q-muted)]">
+                          {visibleMetrics.noWebsite && (
+                            <span>{folder.noWebsiteLeads.toLocaleString()} no site</span>
+                          )}
+                          {visibleMetrics.hasEmail && (
+                            <span>{folder.emailsFound.toLocaleString()} email</span>
+                          )}
+                          {visibleMetrics.repliedWon && (
+                            <span className={(folder.repliedLeads > 0 || folder.wonLeads > 0) ? 'text-[var(--q-ok)]' : undefined}>
+                              {folder.repliedLeads > 0
+                                ? `${folder.repliedLeads} rep / ${folder.wonLeads} won`
+                                : `${folder.wonLeads} won`}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <Card className="p-8 text-center space-y-2">
+              <div className="text-sm font-semibold text-[var(--q-ink)]">This folder is empty</div>
+              <Button variant="outline" size="xs" onClick={() => setFolderPath([])}>
+                Back to All Campaigns
+              </Button>
+            </Card>
+          )
+        ) : (
+          <div className={cn(
+            'grid gap-3',
+            isCompact
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+          )}>
+            {(searchQuery ? filteredCampaigns : scopedCampaigns).map(c =>
+              renderCampaignCard(c, Boolean(searchQuery) || levels.length === 0)
+            )}
+          </div>
+        )
+      ) : viewMode === 'grid' ? (
+        <div className={cn(
+          'grid gap-3',
+          isCompact
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5'
+            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+        )}>
+          {filteredCampaigns.map(c => renderCampaignCard(c, true))}
+        </div>
+      ) : viewMode === 'list' ? (
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wider text-[var(--q-muted)] bg-[var(--q-surface)]/80 border-b border-[var(--q-border)]">
+                  <th className="py-2.5 px-4 font-medium">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--q-ink)] cursor-pointer uppercase"
+                    >
+                      Campaign
+                      <ArrowUpDown className={cn('w-3 h-3', sortBy === 'name' && 'text-[var(--q-accent)]')} />
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-2.5 font-medium hidden md:table-cell">Niche</th>
+                  <th className="py-2.5 px-2.5 font-medium hidden lg:table-cell">Country</th>
+                  <th className="py-2.5 px-2.5 font-medium text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('leads')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--q-ink)] cursor-pointer uppercase ml-auto"
+                    >
+                      Leads
+                      <ArrowUpDown className={cn('w-3 h-3', sortBy === 'leads' && 'text-[var(--q-accent)]')} />
+                    </button>
+                  </th>
+                  <th className="py-2.5 px-2.5 font-medium text-right hidden sm:table-cell">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleColumnSort('uncontacted')}
+                      className="inline-flex items-center gap-1 hover:text-[var(--q-ink)] cursor-pointer uppercase ml-auto"
+                    >
+                      Uncontacted
+                      <ArrowUpDown className={cn('w-3 h-3', sortBy === 'uncontacted' && 'text-[var(--q-accent)]')} />
+                    </button>
+                  </th>
+                  {visibleMetrics.noWebsite && (
+                    <th className="py-2.5 px-2.5 font-medium text-right hidden md:table-cell">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleColumnSort('no-website')}
+                        className="inline-flex items-center gap-1 hover:text-[var(--q-ink)] cursor-pointer uppercase ml-auto"
+                      >
+                        No Site
+                        <ArrowUpDown className={cn('w-3 h-3', sortBy === 'no-website' && 'text-[var(--q-accent)]')} />
+                      </button>
+                    </th>
+                  )}
+                  {visibleMetrics.hasEmail && (
+                    <th className="py-2.5 px-2.5 font-medium text-right hidden md:table-cell">Emails</th>
+                  )}
+                  <th className="py-2.5 px-3 font-medium text-right w-28">Sent</th>
+                  {visibleMetrics.repliedWon && (
+                    <th className="py-2.5 px-2.5 font-medium text-right hidden sm:table-cell">Won</th>
+                  )}
+                  {visibleMetrics.channel && (
+                    <th className="py-2.5 px-2.5 font-medium hidden lg:table-cell">Channel</th>
+                  )}
+                  <th className="py-2.5 px-4 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--q-border)]">
+                {filteredCampaigns.map(c => {
+                  const isActive = activeCampaignId === c.id;
+                  const s = c.stats;
+                  const sentPct = getSentPct(s);
+                  const uncontacted = getUncontactedCount(c);
+                  const cellPy = isCompact ? 'py-2' : 'py-3';
+
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => openCampaignDetail(c.id)}
+                      className={cn(
+                        'group cursor-pointer transition-colors hover:bg-[var(--q-hover)]/50',
+                        isActive && 'bg-[var(--q-accent-soft)]/30'
+                      )}
+                    >
+                      <td className={cn(cellPy, 'px-4 min-w-[200px]', isActive && 'shadow-[inset_2px_0_0_var(--q-accent)]')}>
+                        <div className="flex items-center gap-2.5">
+                          <div
+                            className={cn(
+                              'rounded-lg shrink-0 flex items-center justify-center font-semibold border',
+                              isCompact ? 'w-7 h-7 text-[10px]' : 'w-8 h-8 text-[11px]',
+                              isActive
+                                ? 'bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]'
+                                : 'bg-[var(--q-surface)] text-[var(--q-ink)] border-[var(--q-border)]'
+                            )}
+                          >
+                            {getInitials(c.name)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-semibold text-[13px] text-[var(--q-ink)] truncate">
+                                {c.name}
+                              </span>
+                              {s.follow_up_due > 0 && (
+                                <span className="px-1.5 py-0 rounded text-[10px] font-medium tabular-nums bg-[var(--q-warn-soft)] border border-[var(--q-warn-border)] text-[var(--q-warn)]">
+                                  {s.follow_up_due} due
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-[var(--q-muted)] truncate md:hidden">
+                              {normalizeNicheFolder(c.niche)} · {c.location || 'Any region'}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className={cn(cellPy, 'px-2.5 hidden md:table-cell text-[var(--q-muted)] whitespace-nowrap')}>
+                        {normalizeNicheFolder(c.niche)}
+                      </td>
+                      <td className={cn(cellPy, 'px-2.5 hidden lg:table-cell text-[var(--q-muted)] whitespace-nowrap')}>
+                        {normalizeCountryFolder(c.location)}
+                      </td>
+                      <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums font-semibold text-[var(--q-ink)]')}>
+                        {(Number(s.total_leads) || 0).toLocaleString()}
+                      </td>
+                      <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden sm:table-cell text-[var(--q-muted)]')}>
+                        {uncontacted.toLocaleString()}
+                      </td>
+                      {visibleMetrics.noWebsite && (
+                        <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]')}>
+                          {(Number(s.no_website_leads) || 0).toLocaleString()}
+                        </td>
+                      )}
+                      {visibleMetrics.hasEmail && (
+                        <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]')}>
+                          {(Number(s.emails_found) || 0).toLocaleString()}
+                        </td>
+                      )}
+                      <td className={cn(cellPy, 'px-3 text-right')}>
+                        <div className="inline-flex flex-col items-end gap-1 w-20">
+                          <span className={cn('font-mono tabular-nums font-semibold', s.contacted_leads > 0 ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')}>
+                            {(Number(s.contacted_leads) || 0).toLocaleString()}
+                          </span>
+                          {visibleMetrics.progress && (
+                            <Progress value={sentPct} className="h-1 w-full bg-[var(--q-border)]/70" />
+                          )}
+                        </div>
+                      </td>
+                      {visibleMetrics.repliedWon && (
+                        <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden sm:table-cell', s.won_leads > 0 ? 'font-semibold text-[var(--q-ok)]' : 'text-[var(--q-muted)]')}>
+                          {s.replied_leads ? `${s.replied_leads}/${s.won_leads}` : s.won_leads}
+                        </td>
+                      )}
+                      {visibleMetrics.channel && (
+                        <td className={cn(cellPy, 'px-2.5 hidden lg:table-cell whitespace-nowrap')}>
+                          {renderChannelChip(c.channel)}
+                        </td>
+                      )}
+                      <td className={cn(cellPy, 'px-4 text-right whitespace-nowrap')}>
+                        <div className="inline-flex items-center gap-1.5">
+                          {isActive ? (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActiveCampaignId(null);
+                                toast.info(`Deactivated "${c.name}" - now viewing all leads`);
+                              }}
+                              className="text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+                            >
+                              <PowerOff className="w-3 h-3" />
+                              <span className="hidden xl:inline">Deactivate</span>
+                            </Button>
+                          ) : (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                activateCampaign(c);
+                              }}
+                            >
+                              <Target className="w-3 h-3" />
+                              <span className="hidden xl:inline">Set Active</span>
+                            </Button>
+                          )}
+                          <ChevronRight className="w-4 h-4 shrink-0 text-[var(--q-muted)] transition-transform group-hover:translate-x-0.5" />
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ) : (
+        /* Tree View (Nested expandable groups respecting groupBy, sortBy, density, visibleMetrics) */
+        <div className="space-y-4">
+          {treeGroups.map(folder => {
+            const isCollapsed = Boolean(collapsedTopGroups[folder.key]);
+            const cellPy = isCompact ? 'py-2' : 'py-3';
+
+            const renderCampaignRow = (c: CampaignItem) => {
+              const isActive = activeCampaignId === c.id;
+              const s = c.stats;
+              const sentPct = getSentPct(s);
+
+              return (
+                <tr
+                  key={c.id}
+                  onClick={() => openCampaignDetail(c.id)}
+                  className={cn(
+                    'group cursor-pointer transition-colors hover:bg-[var(--q-hover)]/50',
+                    isActive && 'bg-[var(--q-accent-soft)]/30'
+                  )}
+                >
+                  <td className={cn(cellPy, 'px-4 min-w-[220px]', isActive && 'shadow-[inset_2px_0_0_var(--q-accent)]')}>
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={cn(
+                          'rounded-lg shrink-0 flex items-center justify-center font-semibold border transition-colors',
+                          isCompact ? 'w-7 h-7 text-[10px]' : 'w-8 h-8 text-[11px]',
+                          isActive
+                            ? 'bg-[var(--q-accent-soft)] text-[var(--q-accent)] border-[var(--q-accent-border)]'
+                            : 'bg-[var(--q-surface)] text-[var(--q-ink)] border-[var(--q-border)]'
+                        )}
+                      >
+                        {getInitials(c.name)}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[13px] text-[var(--q-ink)] truncate">
+                            {c.name}
+                          </span>
+                          {isActive && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-[var(--q-card)] border border-[var(--q-accent-border)] text-[var(--q-accent)]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-accent)]" />
+                              Active
+                            </span>
+                          )}
+                          {s.follow_up_due > 0 && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-medium tabular-nums bg-[var(--q-warn-soft)] border border-[var(--q-warn-border)] text-[var(--q-warn)]">
+                              {s.follow_up_due} due
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] mt-0.5 text-[var(--q-muted)] truncate">
+                          <span>{c.location || 'Any region'}</span>
+                          {visibleMetrics.channel && renderChannelChip(c.channel)}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums font-semibold text-[var(--q-ink)]')}>
+                    {(Number(s.total_leads) || 0).toLocaleString()}
+                  </td>
+                  {visibleMetrics.noWebsite && (
+                    <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]')}>
+                      {(Number(s.no_website_leads) || 0).toLocaleString()}
+                    </td>
+                  )}
+                  {visibleMetrics.hasEmail && (
+                    <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden md:table-cell text-[var(--q-muted)]')}>
+                      {(Number(s.emails_found) || 0).toLocaleString()}
+                    </td>
+                  )}
+                  <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden lg:table-cell text-[var(--q-muted)]')}>
+                    {(Number(s.preview_ready_leads) || 0).toLocaleString()}
+                  </td>
+                  <td className={cn(cellPy, 'px-3 text-right')}>
+                    <div className="inline-flex flex-col items-end gap-1 w-20">
+                      <span className={cn('font-mono tabular-nums font-semibold', s.contacted_leads > 0 ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')}>
+                        {(Number(s.contacted_leads) || 0).toLocaleString()}
+                      </span>
+                      {visibleMetrics.progress && (
+                        <Progress value={sentPct} className="h-1 w-full bg-[var(--q-border)]/70" />
+                      )}
+                    </div>
+                  </td>
+                  <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden sm:table-cell', s.opened_leads > 0 ? 'font-semibold text-[var(--q-ink)]' : 'text-[var(--q-muted)]')}>
+                    {(Number(s.opened_leads) || 0).toLocaleString()}
+                  </td>
+                  {visibleMetrics.repliedWon && (
+                    <td className={cn(cellPy, 'px-2.5 text-right font-mono tabular-nums hidden sm:table-cell', s.won_leads > 0 ? 'font-semibold text-[var(--q-ok)]' : 'text-[var(--q-muted)]')}>
+                      {s.replied_leads ? `${s.replied_leads}/${s.won_leads}` : s.won_leads}
+                    </td>
+                  )}
+                  <td className={cn(cellPy, 'px-4 text-right whitespace-nowrap')}>
+                    <div className="inline-flex items-center gap-1.5">
+                      {isActive ? (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveCampaignId(null);
+                            toast.info(`Deactivated "${c.name}" - now viewing all leads`);
+                          }}
+                          className="text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+                        >
+                          <PowerOff className="w-3 h-3" />
+                          <span>Deactivate</span>
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            activateCampaign(c);
+                          }}
+                        >
+                          <Target className="w-3 h-3" />
+                          <span>Set Active</span>
+                        </Button>
+                      )}
+                      <ChevronRight className="w-4 h-4 shrink-0 text-[var(--q-muted)] transition-transform group-hover:translate-x-0.5" />
+                    </div>
+                  </td>
+                </tr>
+              );
+            };
+
+            const colSpan =
+              6 +
+              (visibleMetrics.noWebsite ? 1 : 0) +
+              (visibleMetrics.hasEmail ? 1 : 0) +
+              (visibleMetrics.repliedWon ? 1 : 0);
+
+            return (
+              <Card key={folder.key} className="overflow-hidden">
+                <div className={cn('px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-[var(--q-card)]', !isCollapsed && 'border-b border-[var(--q-border)]')}>
+                  <button
+                    type="button"
+                    onClick={() => toggleTopGroup(folder.key)}
+                    className="flex flex-wrap items-center gap-2.5 text-left min-w-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40 rounded-md"
+                  >
+                    {isCollapsed ? (
+                      <Folder className="w-4 h-4 shrink-0 text-[var(--q-accent)]" />
+                    ) : (
+                      <FolderOpen className="w-4 h-4 shrink-0 text-[var(--q-accent)]" />
+                    )}
+                    <span className="text-sm font-semibold tracking-tight text-[var(--q-ink)]">
+                      {folder.label}
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+                      {folder.items.length}
+                    </span>
+                    <span className="text-xs hidden sm:inline text-[var(--q-muted)] tabular-nums">
+                      {folder.totalLeads.toLocaleString()} leads · {folder.noWebsiteLeads.toLocaleString()} no site · {folder.contactedLeads.toLocaleString()} sent · {folder.wonLeads} won
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {folder.key !== '__all__' && (
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() =>
+                          openCreateWithPrefill(
+                            levels[0] === 'niche' ? folder.label : '',
+                            levels[0] === 'country' ? folder.label : ''
+                          )
+                        }
+                        className="font-medium"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>New {folder.label}</span>
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-[var(--q-muted)]"
+                      onClick={() => toggleTopGroup(folder.key)}
+                      aria-label={isCollapsed ? `Expand ${folder.label} group` : `Collapse ${folder.label} group`}
+                      title={isCollapsed ? `Expand ${folder.label}` : `Collapse ${folder.label}`}
+                    >
+                      {isCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                    </Button>
+                  </div>
+                </div>
+
+                {!isCollapsed && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="text-[11px] uppercase tracking-wider text-[var(--q-muted)] bg-[var(--q-surface)]/70 border-b border-[var(--q-border)]">
+                          <th className="py-2 px-4 font-medium">Campaign</th>
+                          <th className="py-2 px-2.5 font-medium text-right">Leads</th>
+                          {visibleMetrics.noWebsite && (
+                            <th className="py-2 px-2.5 font-medium text-right hidden md:table-cell">No Site</th>
+                          )}
+                          {visibleMetrics.hasEmail && (
+                            <th className="py-2 px-2.5 font-medium text-right hidden md:table-cell">Emails</th>
+                          )}
+                          <th className="py-2 px-2.5 font-medium text-right hidden lg:table-cell">Previews</th>
+                          <th className="py-2 px-3 font-medium text-right w-32">Sent</th>
+                          <th className="py-2 px-2.5 font-medium text-right hidden sm:table-cell">Opened</th>
+                          {visibleMetrics.repliedWon && (
+                            <th className="py-2 px-2.5 font-medium text-right hidden sm:table-cell">Won</th>
+                          )}
+                          <th className="py-2 px-4 font-medium text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--q-border)]">
+                        {folder.subGroups.length > 0
+                          ? folder.subGroups.map(sg => {
+                              const sgCollapsed = Boolean(collapsedSubGroups[sg.key]);
+                              return (
+                                <React.Fragment key={sg.key}>
+                                  <tr
+                                    onClick={() => toggleSubGroup(sg.key)}
+                                    className="bg-[var(--q-surface)]/90 hover:bg-[var(--q-surface)] cursor-pointer select-none"
+                                  >
+                                    <td colSpan={colSpan} className="py-2 px-4">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                          {sgCollapsed ? (
+                                            <ChevronRight className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                                          ) : (
+                                            <ChevronDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                                          )}
+                                          <span className="text-[11.5px] font-semibold text-[var(--q-ink)]">
+                                            {sg.label}
+                                          </span>
+                                          <span className="text-[10.5px] font-mono tabular-nums px-1.5 py-0 rounded bg-[var(--q-card)] border border-[var(--q-border)] text-[var(--q-muted)]">
+                                            {sg.items.length}
+                                          </span>
+                                        </div>
+                                        <span className="text-[11px] text-[var(--q-muted)] tabular-nums">
+                                          {sg.totalLeads.toLocaleString()} leads · {sg.noSite.toLocaleString()} no site · {sg.sent.toLocaleString()} sent
+                                        </span>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                  {!sgCollapsed && sg.items.map(renderCampaignRow)}
+                                </React.Fragment>
+                              );
+                            })
+                          : folder.items.map(renderCampaignRow)}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
       )}
     </div>
   );

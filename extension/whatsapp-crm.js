@@ -92,8 +92,8 @@
     'يرحب\\s*بكم|شكرا\\s*لتواصلك|شكراً\\s*لتواصلك|نشكر\\s*تواصلكم|يسعدنا\\s*أن\\s*نكون\\s*في\\s*خدمتكم|سيتم\\s*التواصل\\s*معكم|سيتم\\s*الرد\\s*عليكم'
   ].join('|'), 'i');
 
-  const SYSTEM_SNIPPET_RE = /turned off disappearing|disappearing messages|security code changed|you reacted|end-to-end encrypted|secure service from meta/i;
-  const OUR_OUTGOING_PITCH_RE = /^(?:Hey|Hi|Hello|Hi\s+there|Hey\s+there)\s+.{2,80}\s+team\b|quick\s+(?:note|heads\s+up):|came\s+across\s+your|mocked\s+up\s+an\s+improved|built\s+a\s+(?:working|live)\s+(?:website\s+)?preview|site-preview\.vercel\.app|could\s+you\s+please\s+forward\s+this|thanks\s+for\s+getting\s+back\s+to\s+me/i;
+  const SYSTEM_SNIPPET_RE = /turned off disappearing|disappearing messages|security code changed|you reacted|end-to-end encrypted|secure service from meta|ai from meta|you deleted this message|this message was deleted/i;
+  const OUR_OUTGOING_PITCH_RE = /^(?:Hey|Hi|Hello|Hi\s+there|Hey\s+there)\s+.{2,80}\s+team\b|quick\s+(?:note|heads\s+up):|came\s+across\s+your|mocked\s+up\s+an?\s+(?:improved|simpler|quick)|built\s+a\s+(?:working|live|simple|quick|clean)\s+(?:website\s+)?(?:preview|sample)|put\s+together\s+a\s+(?:quick|simple|cleaner|fresh)\s+(?:preview|sample|website)|made\s+a\s+(?:simple|quick)\s+(?:sample|preview)|your\s+Google\s+profile\s+in\s+.+\s+has\s+strong\s+reviews|I\s+saw\s+you\s+have\s+[\d.]+★?\s+in\s+.+\s+with\s+no\s+website\s+linked|I\s+was\s+checking\s+.+\s+listings\s+and\s+saw|okay\s+if\s+i\s+(?:drop|send|share)\s+the\s+link|mind\s+if\s+i\s+(?:send|share|drop)|site-preview\.vercel\.app|could\s+you\s+please\s+forward\s+this|thanks\s+for\s+getting\s+back\s+to\s+me/i;
 
   function cleanBusinessName(rawName) {
     let s = String(rawName || '').trim();
@@ -322,8 +322,11 @@
     if (allMsgs.length === 0) return null;
     const lastMsg = allMsgs[allMsgs.length - 1];
     if (!lastMsg.classList.contains('message-in')) return null;
+    const dataId = lastMsg.getAttribute('data-id') || lastMsg.closest('[data-id]')?.getAttribute('data-id') || '';
+    if (/^true_/i.test(dataId)) return null;
     const txtEl = lastMsg.querySelector('span.selectable-text');
     const text = (txtEl?.textContent || lastMsg.textContent || '').trim();
+    if (!text || SYSTEM_SNIPPET_RE.test(text) || OUR_OUTGOING_PITCH_RE.test(text)) return null;
     return { text, replyType: classifyReply(text) };
   }
 

@@ -19,27 +19,27 @@ const DEFAULT_CHANNEL_TEMPLATES = {
   whatsapp: {
     channel: 'whatsapp',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}}, I came across your business in {{CITY}} and put together a sample website for you to look at: {{PREVIEW_URL}}\n\nLet me know what you think.`
+    body: `Hi {{BUSINESS_NAME}}, {{RATING_INTRO}} and noticed a quick way to make calling and booking easier on a phone. I made a simple sample site for you. Okay if I send the link here?`
   },
   email: {
     channel: 'email',
-    subject: 'Made a sample website for {{BUSINESS_NAME}}',
-    body: `Hi {{BUSINESS_NAME}} team,\n\nI came across your business in {{CITY}} and looked at your page. I noticed {{DETECTED_PROBLEM}}.\n\nI put together a cleaner sample website for {{BUSINESS_NAME}} so you can see how it looks on a phone:\n{{PREVIEW_URL}}\n\nIf you like it, I can swap in your real photos and details and put it live for you. Just reply and let me know.\n\nBest,\n{{SENDER_NAME}}`
+    subject: 'quick page idea for {{BUSINESS_NAME}}',
+    body: `Hi there,\n\n{{RATING_INTRO}} and noticed {{DETECTED_PROBLEM}}.\n\nI put together a simple sample website for {{BUSINESS_NAME}} so people on phones can call or request a booking in one tap.\n\nOkay if I send the link over?\n\nBest,\n{{SENDER_NAME}}`
   },
   instagram: {
     channel: 'instagram',
     subject: '',
-    body: `Hey {{BUSINESS_NAME}}, I came across your page in {{CITY}} and put together a quick sample website for you. Mind if I send the link here?`
+    body: `Hey {{BUSINESS_NAME}}, {{RATING_INTRO}} and put together a quick sample site that makes calling and booking easier on a phone. Mind if I send the link?`
   },
   facebook: {
     channel: 'facebook',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}}, I came across your business in {{CITY}} and put together a quick sample website for you. Okay if I share the link?`
+    body: `Hi {{BUSINESS_NAME}}, {{RATING_INTRO}} and put together a quick sample site for you. Okay if I share the link here?`
   },
   linkedin: {
     channel: 'linkedin',
     subject: '',
-    body: `Hi {{BUSINESS_NAME}} team, I came across your business in {{CITY}} and put together a quick sample website for you. Would you like me to send the link over?`
+    body: `Hi {{BUSINESS_NAME}} team, {{RATING_INTRO}} and put together a simple sample site for your business. Would you like me to send the link over?`
   }
 };
 
@@ -52,7 +52,7 @@ for (const tpl of Object.values(DEFAULT_CHANNEL_TEMPLATES)) {
   insertDefaultStmt.run(tpl);
 }
 
-// Upgrade any legacy or tech-heavy default channel templates to plain business-owner copy
+// Upgrade any legacy or link-in-Msg-1 default channel templates to link-free plain-English copy
 try {
   db.prepare(`
     UPDATE channel_templates
@@ -62,42 +62,83 @@ try {
       OR body LIKE '%We put together%'
       OR body LIKE '%{{AUDIT_SCORE_TAG}}%'
       OR body LIKE '%connect it to your domain%'
+      OR body LIKE '%{{PREVIEW_URL}}%'
       OR subject = 'Missing local bookings for {{BUSINESS_NAME}} ({{CITY}})'
+      OR subject = 'Made a sample website for {{BUSINESS_NAME}}'
     )
   `).run(DEFAULT_CHANNEL_TEMPLATES.email.subject, DEFAULT_CHANNEL_TEMPLATES.email.body);
   db.prepare(`
     UPDATE channel_templates
     SET body = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE channel = 'whatsapp' AND (body LIKE '%we drafted%' OR body LIKE '%{{RATING}}★ rating%')
+    WHERE channel = 'whatsapp' AND (
+      body LIKE '%we drafted%'
+      OR body LIKE '%{{RATING}}★ rating%'
+      OR body LIKE '%{{PREVIEW_URL}}%'
+    )
   `).run(DEFAULT_CHANNEL_TEMPLATES.whatsapp.body);
 } catch (_) {}
 
-// Upgrade legacy unmodified social DM #1 templates that included {{PREVIEW_URL}} (and em-dashes) to link-free openers
+// Upgrade legacy unmodified social DM #1 templates to link-free, rating-safe plain-English openers
 try {
   const upgradeSocial = db.prepare(`
     UPDATE channel_templates
     SET body = ?, updated_at = CURRENT_TIMESTAMP
-    WHERE channel = ? AND body IN (?, ?)
+    WHERE channel = ? AND body IN (?, ?, ?)
   `);
   upgradeSocial.run(
     DEFAULT_CHANNEL_TEMPLATES.instagram.body,
     'instagram',
     'Hey {{BUSINESS_NAME}}! Saw your {{RATING}}★ reviews in {{CITY}}, but customers searching Google are slipping to competitors without a fast booking site. Built a quick preview for you here: {{PREVIEW_URL}} - I can help you launch it if you want.',
-    'Hey {{BUSINESS_NAME}}! Love your work in {{CITY}}. We put together a quick custom website preview for your business here: {{PREVIEW_URL}} \u2014 mind if I send over a 60-sec walkthrough?'
+    'Hey {{BUSINESS_NAME}}! Love your work in {{CITY}}. We put together a quick custom website preview for your business here: {{PREVIEW_URL}} \u2014 mind if I send over a 60-sec walkthrough?',
+    'Hey {{BUSINESS_NAME}}! Love your work in {{CITY}}. I spotted a quick mobile booking upgrade and put together a preview for you. Okay if I send the link here?'
   );
   upgradeSocial.run(
     DEFAULT_CHANNEL_TEMPLATES.facebook.body,
     'facebook',
     'Hey {{BUSINESS_NAME}} team! Saw your {{RATING}}★ reviews in {{CITY}}, but local customers searching online are missing a fast way to book with you. I put together a live preview here: {{PREVIEW_URL}} - I can help you fix that if you want.',
-    'Hi {{BUSINESS_NAME}} team! Saw your great reviews in {{CITY}} and built a custom website concept for your business so local customers can book directly: {{PREVIEW_URL}} \u2014 let me know what you think!'
+    'Hi {{BUSINESS_NAME}} team! Saw your great reviews in {{CITY}} and built a custom website concept for your business so local customers can book directly: {{PREVIEW_URL}} \u2014 let me know what you think!',
+    'Hi {{BUSINESS_NAME}} team! Saw your {{RATING}} reviews in {{CITY}} and built a quick website preview to help local customers book faster. Mind if I send over the link?'
   );
   upgradeSocial.run(
     DEFAULT_CHANNEL_TEMPLATES.linkedin.body,
     'linkedin',
     'Hi {{BUSINESS_NAME}} team, noticed your strong {{RATING}}★ reputation in {{CITY}}, but high-intent local searchers are bouncing to competitors without a conversion-ready site. I built a tailored preview here: {{PREVIEW_URL}} - happy to help you launch it if you want.',
-    'Hi {{BUSINESS_NAME}} team \u2014 noticed your strong local reputation for {{CATEGORY}} in {{CITY}}. We drafted a tailored website preview for your practice/business: {{PREVIEW_URL}}. Happy to share the details if this is on your radar.'
+    'Hi {{BUSINESS_NAME}} team \u2014 noticed your strong local reputation for {{CATEGORY}} in {{CITY}}. We drafted a tailored website preview for your practice/business: {{PREVIEW_URL}}. Happy to share the details if this is on your radar.',
+    'Hi {{BUSINESS_NAME}} team, noticed your strong reputation for {{CATEGORY}} in {{CITY}}. I put together a quick website preview for your business. Would you like me to share the link?'
   );
 } catch (_) {}
+
+function isHighRating(rating) {
+  const n = Number(rating);
+  return Number.isFinite(n) && n >= 4.0;
+}
+
+function buildRatingIntro(lead = {}) {
+  const name = cleanBusinessNameForPitch(lead.business_name);
+  const city = lead.city || 'your area';
+  const reviews = Number(lead.reviews_count) || 0;
+  if (isHighRating(lead.rating)) {
+    const r = Number(lead.rating).toFixed(1);
+    return reviews >= 15
+      ? `I saw ${name} in ${city} on Google with ${r}★ across ${reviews} reviews`
+      : `I saw ${name} in ${city} on Google (${r}★)`;
+  }
+  return `I came across ${name} in ${city}`;
+}
+
+function applyRatingGuard(text, lead = {}) {
+  if (isHighRating(lead.rating)) return String(text || '');
+  const name = cleanBusinessNameForPitch(lead.business_name);
+  const city = lead.city || 'your area';
+  return String(text || '')
+    .replace(/\bhas\s+strong\s+reviews\s*\([^)]*\)/gi, `is listed in ${city}`)
+    .replace(/\b(strong|great|impressive|stellar|top-rated)\s+(\d(?:\.\d)?★?\s+)?reviews\b(\s*\([^)]*\))?/gi, 'listing on Google')
+    .replace(/\bsaw your\s+(?:\d(?:\.\d)?\s*★?\s*)?reviews\s+in\s+([^.,!?]+)/gi, `came across ${name} in $1`)
+    .replace(/\bnoticed your strong\s+(?:\d(?:\.\d)?\s*★?\s*)?reputation\b/gi, `came across ${name}`)
+    .replace(/\bwith\s+(?:0(?:\.0)?|[1-3](?:\.\d)?)\s*★\s*(?:stars?\s*)?(?:across\s+\d+\s+reviews?)?/gi, `in ${city}`)
+    .replace(/\s{2,}/g, ' ')
+    .replace(/ \n/g, '\n');
+}
 
 const PRESERVE_UPPER = new Set([
   'LLC', 'FZCO', 'FZE', 'LTD', 'INC', 'UAE', 'UK', 'USA', 'US', 'JLT', 'DIFC', 'DMCC', 'VIP', 'HQ', '3D', 'MD', 'DDS', 'DMD', 'II', 'III'
@@ -313,11 +354,13 @@ class TemplateRegistryService {
     const parsedFromName = rawFrom.match(/^([^<@]+?)\s*</)?.[1]?.trim() || '';
     const senderName = envSender || parsedFromName || 'Your Name';
 
+    const hasStrongRating = isHighRating(lead.rating);
     const vars = {
       BUSINESS_NAME: cleanBusinessNameForPitch(lead.business_name),
       CITY: lead.city || 'your area',
       CATEGORY: lead.category || 'local services',
-      RATING: lead.rating ? `${Number(lead.rating).toFixed(1)}★` : '5.0★',
+      RATING: hasStrongRating ? `${Number(lead.rating).toFixed(1)}★` : '',
+      RATING_INTRO: buildRatingIntro(lead),
       REVIEWS: lead.reviews_count !== undefined && lead.reviews_count !== null ? String(lead.reviews_count) : '0',
       PREVIEW_URL: lead.preview_url || (process.env.PREVIEW_BASE_URL || 'https://your-preview-site.vercel.app'),
       DETECTED_PROBLEM: detectedProblem,
@@ -328,7 +371,7 @@ class TemplateRegistryService {
 
     const interpolate = (str) => String(str || '').replace(/\{\{(\w+)\}\}/g, (_, key) => vars[key] !== undefined ? vars[key] : '');
     const subject = interpolate(rawSubject);
-    const body = interpolate(rawBody);
+    const body = applyRatingGuard(interpolate(rawBody), lead);
 
     const digits = String(lead.phone_e164 || lead.phone || '').replace(/\D/g, '');
     let actionUrl = null;
@@ -378,26 +421,31 @@ class TemplateRegistryService {
 
     if (opens > 0) {
       return {
-        subject: `Thoughts on the ${name} sample site?`,
-        body: `Hi ${name} team,\n\nI saw someone on your side opened the sample website I put together for ${name} ${opens > 1 ? 'a couple of times' : 'recently'}:\n${link}\n\nDid you want any changes to the services, photos, or contact buttons before we put it live?\n\nBest,\n${senderName}`,
+        subject: `any edits for ${name}?`,
+        body: `Hi there,\n\nJust checking back on the sample site I sent for ${name}:\n${link}\n\nWould you like me to swap in your real photos, prices, or phone button so you can see how the finished version looks? A quick "yes" or "not now" helps me close it out.\n\nBest,\n${senderName}`,
         previewUrl: link
       };
     }
 
     if (nextStep >= 3) {
       return {
-        subject: `Last note about ${name}'s sample site`,
-        body: `Hi ${name} team,\n\nI will not keep bothering you after this. The sample website I put together for ${name} is still up here whenever you have a minute:\n${link}\n\nWishing you a great week either way.\n\nBest,\n${senderName}`,
+        subject: `closing the sample site for ${name}`,
+        body: `Hi there,\n\nI will stop emailing after this. The sample site for ${name} is still up for a few more days if you want a peek:\n${link}\n\nIf timing is better later, just reply anytime. Wishing you a busy week.\n\nBest,\n${senderName}`,
         previewUrl: link
       };
     }
 
     return {
-      subject: `Quick follow-up on ${name}'s sample site`,
-      body: `Hi ${name} team,\n\nJust checking in in case my last email got buried. I put together a quick sample website for ${name} here:\n${link}\n\nHappy to change anything or put it live if you like how it looks. Worth a quick look?\n\nBest,\n${senderName}`,
+      subject: `Re: quick page idea for ${name}`,
+      body: `Hi there,\n\nJust in case my first note got buried, I kept the sample site for ${name} live here so you can check it on your phone:\n${link}\n\nIt stays up for 14 days with no pressure at all. If you want your real photos and hours added, just reply "yes" and I will handle it.\n\nBest,\n${senderName}`,
       previewUrl: link
     };
   }
 }
 
-module.exports = new TemplateRegistryService();
+const instance = new TemplateRegistryService();
+instance.isHighRating = isHighRating;
+instance.buildRatingIntro = buildRatingIntro;
+instance.applyRatingGuard = applyRatingGuard;
+instance.DEFAULT_CHANNEL_TEMPLATES = DEFAULT_CHANNEL_TEMPLATES;
+module.exports = instance;

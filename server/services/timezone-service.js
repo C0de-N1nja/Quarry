@@ -37,9 +37,36 @@ class TimezoneService {
       'il': 'America/Chicago', 'chicago': 'America/Chicago', 'pa': 'America/New_York', 'philadelphia': 'America/New_York',
       'uk': 'Europe/London', 'london': 'Europe/London', 'manchester': 'Europe/London', 'england': 'Europe/London',
       'au': 'Australia/Sydney', 'sydney': 'Australia/Sydney', 'melbourne': 'Australia/Sydney', 'brisbane': 'Australia/Brisbane',
-      'ae': 'Asia/Dubai', 'dubai': 'Asia/Dubai', 'uae': 'Asia/Dubai',
+      'ae': 'Asia/Dubai', 'dubai': 'Asia/Dubai', 'uae': 'Asia/Dubai', 'abu dhabi': 'Asia/Dubai',
+      'kw': 'Asia/Kuwait', 'kuwait': 'Asia/Kuwait', 'salmiya': 'Asia/Kuwait', 'hawally': 'Asia/Kuwait', 'hawalli': 'Asia/Kuwait',
+      'qa': 'Asia/Qatar', 'qatar': 'Asia/Qatar', 'doha': 'Asia/Qatar',
+      'sa': 'Asia/Riyadh', 'saudi arabia': 'Asia/Riyadh', 'riyadh': 'Asia/Riyadh',
+      'sg': 'Asia/Singapore', 'singapore': 'Asia/Singapore',
+      'nz': 'Pacific/Auckland', 'new zealand': 'Pacific/Auckland', 'auckland': 'Pacific/Auckland',
+      'tr': 'Europe/Istanbul', 'turkey': 'Europe/Istanbul', 'istanbul': 'Europe/Istanbul',
+      'nl': 'Europe/Amsterdam', 'netherlands': 'Europe/Amsterdam', 'amsterdam': 'Europe/Amsterdam',
       'de': 'Europe/Berlin', 'germany': 'Europe/Berlin', 'berlin': 'Europe/Berlin', 'munich': 'Europe/Berlin',
       'ca': 'America/Toronto', 'toronto': 'America/Toronto', 'vancouver': 'America/Vancouver'
+    };
+
+    this.tzToCountry = {
+      'Europe/London': 'UK',
+      'Australia/Sydney': 'AU',
+      'Australia/Brisbane': 'AU',
+      'Asia/Dubai': 'AE',
+      'Asia/Kuwait': 'KW',
+      'Asia/Qatar': 'QA',
+      'Asia/Bahrain': 'BH',
+      'Asia/Riyadh': 'SA',
+      'Asia/Muscat': 'OM',
+      'Asia/Singapore': 'SG',
+      'Pacific/Auckland': 'NZ',
+      'Europe/Istanbul': 'TR',
+      'Europe/Amsterdam': 'NL',
+      'Europe/Berlin': 'DE',
+      'Europe/Paris': 'FR',
+      'America/Toronto': 'CA',
+      'America/Vancouver': 'CA'
     };
   }
 
@@ -60,6 +87,33 @@ class TimezoneService {
     }
     if (phone.startsWith('+971')) {
       return { timezone: 'Asia/Dubai', label: 'UAE (Gulf Standard)', country: 'AE', offsetHours: 4 };
+    }
+    if (phone.startsWith('+965')) {
+      return { timezone: 'Asia/Kuwait', label: 'Kuwait (AST)', country: 'KW', offsetHours: 3 };
+    }
+    if (phone.startsWith('+974')) {
+      return { timezone: 'Asia/Qatar', label: 'Qatar (AST)', country: 'QA', offsetHours: 3 };
+    }
+    if (phone.startsWith('+973')) {
+      return { timezone: 'Asia/Bahrain', label: 'Bahrain (AST)', country: 'BH', offsetHours: 3 };
+    }
+    if (phone.startsWith('+966')) {
+      return { timezone: 'Asia/Riyadh', label: 'Saudi Arabia (AST)', country: 'SA', offsetHours: 3 };
+    }
+    if (phone.startsWith('+968')) {
+      return { timezone: 'Asia/Muscat', label: 'Oman (GST)', country: 'OM', offsetHours: 4 };
+    }
+    if (phone.startsWith('+65')) {
+      return { timezone: 'Asia/Singapore', label: 'Singapore (SGT)', country: 'SG', offsetHours: 8 };
+    }
+    if (phone.startsWith('+64')) {
+      return { timezone: 'Pacific/Auckland', label: 'New Zealand (NZST)', country: 'NZ', offsetHours: 12 };
+    }
+    if (phone.startsWith('+90')) {
+      return { timezone: 'Europe/Istanbul', label: 'Turkey (TRT)', country: 'TR', offsetHours: 3 };
+    }
+    if (phone.startsWith('+31')) {
+      return { timezone: 'Europe/Amsterdam', label: 'Netherlands (CET)', country: 'NL', offsetHours: 1 };
     }
     if (phone.startsWith('+49')) {
       return { timezone: 'Europe/Berlin', label: 'Germany (CET)', country: 'DE', offsetHours: 2 };
@@ -95,7 +149,7 @@ class TimezoneService {
         return {
           timezone: tz,
           label: this.getTimezoneFriendlyName(tz),
-          country: tz.includes('London') ? 'UK' : tz.includes('Sydney') ? 'AU' : tz.includes('Dubai') ? 'AE' : 'US'
+          country: this.tzToCountry[tz] || 'US'
         };
       }
     }

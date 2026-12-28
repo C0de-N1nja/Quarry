@@ -1582,9 +1582,80 @@ class Lead {
   }
 
   /**
+   * Detects outbound self-echoes, deleted message placeholders, or system notices
+   * so they are never misclassified as incoming human WhatsApp replies.
+   */
+  static isSelfEchoOrSystemMessage(text, { fromMe = false, leadId = null, businessName = '' } = {}) {
+    if (fromMe === true || fromMe === 1 || fromMe === 'true') {
+      return { blocked: true, reason: 'from_me' };
+    }
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return { blocked: false, reason: null };
+
+    if (/^(?:you deleted this message|this message was deleted)$/i.test(clean)) {
+      return { blocked: true, reason: 'deleted_message' };
+    }
+
+    const SELF_ECHO_RE = new RegExp([
+      'your google profile in .+ has strong reviews',
+      'i saw you have [\\d.]+★? in .+ with no website linked on google',
+      'i was checking .+ listings and saw .+ doesn\'t have a website linked',
+      'i built a (?:simple|quick|working|live|clean) (?:preview|sample|site)',
+      'i put together a (?:quick|simple|cleaner|fresh) (?:preview|sample|website)',
+      'i made a (?:simple|quick) (?:sample|preview) (?:site|page)',
+      'i mocked up a (?:simpler|quick|improved)',
+      'okay if i (?:drop|send|share) the link',
+      'mind if i (?:send|share|drop) (?:over )?the link',
+      'worth sending the link over',
+      'here(?:\'s| is) the (?:sample|preview) (?:website|site|link) i (?:put together|made|built)',
+      'thanks for getting back to me! here is the',
+      'could you please forward this quick website preview',
+      'closing the sample site for',
+      'taking down the sample site',
+      'site-preview\\.vercel\\.app'
+    ].join('|'), 'i');
+
+    if (SELF_ECHO_RE.test(clean)) {
+      return { blocked: true, reason: 'pitch_echo' };
+    }
+
+    if (leadId) {
+      try {
+        const norm = clean.toLowerCase().slice(0, 60);
+        if (norm.length >= 25) {
+          const outgoingRows = db.prepare(`
+            SELECT details FROM lead_activities
+            WHERE lead_id = ? AND type = 'outreach' AND channel = 'whatsapp' AND details IS NOT NULL
+            ORDER BY id DESC LIMIT 10
+          `).all(leadId);
+          for (const row of outgoingRows) {
+            const outNorm = String(row.details || '').replace(/\s+/g, ' ').trim().toLowerCase();
+            if (outNorm.length >= 25 && (outNorm.includes(norm.slice(0, 35)) || norm.includes(outNorm.slice(0, 35)))) {
+              return { blocked: true, reason: 'matched_outgoing_activity' };
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Also guard if the snippet starts with "Hi <BusinessName>, your Google profile" or "Hey <BusinessName>, I saw"
+    if (businessName) {
+      const shortBiz = String(businessName).split(/\s*[|\-:(]/)[0].trim();
+      if (shortBiz.length >= 4) {
+        const escaped = shortBiz.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`^(?:hi|hey|hello)(?:\\s+there)?\\s+${escaped}[,!]\\s+(?:your google profile|i (?:saw|came across|checked|looked at|made|built|put together|was checking))`, 'i').test(clean)) {
+          return { blocked: true, reason: 'business_name_pitch_echo' };
+        }
+      }
+    }
+
+    return { blocked: false, reason: null };
+  }
+
+  /**
    * Real-time WhatsApp passive sync event (outgoing send or incoming reply) with 2-min deduplication.
    */
-  static recordWhatsAppSyncEvent(id, { direction = 'outgoing', text = '', replyType = 'human', followUpDays = 3, autoMarkReplied = true, chatAlias = '' } = {}) {
+  static recordWhatsAppSyncEvent(id, { direction = 'outgoing', text = '', replyType = 'human', fromMe = false, followUpDays = 3, autoMarkReplied = true, chatAlias = '' } = {}) {
     const lead = this.findById(id);
     if (!lead) return null;
 
@@ -1596,6 +1667,24 @@ class Lead {
 
     const snippet = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 180);
     const dedupeType = direction === 'incoming' ? 'reply' : 'outreach';
+
+    // Guard against outbound/self-echoed messages or deleted placeholders being saved as incoming replies
+    if (direction === 'incoming') {
+      const echoCheck = this.isSelfEchoOrSystemMessage(snippet, {
+        fromMe,
+        leadId: id,
+        businessName: lead.business_name
+      });
+      if (echoCheck.blocked) {
+        return {
+          deduplicated: true,
+          ignoredEcho: true,
+          reason: echoCheck.reason,
+          lead: this.findById(id),
+          activities: this.getActivities(id)
+        };
+      }
+    }
 
     // Check 2-minute deduplication window so the same WhatsApp bubble is never double-logged
     const recent = db.prepare(`
@@ -1646,7 +1735,7 @@ class Lead {
     }
 
     // Incoming WhatsApp message: filter out Meta AI notices and away/greeting auto-messages
-    const isAutomatedNotice = /ai from meta|end-to-end encrypted|messages and calls are|thank you for (contacting|reaching out|messaging)|we will (get back|reply|respond) (to you )?as soon|currently away|out of office|auto[- ]?reply|automated message|outside (of )?(our )?business hours|please leave a message/i.test(snippet);
+    const isAutomatedNotice = /ai from meta|end-to-end encrypted|messages and calls are|thank you for (contacting|reaching out|messaging)|we will (get back|reply|respond) (to you )?as soon|currently away|out of office|auto[- ]?reply|automated message|outside (of )?(our )?business hours|please leave a message|you deleted this message|this message was deleted|chatting with .+ai assistant/i.test(snippet);
     const effectiveReplyType = (replyType === 'human' && !isAutomatedNotice) ? 'human' : 'auto';
 
     if (effectiveReplyType === 'human' && autoMarkReplied && lead.status !== 'won' && lead.status !== 'replied') {

@@ -150,10 +150,13 @@ export function BusinessProfileScreen({
     ? (business.website.startsWith('http') ? business.website : `https://${business.website}`)
     : null;
 
-  const previewPlaceholder = business.preview_url || '[Click Generate link above to insert unique preview URL]';
+  const hasStrongRating = Number(business.rating) >= 4.0;
+  const businessCity = business.city || 'your area';
   const defaultPitch = hasNoWeb
-    ? `Hey ${business.business_name} team, I noticed you have ${business.rating}★ in ${business.city || 'your area'} but no official website on Google, so local customers searching online are going straight to your competitors every week. I already built a working preview for you here: ${previewPlaceholder} - I can help you launch it if you want.`
-    : `Hey ${business.business_name} team, I noticed your website in ${business.city || 'your area'} is missing fast mobile conversion triggers, which means ready-to-book visitors are bouncing to competitors every month. I put together a faster preview for you here: ${previewPlaceholder} - I can help you fix that if you want.`;
+    ? (hasStrongRating
+      ? `Hi ${business.business_name}, I saw your ${Number(business.rating).toFixed(1)}★ listing in ${businessCity} has no website linked on Google yet. I made a simple sample site so people on phones can call or book easily. Okay if I send the link here?`
+      : `Hi ${business.business_name}, I came across your business in ${businessCity} and noticed there is no website linked on Google yet. I made a simple sample site for you. Okay if I send the link here?`)
+    : `Hi ${business.business_name}, I looked at your site in ${businessCity} on my phone and made a simpler sample page so customers can call or request a booking more easily. Okay if I share the link?`;
 
   const [pitchDraft, setPitchDraft] = useState(defaultPitch);
 

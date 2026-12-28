@@ -45,6 +45,31 @@ const BUILTIN_TEMPLATES = [
   }
 ];
 
+const BOT_SCANNER_UA_PATTERN = /googleimageproxy|facebookexternalhit|facebot|slackbot|whatsapp|outlook|bytespider|headlesschrome|python-requests|curl|wget|phantomjs|puppeteer|playwright|safelinks|barracuda|mimecast|proofpoint|microsoft office|linkpreview|embedly|bingpreview|skypeuripreview|go-http-client|axios|node-fetch|undici|twitterbot|linkedinbot|discordbot|telegrambot|googlebot|bingbot|applebot|crawler|spider|preview/i;
+
+function isScannerUserAgent(ua) {
+  const s = String(ua || '').trim();
+  if (!s) return true;
+  return BOT_SCANNER_UA_PATTERN.test(s);
+}
+
+function detectBurstOpenMinutes(items, threshold = 3) {
+  const counts = new Map();
+  for (const item of (items || [])) {
+    const ts = String(item?.lastOpenedAt || '');
+    if (ts.length < 16) continue;
+    const minuteKey = ts.slice(0, 16);
+    const idKey = String(item?.id || item?.businessId || item?.notionPageId || '');
+    if (!counts.has(minuteKey)) counts.set(minuteKey, new Set());
+    counts.get(minuteKey).add(idKey || Math.random());
+  }
+  const burstMinutes = new Set();
+  for (const [minuteKey, ids] of counts.entries()) {
+    if (ids.size >= threshold) burstMinutes.add(minuteKey);
+  }
+  return burstMinutes;
+}
+
 class NotionService {
   constructor() {
     this._dbIdCache = new Map();
@@ -871,7 +896,8 @@ class NotionService {
     });
 
     const updates = [];
-    const findLeadStmt = db.prepare('SELECT id, reviews_count FROM leads WHERE notion_page_id = ? OR business_id = ? LIMIT 1');
+    let burstSkippedCount = 0;
+    const findLeadStmt = db.prepare('SELECT id, reviews_count, preview_opens FROM leads WHERE notion_page_id = ? OR business_id = ? LIMIT 1');
     const updateStmt = db.prepare(`
       UPDATE leads
       SET preview_opens = ?, last_opened_at = COALESCE(?, last_opened_at)
@@ -883,11 +909,17 @@ class NotionService {
       WHERE notion_page_id = ? OR business_id = ?
     `);
 
-    for (const page of (res.results || [])) {
+    const candidateItems = (res.results || []).map((page) => {
       const props = page.properties || {};
       const opens = Number(props[opensCol]?.number) || 0;
       const lastOpenedAt = lastOpenedCol ? (props[lastOpenedCol]?.date?.start || null) : null;
       const bid = bidCol ? this.extractPlainText(props[bidCol]?.rich_text) : null;
+      return { page, opens, lastOpenedAt, bid, notionPageId: page.id, businessId: bid };
+    });
+    const burstMinutes = detectBurstOpenMinutes(candidateItems, 3);
+
+    for (const item of candidateItems) {
+      const { page, opens, lastOpenedAt, bid } = item;
 
       // Self-heal legacy rows where old tracking mistakenly copied/incremented Reviews into Preview Opens
       const localLead = findLeadStmt.get(page.id, bid || '');
@@ -903,6 +935,14 @@ class NotionService {
           });
           resetStmt.run(page.id, bid || '');
         } catch {}
+        continue;
+      }
+
+      // Skip new opens that arrive in a same-minute link-scanner burst (>= 3 unrelated leads/min)
+      const minuteKey = lastOpenedAt && lastOpenedAt.length >= 16 ? lastOpenedAt.slice(0, 16) : null;
+      const prevOpens = Number(localLead?.preview_opens) || 0;
+      if (minuteKey && burstMinutes.has(minuteKey) && opens > prevOpens) {
+        burstSkippedCount++;
         continue;
       }
 
@@ -925,10 +965,14 @@ class NotionService {
       configured: true,
       synced: true,
       updatedCount: updates.length,
+      burstSkippedCount,
       hotCount,
       updates
     };
   }
 }
 
-module.exports = new NotionService();
+const notionService = new NotionService();
+notionService.isScannerUserAgent = isScannerUserAgent;
+notionService.detectBurstOpenMinutes = detectBurstOpenMinutes;
+module.exports = notionService;

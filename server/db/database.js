@@ -298,119 +298,86 @@ if (countTemplates.count === 0) {
 
   const defaultTemplates = [
     {
-      name: 'Mobile Speed & Conversion Leak',
+      name: 'Mobile Phone Experience (Simple)',
       angle: 'speed_mobile',
-      subject_template: 'Quick question regarding {{business_name}}\'s mobile site speed',
+      subject_template: 'mobile idea for {{business_name}}',
       body_template: `Hi {{first_name}},
 
-I was looking at {{business_name}}'s site while researching local companies in {{city}} and ran a quick benchmark test on your page.
+I came across {{business_name}} in {{city}} and checked your site on my phone. It takes a bit longer than usual to open and get to the phone button.
 
-I noticed your website currently takes {{load_time_sec}} seconds to fully load on mobile devices{{flaw_bullet_1}}. 
+I put together a simpler sample page for {{business_name}} so people on phones can call or request a booking in one tap.
 
-Google's data shows that over 53% of mobile visitors bounce if a site takes more than 3 seconds to render. For a business like {{business_name}}, that often means losing potential clients directly to local competitors before they even see your phone number or contact form.
-
-I put together a quick 90-second video walkthrough showing the exact 3 bottlenecks slowing down the site and how to fix them (no pitch, just direct steps).
-
-Would you be open to me sending that video over to you?
-
-Best regards,
-{{my_name}}
-Node.js & Web Performance Engineer
-{{my_portfolio}}`,
-      is_default: 1
-    },
-    {
-      name: 'Missing Automated Booking / Lead Leak',
-      angle: 'booking_leak',
-      subject_template: 'Automating instant appointment bookings for {{business_name}}',
-      body_template: `Hi {{first_name}},
-
-Hope your week is going well.
-
-I was checking out {{website}} and noticed that while your services look stellar, your site currently relies on {{flaw_summary}}.
-
-When high-intent clients search for {{category}} after hours or from their phones, having to fill out a static form or wait for business hours to call results in substantial drop-off. Most users prefer an instant self-service booking slot that syncs directly with calendar and SMS confirmations.
-
-We recently built an automated booking and lead-confirmation pipeline for a similar service business that increased their weekly scheduled consultations by 35% without adding manual office work.
-
-Would you be open to a 3-minute video showing how this could work directly on {{business_name}}'s current website?
+Okay if I send the link over?
 
 Best,
-{{my_name}}
-Backend & Automation Developer
-{{my_portfolio}}`,
+{{my_name}}`,
       is_default: 1
     },
     {
-      name: 'Tech Modernization & API Integration',
+      name: 'Easier Appointment Requests',
+      angle: 'booking_leak',
+      subject_template: 'quick booking idea for {{business_name}}',
+      body_template: `Hi {{first_name}},
+
+I came across {{business_name}} in {{city}} and noticed it takes a few extra steps for new customers to request an appointment on their phone.
+
+I built a clean sample page that puts your phone button and simple request form right up front so nobody gives up and calls someone else.
+
+Worth sending the link over?
+
+Best,
+{{my_name}}`,
+      is_default: 1
+    },
+    {
+      name: 'Refreshed Mobile Website',
       angle: 'tech_modernize',
-      subject_template: 'Modernizing {{business_name}}\'s backend & web stack ({{tech_stack}})',
+      subject_template: 'quick page idea for {{business_name}}',
       body_template: `Hi {{first_name}},
 
-I came across {{business_name}} and took a look under the hood at your digital infrastructure (noticed you're currently using {{tech_stack}}).
+I looked up {{business_name}} in {{city}} on my phone and noticed the page feels a little harder to read than it needs to be.
 
-I noticed a couple of technical friction points that might be affecting your search rankings and conversion:
-{{flaw_bullet_1}}
-{{flaw_bullet_2}}
+I put together a fresh sample page for {{business_name}} so you can see how a cleaner mobile layout looks. Your current website stays untouched unless you decide you want to use it.
 
-I specialize in building high-performance Node.js backends, custom API automations, and modernizing legacy setups so pages render in under 800ms while automating repetitive client intake tasks.
+Okay if I share the link?
 
-Would it be helpful if I sent over a short 2-page technical audit report outlining what we can streamline for {{business_name}}?
-
-Regards,
-{{my_name}}
-Node.js Backend & API Specialist
-{{my_portfolio}}`,
+Best,
+{{my_name}}`,
       is_default: 1
     },
     {
-      name: 'Direct & Value-First Quick Fix',
+      name: 'Simple Two-Thing Website Fix',
       angle: 'direct_audit',
-      subject_template: 'Found 2 small technical fixes on {{website}}',
+      subject_template: '2 quick ideas for {{business_name}}',
       body_template: `Hi {{first_name}},
 
-I'll keep this brief. While browsing {{business_name}} today, I noticed 2 minor technical issues that could be hurting your client inquiries:
+I will keep this short. While looking up {{business_name}} in {{city}} on my phone, I noticed two simple things that could be making it harder for customers to reach you:
 
 1. {{flaw_bullet_1}}
 2. {{flaw_bullet_2}}
 
-Both can be resolved relatively quickly. I already jotted down the exact code and configuration steps required to fix them.
+I jotted down plain-English notes on how to clean those up, with no cost or pressure at all.
 
-Happy to send the breakdown right over if you'd like to take a look or hand it to your technical team, no cost or obligation at all.
+Would you like me to send them over?
 
-Would that be helpful?
-
-Cheers,
-{{my_name}}
-{{my_portfolio}}`,
+Best,
+{{my_name}}`,
       is_default: 1
     },
     {
-      name: 'Pre-Built Website Mockup Pitch (No Website / Modernization)',
+      name: 'Sample Website Idea (Permission First)',
       angle: 'mockup_pitch',
-      subject_template: 'Built a quick modern preview site for {{business_name}}',
+      subject_template: 'quick page idea for {{business_name}}',
       body_template: `Hi {{first_name}},
 
-I came across {{business_name}} while reviewing top-rated {{category}} providers in {{city}}. With {{rating}} stars and {{reviews_count}} verified reviews, your local reputation is stellar.
+I came across {{business_name}} in {{city}} and put together a simple sample website so people on phones can call, check your services, and request a booking in one tap.
 
-I noticed you don't currently have a dedicated mobile website (or your current site isn't capturing instant mobile inquiries). Most mobile searchers bounce if they cannot get an immediate price estimate or book directly.
+If you like the look, I can swap in your real photos and hours and put it live for you. Nothing touches your current page unless you want it to.
 
-To show you what's possible, I put together a working modern prototype site for {{business_name}} featuring:
-- Instant interactive quote estimator
-- One-click click-to-call & WhatsApp routing
-- Prominently showcasing your {{reviews_count}} reviews and credibility
+Okay if I send the link over?
 
-You can view the live prototype here:
-{{mockup_url}}
-
-No strings attached or cost whatsoever: I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
-
-If you'd like me to transfer the code or hook it up to your domain, let me know!
-
-Best regards,
-{{my_name}}
-Node.js & Web Performance Engineer
-{{my_portfolio}}`,
+Best,
+{{my_name}}`,
       is_default: 1
     }
   ];
@@ -426,31 +393,19 @@ Node.js & Web Performance Engineer
       INSERT INTO templates (name, angle, subject_template, body_template, is_default)
       VALUES (?, ?, ?, ?, 1)
     `).run(
-      'Pre-Built Website Mockup Pitch (No Website / Modernization)',
+      'Sample Website Idea (Permission First)',
       'mockup_pitch',
-      'Built a quick modern preview site for {{business_name}}',
+      'quick page idea for {{business_name}}',
       `Hi {{first_name}},
 
-I came across {{business_name}} while reviewing top-rated {{category}} providers in {{city}}. With {{rating}} stars and {{reviews_count}} verified reviews, your local reputation is stellar.
+I came across {{business_name}} in {{city}} and put together a simple sample website so people on phones can call, check your services, and request a booking in one tap.
 
-I noticed you don't currently have a dedicated mobile website (or your current site isn't capturing instant mobile inquiries). Most mobile searchers bounce if they cannot get an immediate price estimate or book directly.
+If you like the look, I can swap in your real photos and hours and put it live for you. Nothing touches your current page unless you want it to.
 
-To show you what's possible, I put together a working modern prototype site for {{business_name}} featuring:
-- Instant interactive quote estimator
-- One-click click-to-call & WhatsApp routing
-- Prominently showcasing your {{reviews_count}} reviews and credibility
+Okay if I send the link over?
 
-You can view the live prototype here:
-{{mockup_url}}
-
-No strings attached or cost whatsoever: I just wanted to show you what an ultra-fast, modern web presence could look like for {{business_name}}.
-
-If you'd like me to transfer the code or hook it up to your domain, let me know!
-
-Best regards,
-{{my_name}}
-Node.js & Web Performance Engineer
-{{my_portfolio}}`
+Best,
+{{my_name}}`
     );
   }
 
@@ -461,30 +416,22 @@ Node.js & Web Performance Engineer
       INSERT INTO templates (name, angle, subject_template, body_template, is_default)
       VALUES (?, ?, ?, ?, 1)
     `).run(
-      'Broken Form & Security Header Leak Pitch',
+      'Contact Form & Browser Warning Fix',
       'security_form_leak',
-      'Found 2 security & lead-leak issues on {{website}}\'s contact form',
+      'quick note on {{business_name}} contact page',
       `Hi {{first_name}},
 
-I came across {{business_name}} and ran a quick technical security & lead-capture diagnostic on {{website}}.
+I checked {{business_name}} in {{city}} on my phone and noticed a couple of small issues that can make customers hesitate before sending a message:
 
-I noticed a couple of items under the hood that are likely hurting your search ranking and leaking inbound inquiries:
 1. {{flaw_bullet_1}}
 2. {{flaw_bullet_2}}
 
-Additionally, your site currently lacks instant SMS/email lead auto-responders. Studies show that responding to an inbound customer request within 5 minutes increases lead qualification by 391%, whereas waiting even 30 minutes drops conversions dramatically.
+I put together a clean sample page showing an easy-to-use contact form and phone button that works smoothly on any phone.
 
-I generated a 1-page executive technical scorecard for {{business_name}} showing the exact bottlenecks and code fixes:
-{{report_url}}
+Okay if I send the link over?
 
-I specialize in building high-performance Node.js backends, custom API automations, and modernizing legacy setups.
-
-Would it be helpful if I walked you through the recommended fixes?
-
-Best regards,
-{{my_name}}
-Node.js & Web Performance Engineer
-{{my_portfolio}}`
+Best,
+{{my_name}}`
     );
   }
 }
@@ -523,25 +470,19 @@ if (!checkNoWeb) {
     INSERT INTO templates (name, angle, subject_template, body_template, is_default)
     VALUES (?, ?, ?, ?, ?)
   `).run(
-    'No-Website Niche Showcase Pitch',
+    'No-Website Sample Page Pitch',
     'no_website_showcase',
-    `{Quick question regarding {{business_name}}'s online quotes in {{city}}|Question for {{first_name}} about {{business_name}}|{{business_name}} - {{city}} clients & website question}`,
-    `{Hi|Hello} {{first_name}},
+    `quick page idea for {{business_name}}`,
+    `Hi {{first_name}},
 
-{I was looking up|I came across} top-rated {{category}} services in {{city}} and noticed {{business_name}} has an impressive {{rating}} star rating across {{reviews_count}} reviews on Google.
+I came across {{business_name}} in {{city}} on Google and noticed there is no website linked on your profile yet.
 
-However, {when homeowners and clients search for your services|when local clients search for you online}, there is no official website where they can view your previous work or request an instant quote online. Most customers in {{city}} who can't book or get a quick price estimate online end up clicking the next local contractor on Google.
+I put together a simple sample site for {{business_name}} so people on phones can call or request a booking in one tap. I can add your real photos and hours and put it live for you if you like how it looks.
 
-We recently built a high-converting, mobile-first prototype specifically for {{category}} companies:
-{{showcase_url}}
+Okay if I send the link over?
 
-We can customize this exact layout with your branding, phone number, and service areas, and have it live in under 48 hours.
-
-Would you be open to a quick 5-minute preview this week?
-
-{Best regards|Thanks},
-{{my_name}}
-{{my_portfolio}}`,
+Best,
+{{my_name}}`,
     1
   );
 }
