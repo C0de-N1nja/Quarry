@@ -27,6 +27,7 @@ const Contact = require('../models/Contact');
 const phoneService = require('./phone-service');
 const stealthService = require('./stealth-service');
 const jevService = require('./jev-service');
+const crawleeContactService = require('./crawlee-contact-service');
 const db = require('../db/database');
 
 const BLOCKED_EMAIL_DOMAINS = [
@@ -1736,6 +1737,7 @@ class OsintService {
     }
 
     // Step 3.5: Direct Scrapling crawl on /, /contact, /contact-us, /about for verified websites
+    let siteOwnerName = null;
     const targetSiteForCrawl = verifiedWebsiteUrl || evidence.website_found;
     if (targetSiteForCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
       safeOnStep('enriching_contacts', 'Crawling website /contact & /about pages for emails...');
@@ -1751,6 +1753,39 @@ class OsintService {
           socialProfiles.whatsapp = siteContacts.whatsapp;
         }
       } catch {}
+
+      // Step 3.6: Crawlee CheerioCrawler fallback when basic crawl misses email or owner
+      if ((collectedEmails.size === 0 || !siteOwnerName) && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
+        try {
+          const crawleeRes = await crawleeContactService.crawlContacts(targetSiteForCrawl);
+          if (crawleeRes && crawleeRes.ok) {
+            for (const em of crawleeRes.emails || []) {
+              collectedEmails.add(em);
+              if (!emailSources[em] && crawleeRes.emailSources?.[em]) {
+                emailSources[em] = crawleeRes.emailSources[em];
+              }
+            }
+            for (const ph of crawleeRes.phones || []) {
+              collectedPhones.add(ph);
+            }
+            if (crawleeRes.ownerName && !siteOwnerName) {
+              siteOwnerName = crawleeRes.ownerName;
+              evidence.owner_source = crawleeRes.ownerSource || 'crawlee';
+            }
+            if (crawleeRes.socials) {
+              for (const k of ['instagram', 'facebook', 'linkedin']) {
+                if (crawleeRes.socials[k] && !socialProfiles[k]) {
+                  socialProfiles[k] = crawleeRes.socials[k];
+                }
+              }
+            }
+            if (crawleeRes.copyrightYear) {
+              evidence.copyright_year = crawleeRes.copyrightYear;
+              evidence.outdated_copyright = Boolean(crawleeRes.isOutdatedCopyright);
+            }
+          }
+        } catch {}
+      }
     }
 
     // Step 4: Contact Enrichment with parallel MX verification & priority ranking
@@ -1820,7 +1855,7 @@ class OsintService {
       holeheResults = await this.checkHolehe(primaryEmail);
     }
 
-    // Derive contact name from email if decision maker / personal
+    // Derive contact name from email if decision maker / personal, else fallback to crawled owner name
     let contactName = null;
     if (primaryEmail && emailType === 'decision_maker') {
       const local = primaryEmail.split('@')[0];
@@ -1828,6 +1863,9 @@ class OsintService {
       if (parts.length >= 1 && parts.length <= 2) {
         contactName = parts.map(p => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
       }
+    }
+    if (!contactName && siteOwnerName) {
+      contactName = siteOwnerName;
     }
 
     // Gravatar Profile & Avatar Identity Resolution:

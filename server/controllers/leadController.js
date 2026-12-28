@@ -594,7 +594,8 @@ class LeadController {
       }
 
       const websiteAuditService = require('../services/website-audit-service');
-      const audit = await websiteAuditService.auditWebsite(targetUrl, id);
+      const useLighthouse = req.body?.useLighthouse === true;
+      const audit = await websiteAuditService.auditWebsite(targetUrl, id, { useLighthouse });
       const updatedLead = Lead.findById(id);
 
       res.json({

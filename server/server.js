@@ -48,6 +48,23 @@ app.use('/api/campaigns', campaignsRouter);
 app.use('/api/events', eventsRouter);
 app.use('/api/geo', geoRouter);
 
+// Optional on-demand Lighthouse audit endpoint (keeps batch audits fast and RAM-safe)
+app.post('/api/audit/lighthouse', async (req, res) => {
+  const targetUrl = req.body?.url;
+  if (!targetUrl || typeof targetUrl !== 'string') {
+    return res.status(400).json({ ok: false, reason: 'Target url is required' });
+  }
+  try {
+    const lighthouseAuditService = require('./services/lighthouse-audit-service');
+    const result = await lighthouseAuditService.runLighthouse(targetUrl, {
+      timeoutMs: req.body?.timeoutMs
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ ok: false, reason: err.message || 'Lighthouse audit failed' });
+  }
+});
+
 // Root health endpoint
 app.get('/api/health', (req, res) => {
   res.json({

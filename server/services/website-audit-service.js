@@ -4,6 +4,7 @@ const fs = require('fs');
 const WebsiteAudit = require('../models/WebsiteAudit');
 const Lead = require('../models/Lead');
 const { extractSocialProfilesFromCheerio } = require('./social-domains');
+const lighthouseAuditService = require('./lighthouse-audit-service');
 
 let pa11y = null;
 try {
@@ -364,6 +365,13 @@ ${senderName}`
       pitch_draft: pitchDraft,
       audited_at: new Date().toISOString()
     };
+
+    // Optional on-demand Lighthouse audit (disabled by default for fast bulk scans)
+    if (options.useLighthouse === true) {
+      auditData.lighthouse = await lighthouseAuditService.runLighthouse(clean, {
+        timeoutMs: options.lighthouseTimeoutMs
+      });
+    }
 
     // Save to SQLite
     if (leadId) {
