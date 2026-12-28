@@ -70,12 +70,13 @@ import {
   Shuffle,
   MessageSquare,
   Award,
-  AlertTriangle
+  AlertTriangle,
+  MoreHorizontal
 } from 'lucide-react';
 
 const CHANNELS = [
   { id: 'whatsapp', label: 'WhatsApp' },
-  { id: 'email', label: 'Email (SMTP)' },
+  { id: 'email', label: 'Email' },
   { id: 'instagram', label: 'Instagram' },
   { id: 'facebook', label: 'Facebook' },
   { id: 'linkedin', label: 'LinkedIn' }
@@ -311,6 +312,10 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
   const [showMissingSocial, setShowMissingSocial] = useState(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const moreFiltersRef = useRef<HTMLDivElement>(null);
+  const [moreChannelsOpen, setMoreChannelsOpen] = useState(false);
+  const moreChannelsRef = useRef<HTMLDivElement>(null);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const actionsMenuRef = useRef<HTMLDivElement>(null);
   const [queueSearch, setQueueSearch] = useState('');
   const [selectedEmailIds, setSelectedEmailIds] = useState<Set<string | number>>(new Set());
   const [isBulkModalOpen, setIsBulkModalOpen] = useState(false);
@@ -339,15 +344,32 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
   }, [filterPreset, isFollowUpsMode]);
 
   useEffect(() => {
-    if (!moreFiltersOpen) return;
+    if (!moreFiltersOpen && !moreChannelsOpen && !actionsMenuOpen) return;
     const onOutside = (e: MouseEvent) => {
-      if (moreFiltersRef.current && !moreFiltersRef.current.contains(e.target as Node)) {
+      if (moreFiltersOpen && moreFiltersRef.current && !moreFiltersRef.current.contains(e.target as Node)) {
         setMoreFiltersOpen(false);
+      }
+      if (moreChannelsOpen && moreChannelsRef.current && !moreChannelsRef.current.contains(e.target as Node)) {
+        setMoreChannelsOpen(false);
+      }
+      if (actionsMenuOpen && actionsMenuRef.current && !actionsMenuRef.current.contains(e.target as Node)) {
+        setActionsMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreFiltersOpen(false);
+        setMoreChannelsOpen(false);
+        setActionsMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [moreFiltersOpen]);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreFiltersOpen, moreChannelsOpen, actionsMenuOpen]);
   const [touchStep, setTouchStep] = useState<'initial' | 'send_link' | 'followup' | 'followup_3' | 'opened'>('initial');
   const [tone, setTone] = useState<'elevator' | 'template' | 'short' | 'problem' | 'friendly'>('elevator');
   const [autoOpenOnApprove, setAutoOpenOnApprove] = useState(false);
@@ -1570,26 +1592,70 @@ const buildProblemSummary = (lead: any) => {
           )}
         </div>
       </div>
-      {/* Channel Tabs + Bulk Actions */}
+      {/* Channel Tabs + Calm Primary Action + Overflow Menu */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div data-tour="outreach-channels" className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {CHANNELS.map(ch => {
-              const count = isFollowUpsMode ? channelDueCounts[ch.id] : channelContactCounts[ch.id];
-              const showCount = isFollowUpsMode ? count > 0 : baseQueueLeads.length > 0;
-              return (
-                <Button
-                  key={ch.id}
-                  variant={channel === ch.id ? 'default' : 'secondary'}
-                  size="sm"
-                  onClick={() => setChannel(ch.id)}
-                  className="text-xs"
-                >
-                  {ch.label}{showCount ? ` (${count})` : ''}
-                </Button>
-              );
-            })}
-          </div>
+          {(() => {
+            const getCount = (id: ChannelId) => (isFollowUpsMode ? channelDueCounts[id] : channelContactCounts[id]);
+            const visibleChannels = CHANNELS.filter(ch => ch.id === channel || getCount(ch.id) > 0);
+            const hiddenChannels = CHANNELS.filter(ch => ch.id !== channel && getCount(ch.id) === 0);
+            return (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {visibleChannels.map(ch => {
+                  const count = getCount(ch.id);
+                  const showCount = isFollowUpsMode ? count > 0 : baseQueueLeads.length > 0;
+                  return (
+                    <Button
+                      key={ch.id}
+                      variant={channel === ch.id ? 'default' : 'secondary'}
+                      size="sm"
+                      onClick={() => setChannel(ch.id)}
+                      className="text-xs"
+                    >
+                      {ch.label}{showCount ? ` (${count})` : ''}
+                    </Button>
+                  );
+                })}
+                {hiddenChannels.length > 0 && (
+                  <div className="relative" ref={moreChannelsRef}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setMoreChannelsOpen(v => !v)}
+                      aria-expanded={moreChannelsOpen}
+                      aria-haspopup="menu"
+                      className="text-xs gap-1 text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+                    >
+                      <span>More channels</span>
+                      <ChevronDown className={cn('w-3 h-3 transition-transform', moreChannelsOpen && 'rotate-180')} />
+                    </Button>
+                    {moreChannelsOpen && (
+                      <div
+                        role="menu"
+                        className="absolute left-0 top-full mt-1.5 w-44 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.12)] z-50"
+                      >
+                        {hiddenChannels.map(ch => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setChannel(ch.id);
+                              setMoreChannelsOpen(false);
+                            }}
+                            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                          >
+                            <span>{ch.label}</span>
+                            <span className="text-[10.5px] font-mono tabular-nums text-[var(--q-muted)]">0</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           {!isFollowUpsMode && (
             <div
               className="inline-flex items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5"
@@ -1622,16 +1688,81 @@ const buildProblemSummary = (lead: any) => {
         </div>
 
         <div data-tour="outreach-primary-actions" className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={isSyncing || queueLeads.length === 0}
-            onClick={handleSyncAll}
-            className="text-xs font-semibold"
-          >
-            {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudUpload className="w-3.5 h-3.5" />}
-            <span>Sync Previews ({queueLeads.length})</span>
-          </Button>
+          <div className="relative" ref={actionsMenuRef}>
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => setActionsMenuOpen(v => !v)}
+              aria-label="More outreach actions"
+              aria-expanded={actionsMenuOpen}
+              aria-haspopup="menu"
+              className="h-8 w-8 text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </Button>
+            {actionsMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-52 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.12)] z-50"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isSyncing || queueLeads.length === 0}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    handleSyncAll();
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] disabled:opacity-45 disabled:pointer-events-none cursor-pointer"
+                >
+                  {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--q-muted)]" /> : <CloudUpload className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
+                  <span>Create sample sites ({queueLeads.length})</span>
+                </button>
+                {onEditTemplates && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onEditTemplates();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                  >
+                    <FileEdit className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                    <span>Edit template</span>
+                  </button>
+                )}
+                {activeLead && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      updateLeadStage(activeLead.id, isClientLead(activeLead) ? 'replied' : 'won');
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                  >
+                    <Award className={cn('w-3.5 h-3.5', isClientLead(activeLead) ? 'text-[var(--q-ok)]' : 'text-[var(--q-muted)]')} />
+                    <span>{isClientLead(activeLead) ? 'Unmark Client' : 'Mark Client'}</span>
+                  </button>
+                )}
+                {activeLead && onInspect && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setActionsMenuOpen(false);
+                      onInspect(activeLead);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                    <span>View details</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
 
           {channel === 'email' && (
             <Button
@@ -1645,9 +1776,9 @@ const buildProblemSummary = (lead: any) => {
                 {bulkEmailState?.active
                   ? `Sending ${bulkEmailState.sentCount}/${bulkEmailState.total}...`
                   : selectedEmailLeads.length > 0
-                    ? `Bulk Send (${selectedEmailLeads.length} selected)`
+                    ? `Send (${selectedEmailLeads.length} selected)`
                     : smtpReady
-                      ? (isFollowUpsMode ? `Bulk Follow-Up (${eligibleEmailIds.length})` : 'Bulk Send Email')
+                      ? (isFollowUpsMode ? `Send Follow-Ups (${eligibleEmailIds.length})` : 'Send Emails')
                       : 'Preview Bulk Email'}
               </span>
             </Button>
@@ -2173,39 +2304,11 @@ const buildProblemSummary = (lead: any) => {
                     <MessageSquare className="w-3 h-3" />
                     <span>Replied</span>
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => updateLeadStage(activeLead.id, isClientLead(activeLead) ? 'replied' : 'won')}
-                    title={isClientLead(activeLead) ? 'Marked as Paying Client' : 'Mark this business as a Won Client'}
-                    className={cn(
-                      isClientLead(activeLead) && 'bg-[var(--q-ok-soft)] text-[var(--q-ok)] border-[var(--q-ok-border)]'
-                    )}
-                  >
-                    <Award className="w-3 h-3" />
-                    <span>{isClientLead(activeLead) ? 'Client' : 'Mark Client'}</span>
-                  </Button>
-                  {onInspect && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => onInspect(activeLead)}
-                      title="Open full business profile, socials, notes, and gaps"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>View details</span>
-                    </Button>
-                  )}
-                  {onEditTemplates && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={onEditTemplates}
-                      title="Edit default message templates in Preview pages"
-                    >
-                      <FileEdit className="w-3 h-3" />
-                      <span>Edit template</span>
-                    </Button>
+                  {isClientLead(activeLead) && (
+                    <Badge variant="success" className="text-[10.5px] font-medium px-2 py-0.5 inline-flex items-center gap-1">
+                      <Award className="w-3 h-3" />
+                      <span>Client</span>
+                    </Badge>
                   )}
                   <Badge variant="default" className="ml-auto capitalize inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--q-body)]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)]" />

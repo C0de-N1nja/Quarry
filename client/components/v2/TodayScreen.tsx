@@ -307,7 +307,7 @@ export function TodayScreen({
           </Button>
           <Button variant="secondary" size="sm" onClick={onOpenSettings}>
             <Mail className="w-3.5 h-3.5" />
-            <span>{smtpConfigured ? 'SMTP Ready' : 'Setup SMTP'}</span>
+            <span>{smtpConfigured ? 'Email ready' : 'Connect email'}</span>
           </Button>
           {resendSnap?.resend && (
             <Button variant="secondary" size="sm" onClick={() => onOpenResultsTab('activity')}>
@@ -329,7 +329,7 @@ export function TodayScreen({
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {!readiness.smtp && (
-              <Button variant="secondary" size="xs" onClick={onOpenSettings}>Setup SMTP</Button>
+              <Button variant="secondary" size="xs" onClick={onOpenSettings}>Connect email</Button>
             )}
             {!readiness.senderName && (
               <Button variant="secondary" size="xs" onClick={onOpenSettings}>Set Sender Name</Button>
@@ -344,6 +344,73 @@ export function TodayScreen({
         </div>
       )}
 
+      {/* First-Run Welcome Card for brand-new workspaces (0 leads) */}
+      {leads.length === 0 ? (
+        <Card className="p-6 md:p-8 space-y-6">
+          <div className="space-y-1.5 max-w-xl">
+            <Badge variant="default" className="text-[10.5px] font-semibold px-2 py-0.5 inline-flex items-center gap-1.5">
+              <Sparkles className="w-3 h-3 text-[var(--q-accent)]" />
+              Welcome to Quarry
+            </Badge>
+            <h2 className="text-xl font-semibold tracking-tight text-[var(--q-ink)]">
+              Find your first leads in 3 simple steps
+            </h2>
+            <p className="text-xs text-[var(--q-muted)]">
+              Nothing sends automatically. Start with a small search, find verified emails, and send your first 5 personalized messages when you are ready.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {[
+              {
+                step: '1',
+                title: 'Pick a city & business type',
+                desc: 'Search local businesses like dentists, roofers, or cafes on the map.'
+              },
+              {
+                step: '2',
+                title: 'Find emails',
+                desc: 'Select a few results to verify real websites, emails, and contact links.'
+              },
+              {
+                step: '3',
+                title: 'Connect your email & send 5 messages',
+                desc: 'Add your sending email in Settings, review each draft, and hit Send.'
+              }
+            ].map(item => (
+              <div
+                key={item.step}
+                className="rounded-xl border border-[var(--q-border)] bg-[var(--q-surface)]/70 p-4 space-y-1.5"
+              >
+                <div className="w-6 h-6 rounded-full bg-[var(--q-card)] border border-[var(--q-border-strong)] flex items-center justify-center text-[11px] font-semibold font-mono text-[var(--q-ink)]">
+                  {item.step}
+                </div>
+                <div className="text-xs font-semibold text-[var(--q-ink)] pt-1">
+                  {item.title}
+                </div>
+                <p className="text-[11px] leading-relaxed text-[var(--q-muted)]">
+                  {item.desc}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button onClick={() => onOpenLeadsStep('discover')} className="px-4 font-semibold">
+              <Search className="w-3.5 h-3.5" />
+              <span>Find your first leads</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Button>
+            {!smtpConfigured && (
+              <Button variant="secondary" onClick={onOpenSettings}>
+                <Mail className="w-3.5 h-3.5" />
+                <span>Connect email</span>
+              </Button>
+            )}
+          </div>
+        </Card>
+      ) : (
+      <>
       {/* 3 PRIMARY METRIC / MISSION CARDS */}
       <div data-tour="today-missions" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className="flex flex-col justify-between">
@@ -359,7 +426,7 @@ export function TodayScreen({
               {repliedLeads.length}
             </div>
             <div className="text-[13px] font-semibold text-[var(--q-ink)] pt-0.5">
-              Replies waiting
+              Replies to answer
             </div>
             <CardDescription className="line-clamp-2">
               {repliedLeads.length > 0
@@ -417,7 +484,7 @@ export function TodayScreen({
             <div className="flex items-center justify-between gap-2">
               <Badge variant="default" className="text-[10.5px] font-semibold px-2 py-0.5 inline-flex items-center gap-1.5 text-[var(--q-body)]">
                 <span className={cn('w-1.5 h-1.5 rounded-full', unsentReadyLeads.length > 0 ? 'bg-[var(--q-info)]' : 'bg-[var(--q-border-strong)]')} />
-                Step 3 · New outreach
+                Step 3 · New leads
               </Badge>
               <span className="text-[11px] font-medium tabular-nums text-[var(--q-muted)]">
                 {emailRemaining} left
@@ -427,7 +494,7 @@ export function TodayScreen({
               {unsentReadyLeads.length}
             </div>
             <div className="text-[13px] font-semibold text-[var(--q-ink)] pt-0.5">
-              Ready in {activeCampaign ? activeCampaign.name : 'all campaigns'}
+              Find new leads
             </div>
             <div className="pt-2 space-y-1.5">
               <div className="flex items-center justify-between text-[11px]">
@@ -459,7 +526,7 @@ export function TodayScreen({
             ) : (
               <Button className="w-full" onClick={() => onOpenLeadsStep('discover')}>
                 <Search className="w-3.5 h-3.5" />
-                <span>Scan a City</span>
+                <span>Find new leads</span>
               </Button>
             )}
           </CardContent>
@@ -706,6 +773,8 @@ export function TodayScreen({
           </CardContent>
         </Card>
       </div>
+      </>
+      )}
     </div>
   );
 }

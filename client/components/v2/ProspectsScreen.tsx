@@ -46,7 +46,9 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  ShieldAlert
+  ShieldAlert,
+  SlidersHorizontal,
+  MoreHorizontal
 } from 'lucide-react';
 
 interface ProspectsScreenProps {
@@ -198,8 +200,37 @@ export function ProspectsScreen({
   const [isAuditingBulk, setIsAuditingBulk] = useState(false);
   const [isAssigningBulk, setIsAssigningBulk] = useState(false);
   const [isRefreshingOpens, setIsRefreshingOpens] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openRowMenuId, setOpenRowMenuId] = useState<string | number | null>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const didAutoSyncOpensRef = useRef(false);
   const tableTopRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!filtersOpen && openRowMenuId === null) return;
+    const onOutside = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.('[role="listbox"]')) return;
+      if (filtersOpen && filtersRef.current && !filtersRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+      if (openRowMenuId !== null && !target?.closest?.('[data-row-menu]')) {
+        setOpenRowMenuId(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="listbox"]')) {
+        setFiltersOpen(false);
+        setOpenRowMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [filtersOpen, openRowMenuId]);
 
   // Reset to page 1 whenever filters or campaign scope change
   useEffect(() => {
@@ -355,6 +386,24 @@ export function ProspectsScreen({
   const openedCount = allProspects.filter(b => Number(b.preview_opens) > 0).length;
   const flaggedCount = allProspects.filter(b => getLeadDispositions(b.tags).length > 0 || Boolean(b.opted_out)).length;
   const contactedCount = allProspects.filter(b => b.status === 'messaged' || b.status === 'contacted' || b.status === 'replied' || b.status === 'won').length;
+
+  const isSecondaryQuickFilter = !['all', 'no_website', 'has_email'].includes(quickFilter);
+  const activePopoverFilterCount =
+    (cityFilter !== 'all' ? 1 : 0) +
+    (nicheFilter !== 'all' ? 1 : 0) +
+    (techFilter !== 'all' ? 1 : 0) +
+    (reviewsFilter !== 'all' ? 1 : 0) +
+    (ratingFilter !== 'all' ? 1 : 0) +
+    (isSecondaryQuickFilter ? 1 : 0);
+
+  const resetAllFilters = () => {
+    setCityFilter('all');
+    setNicheFilter('all');
+    setTechFilter('all');
+    setReviewsFilter('all');
+    setRatingFilter('all');
+    setQuickFilter('all');
+  };
 
   const allFilteredSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
 
@@ -708,33 +757,95 @@ export function ProspectsScreen({
     }),
     columnHelper.display({
       id: 'actions',
-      header: () => <div className="text-right">Actions</div>,
+      header: () => <div className="text-right">Action</div>,
       cell: ({ row }) => {
         const b = row.original;
+        const hasEmail = Boolean(b.email);
+        const menuOpen = openRowMenuId === b.id;
         return (
-          <div className="flex items-center justify-end gap-1.5 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+          <div className="relative flex items-center justify-end gap-1 whitespace-nowrap" data-row-menu onClick={(e) => e.stopPropagation()}>
+            {hasEmail ? (
+              <Button
+                variant="default"
+                size="xs"
+                onClick={() => {
+                  selectAllBulk([b.id]);
+                  onBulkOutreach();
+                }}
+              >
+                Outreach
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onBulkResearch([b.id])}
+              >
+                Find email
+              </Button>
+            )}
             <Button
-              variant="outline"
-              size="xs"
-              onClick={() => onBulkResearch([b.id])}
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-[var(--q-muted)] hover:text-[var(--q-ink)]"
+              aria-label={`More actions for ${b.business_name}`}
+              aria-expanded={menuOpen}
+              onClick={() => setOpenRowMenuId(menuOpen ? null : b.id)}
             >
-              Find details
+              <MoreHorizontal className="w-3.5 h-3.5" />
             </Button>
-            <Button
-              variant="default"
-              size="xs"
-              onClick={() => {
-                selectAllBulk([b.id]);
-                onBulkOutreach();
-              }}
-            >
-              Outreach
-            </Button>
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1 w-40 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.12)] z-50 text-left"
+              >
+                {hasEmail ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenRowMenuId(null);
+                      onBulkResearch([b.id]);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                  >
+                    <Radar className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                    <span>Find email</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenRowMenuId(null);
+                      selectAllBulk([b.id]);
+                      onBulkOutreach();
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                    <span>Outreach</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenRowMenuId(null);
+                    onInspect(b);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-[var(--q-ink)] hover:bg-[var(--q-hover)] cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[var(--q-muted)]" />
+                  <span>View details</span>
+                </button>
+              </div>
+            )}
           </div>
         );
       }
     })
-  ], [bulkSelectedIds, clearBulkSelection, selectAllBulk, toggleBulkSelect, onBulkResearch, onBulkOutreach]);
+  ], [bulkSelectedIds, clearBulkSelection, selectAllBulk, toggleBulkSelect, onBulkResearch, onBulkOutreach, onInspect, openRowMenuId]);
 
   const table = useReactTable({
     data: filteredData,
@@ -897,7 +1008,7 @@ export function ProspectsScreen({
         </Card>
       </div>
 
-      {/* Layout A: Full-Width Filter Toolbar */}
+      {/* Calm Primary Filter Bar: Search + All, No Website, Has Email + single Filters popover */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -906,97 +1017,201 @@ export function ProspectsScreen({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Fuzzy search name, email, phone, city..."
+              placeholder="Search name, email, phone, city..."
               className="h-8 pl-8 w-60"
             />
           </div>
 
-          <Select
-            value={cityFilter}
-            onChange={(e) => setCityFilter(e.target.value)}
-            aria-label="Filter by city"
-          >
-            <option value="all">All cities ({uniqueCities.length})</option>
-            {uniqueCities.map(c => <option key={c} value={c}>{c}</option>)}
-          </Select>
-
-          <Select
-            value={nicheFilter}
-            onChange={(e) => setNicheFilter(e.target.value)}
-            aria-label="Filter by niche"
-          >
-            <option value="all">All niches ({uniqueNiches.length})</option>
-            {uniqueNiches.map(n => <option key={n} value={n}>{n}</option>)}
-          </Select>
-
-          <Select
-            value={techFilter}
-            onChange={(e) => setTechFilter(e.target.value)}
-            aria-label="Filter by tech stack"
-          >
-            <option value="all">All tech stacks ({uniqueTechStacks.length})</option>
-            {uniqueTechStacks.map(t => (
-              <option key={t.name} value={t.name}>
-                {t.name} ({t.count})
-              </option>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'all', label: `All (${allProspects.length})` },
+              { id: 'no_website', label: `No Website (${noWebCount})` },
+              { id: 'has_email', label: `Has Email (${emailCount})` }
+            ].map(ch => (
+              <Button
+                key={ch.id}
+                variant={quickFilter === ch.id ? 'default' : 'outline'}
+                size="xs"
+                onClick={() => setQuickFilter(ch.id as any)}
+                className="h-8 px-2.5 text-[11px] tabular-nums"
+              >
+                {ch.label}
+              </Button>
             ))}
-            <option value="unknown">No tech detected yet</option>
-          </Select>
-
-          <Select
-            value={reviewsFilter}
-            onChange={(e) => setReviewsFilter(e.target.value)}
-            aria-label="Filter by review count"
-          >
-            <option value="all">All reviews</option>
-            <option value="lt10">Under 10 reviews</option>
-            <option value="lt20">Under 20 reviews</option>
-            <option value="lt50">Under 50 reviews</option>
-            <option value="lt100">Under 100 reviews</option>
-            <option value="gte50">50+ reviews</option>
-            <option value="gte100">100+ reviews</option>
-            <option value="gte500">500+ reviews</option>
-          </Select>
-
-          <Select
-            value={ratingFilter}
-            onChange={(e) => setRatingFilter(e.target.value)}
-            aria-label="Filter by rating"
-          >
-            <option value="all">All ratings</option>
-            <option value="lt4">Under 4.0★</option>
-            <option value="lt45">Under 4.5★</option>
-            <option value="gte4">4.0★+</option>
-            <option value="gte45">4.5★+</option>
-            <option value="gte48">4.8★+</option>
-          </Select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'all', label: `All (${allProspects.length})` },
-            { id: 'due_today', label: `Due Today (${dueTodayCount})` },
-            { id: 'replied', label: `Replied (${repliedCount})` },
-            { id: 'clients', label: `Clients (${clientsCount})` },
-            { id: 'starred', label: `★ Starred (${starredCount})` },
-            { id: 'opened', label: `Opened (${openedCount})` },
-            { id: 'no_website', label: `No website (${noWebCount})` },
-            { id: 'has_website', label: `Has website (${hasWebCount})` },
-            { id: 'weak_site', label: `Weak site (${weakSiteCount})` },
-            { id: 'has_email', label: `Has email (${emailCount})` },
-            { id: 'preview_live', label: `Preview live (${previewCount})` },
-            { id: 'flagged', label: `Flagged (${flaggedCount})` }
-          ].map(ch => (
+        <div className="flex items-center gap-2">
+          {activePopoverFilterCount > 0 && (
             <Button
-              key={ch.id}
-              variant={quickFilter === ch.id ? 'default' : 'outline'}
+              variant="ghost"
               size="xs"
-              onClick={() => setQuickFilter(ch.id as any)}
-              className="h-7 px-2.5 text-[11px] tabular-nums"
+              onClick={resetAllFilters}
+              className="h-8 px-2 text-[11px] text-[var(--q-muted)]"
             >
-              {ch.label}
+              Reset
             </Button>
-          ))}
+          )}
+          <div className="relative" ref={filtersRef}>
+            <Button
+              variant={activePopoverFilterCount > 0 ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setFiltersOpen(v => !v)}
+              aria-expanded={filtersOpen}
+              aria-haspopup="dialog"
+              className={cn(
+                'h-8 px-3 gap-1.5 font-medium',
+                (filtersOpen || activePopoverFilterCount > 0) && 'border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]'
+              )}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>Filters</span>
+              {activePopoverFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-4 px-1 rounded-full text-[10px] font-semibold bg-[var(--q-accent)] text-white tabular-nums">
+                  {activePopoverFilterCount}
+                </span>
+              )}
+            </Button>
+
+            {filtersOpen && (
+              <div
+                role="dialog"
+                aria-label="Prospect filters"
+                className="absolute right-0 top-full mt-1.5 w-80 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.12)] z-[1100] space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                    Filter prospects
+                  </span>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    disabled={activePopoverFilterCount === 0}
+                    className="text-[11px] font-medium text-[var(--q-accent)] hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[var(--q-muted)]">City</label>
+                    <Select
+                      value={cityFilter}
+                      onChange={(e) => setCityFilter(e.target.value)}
+                      aria-label="Filter by city"
+                      className="h-8 w-full"
+                      minMenuWidth={220}
+                    >
+                      <option value="all">All cities ({uniqueCities.length})</option>
+                      {uniqueCities.map(c => <option key={c} value={c}>{c}</option>)}
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[var(--q-muted)]">Niche</label>
+                    <Select
+                      value={nicheFilter}
+                      onChange={(e) => setNicheFilter(e.target.value)}
+                      aria-label="Filter by niche"
+                      className="h-8 w-full"
+                      minMenuWidth={220}
+                    >
+                      <option value="all">All niches ({uniqueNiches.length})</option>
+                      {uniqueNiches.map(n => <option key={n} value={n}>{n}</option>)}
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[10.5px] font-medium text-[var(--q-muted)]">Tech stack</label>
+                    <Select
+                      value={techFilter}
+                      onChange={(e) => setTechFilter(e.target.value)}
+                      aria-label="Filter by tech stack"
+                      className="h-8 w-full"
+                      minMenuWidth={220}
+                    >
+                      <option value="all">All tech stacks ({uniqueTechStacks.length})</option>
+                      {uniqueTechStacks.map(t => (
+                        <option key={t.name} value={t.name}>
+                          {t.name} ({t.count})
+                        </option>
+                      ))}
+                      <option value="unknown">No tech detected yet</option>
+                    </Select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-[var(--q-muted)]">Reviews</label>
+                      <Select
+                        value={reviewsFilter}
+                        onChange={(e) => setReviewsFilter(e.target.value)}
+                        aria-label="Filter by review count"
+                        className="h-8 w-full"
+                        minMenuWidth={160}
+                      >
+                        <option value="all">All reviews</option>
+                        <option value="lt10">Under 10</option>
+                        <option value="lt20">Under 20</option>
+                        <option value="lt50">Under 50</option>
+                        <option value="lt100">Under 100</option>
+                        <option value="gte50">50+</option>
+                        <option value="gte100">100+</option>
+                        <option value="gte500">500+</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10.5px] font-medium text-[var(--q-muted)]">Rating</label>
+                      <Select
+                        value={ratingFilter}
+                        onChange={(e) => setRatingFilter(e.target.value)}
+                        aria-label="Filter by rating"
+                        className="h-8 w-full"
+                        minMenuWidth={140}
+                      >
+                        <option value="all">All ratings</option>
+                        <option value="lt4">Under 4.0★</option>
+                        <option value="lt45">Under 4.5★</option>
+                        <option value="gte4">4.0★+</option>
+                        <option value="gte45">4.5★+</option>
+                        <option value="gte48">4.8★+</option>
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-[var(--q-border)] space-y-1.5">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                    Status &amp; signals
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: 'due_today', label: `Due Today (${dueTodayCount})` },
+                      { id: 'replied', label: `Replied (${repliedCount})` },
+                      { id: 'clients', label: `Clients (${clientsCount})` },
+                      { id: 'starred', label: `Starred (${starredCount})` },
+                      { id: 'opened', label: `Opened (${openedCount})` },
+                      { id: 'has_website', label: `Has website (${hasWebCount})` },
+                      { id: 'weak_site', label: `Weak site (${weakSiteCount})` },
+                      { id: 'preview_live', label: `Sample site live (${previewCount})` },
+                      { id: 'flagged', label: `Flagged (${flaggedCount})` }
+                    ].map(ch => (
+                      <Button
+                        key={ch.id}
+                        variant={quickFilter === ch.id ? 'default' : 'outline'}
+                        size="xs"
+                        onClick={() => setQuickFilter(prev => (prev === ch.id ? 'all' : (ch.id as any)))}
+                        className="h-6 px-2 text-[10.5px] tabular-nums"
+                      >
+                        {ch.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1188,17 +1403,17 @@ export function ProspectsScreen({
             onClick={() => onBulkResearch(Array.from(bulkSelectedIds))}
           >
             <Radar className="w-3.5 h-3.5" />
-            <span>Find details</span>
+            <span>Find emails</span>
           </Button>
           <Button
             variant="outline"
             size="xs"
             disabled={isAuditingBulk || Boolean(siteAuditState?.active)}
             onClick={handleBulkAudit}
-            title="Audit selected websites to find real problems (no SSL, not mobile, no booking, outdated)"
+            title="Check selected websites to find real problems (no SSL, not mobile, no booking, outdated)"
           >
             <ShieldAlert className={cn('w-3.5 h-3.5 text-[var(--q-warn)]', (isAuditingBulk || siteAuditState?.active) && 'animate-pulse')} />
-            <span>{(isAuditingBulk || siteAuditState?.active) ? 'Auditing...' : 'Audit sites'}</span>
+            <span>{(isAuditingBulk || siteAuditState?.active) ? 'Checking...' : 'Check websites'}</span>
           </Button>
           <Button
             variant="outline"
@@ -1207,7 +1422,7 @@ export function ProspectsScreen({
             onClick={handleBulkSync}
           >
             <CloudUpload className="w-3.5 h-3.5" />
-            <span>{isSyncingBulk ? 'Syncing...' : 'Sync previews'}</span>
+            <span>{isSyncingBulk ? 'Creating...' : 'Create sample sites'}</span>
           </Button>
           <Button size="xs" onClick={onBulkOutreach} className="ml-0.5">
             <Send className="w-3.5 h-3.5" />

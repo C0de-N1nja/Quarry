@@ -503,7 +503,7 @@ export function SettingsScreen() {
           Workspace
         </div>
         {([
-          { id: 'email', label: 'Email Accounts', icon: Mail },
+          { id: 'email', label: 'Sending Email', icon: Mail },
           { id: 'autopilot', label: 'Autopilot', icon: Sparkles },
           { id: 'integrations', label: 'Integrations', icon: Globe },
           { id: 'performance', label: 'Performance', icon: Gauge }
@@ -543,7 +543,7 @@ export function SettingsScreen() {
               </span>
             </div>
             <p className="text-xs mt-0.5 text-[var(--q-muted)]">
-              Hands-free email follow-ups during each lead&apos;s local 9 AM to 5 PM window, idle-only site audits &amp; OSINT, and a daily mobile summary. Never auto-sends cold WhatsApp or social DMs.
+              Hands-free email follow-ups during each lead&apos;s local 9 AM to 5 PM window, idle-only website checks &amp; finding emails, and a daily mobile summary. Never auto-sends cold WhatsApp or social DMs.
             </p>
           </div>
           <Button
@@ -738,13 +738,13 @@ export function SettingsScreen() {
       </Card>
       )}
 
-      {/* Email Sending Accounts Manager */}
+      {/* Sending Email Manager */}
       {activeTab === 'email' && (
       <Card className="p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-[var(--q-ink)]">
-              Email Sending Accounts
+              Sending Email
             </h3>
             <p className="text-xs mt-0.5 text-[var(--q-muted)] max-w-xl">
               Resend and Mailjet are built-in via <code>.env</code>. Plug in Gmail, Brevo, Zoho, Outlook, SendGrid, or custom SMTP below to scale daily quota automatically.
@@ -800,7 +800,7 @@ export function SettingsScreen() {
           </div>
         )}
 
-        {/* Custom SMTP Accounts List */}
+        {/* Custom Sending Email List */}
         <div className="space-y-2 pt-3 border-t border-[var(--q-border)]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">

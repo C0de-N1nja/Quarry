@@ -475,16 +475,20 @@ export function CampaignsScreen({
     }
   }, [viewMode, groupBy, sortBy, density, visibleMetrics]);
 
-  // Close Display popover on outside click or Escape
+  // Close View popover on outside click or Escape (ignoring portaled Select menus)
   useEffect(() => {
     if (!showDisplayMenu) return;
     const handleClick = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.('[role="listbox"]')) return;
       if (displayMenuRef.current && !displayMenuRef.current.contains(e.target as Node)) {
         setShowDisplayMenu(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowDisplayMenu(false);
+      if (e.key === 'Escape' && !document.querySelector('[role="listbox"]')) {
+        setShowDisplayMenu(false);
+      }
     };
     document.addEventListener('mousedown', handleClick);
     document.addEventListener('keydown', handleKey);
@@ -1338,7 +1342,7 @@ export function CampaignsScreen({
 
             <Button variant="ghost" size="xs" disabled={isBusy || cs.total_leads === 0} onClick={() => handleGeneratePreviews(selectedCamp)} className="text-[var(--q-muted)] hover:text-[var(--q-ink)]">
               <Link2 className="w-3.5 h-3.5" />
-              <span>Generate Previews</span>
+              <span>Create sample sites</span>
             </Button>
 
             <span className="h-4 w-px bg-[var(--q-border)] mx-1 hidden sm:inline-block" />
@@ -1564,10 +1568,12 @@ export function CampaignsScreen({
               )}
             </Button>
           )}
-          <Button size="sm" onClick={() => openCreateWithPrefill()} className="font-semibold">
-            <Plus className="w-3.5 h-3.5" />
-            <span>{showCreate ? 'Close' : 'New Campaign'}</span>
-          </Button>
+          {campaigns.length === 0 && (
+            <Button size="sm" onClick={() => openCreateWithPrefill()} className="font-semibold">
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showCreate ? 'Close' : 'New'}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -1715,10 +1721,10 @@ export function CampaignsScreen({
         </Card>
       )}
 
-      {/* User Choice Toolbar */}
+      {/* Calm Toolbar: Search + minimal status pills | single View popover + New */}
       {campaigns.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Left: Search + Status filter */}
+          {/* Left: Search + Status filter pills */}
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <div className="relative">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--q-muted)] pointer-events-none" />
@@ -1726,9 +1732,9 @@ export function CampaignsScreen({
                 type="text"
                 value={campaignSearch}
                 onChange={(e) => setCampaignSearch(e.target.value)}
-                placeholder="Search niche, country, city..."
+                placeholder="Search campaigns..."
                 aria-label="Search campaigns"
-                className="h-8 pl-8 pr-7 w-56 sm:w-64"
+                className="h-8 pl-8 pr-7 w-52 sm:w-60"
               />
               {campaignSearch && (
                 <button
@@ -1745,9 +1751,9 @@ export function CampaignsScreen({
             <div className="inline-flex flex-wrap items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5">
               {([
                 { id: 'all', label: 'All' },
-                { id: 'due', label: `Due (${campaignTotals.dueCampaigns})` },
-                { id: 'pending', label: `Not started (${campaignTotals.notStarted})` },
                 ...(activeCampaignId ? [{ id: 'active' as const, label: 'Active' }] : []),
+                { id: 'pending', label: 'Not started' },
+                { id: 'due', label: 'Due' },
               ] as Array<{ id: 'all' | 'due' | 'pending' | 'active'; label: string }>).map(tab => {
                 const active = statusFilter === tab.id;
                 return (
@@ -1757,7 +1763,7 @@ export function CampaignsScreen({
                     size="xs"
                     onClick={() => setStatusFilter(tab.id)}
                     className={cn(
-                      'rounded-md px-2 font-medium h-7',
+                      'rounded-md px-2.5 font-medium h-7',
                       active && 'bg-[var(--q-card)] text-[var(--q-ink)] border border-[var(--q-border)] shadow-none'
                     )}
                   >
@@ -1768,39 +1774,8 @@ export function CampaignsScreen({
             </div>
           </div>
 
-          {/* Right: Group By, Sort By, Display popover, View switcher */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(viewMode === 'folders' || viewMode === 'tree') && (
-              <Select
-                value={groupBy}
-                onValueChange={v => handleGroupByChange(v as GroupByMode)}
-                aria-label="Group campaigns by"
-                className="h-8 w-[178px]"
-                leadingIcon={<FolderTree className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
-                minMenuWidth={190}
-              >
-                <option value="niche-country">Niche &gt; Country &gt; City</option>
-                <option value="country-niche">Country &gt; Niche &gt; City</option>
-                <option value="flat">None (Flat)</option>
-              </Select>
-            )}
-
-            <Select
-              value={sortBy}
-              onValueChange={v => handleSelectSort(v as SortByMode)}
-              aria-label="Sort campaigns by"
-              className="h-8 w-[158px]"
-              leadingIcon={<ArrowUpDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
-              minMenuWidth={172}
-            >
-              <option value="leads">Most Leads</option>
-              <option value="name">Name (A-Z)</option>
-              <option value="updated">Recently Updated</option>
-              <option value="uncontacted">Most Uncontacted</option>
-              <option value="no-website">Most No-Website</option>
-            </Select>
-
-            {/* Display Options Popover */}
+          {/* Right: Single View popover + Cobalt + New primary button */}
+          <div className="flex items-center gap-2 shrink-0">
             <div className="relative" ref={displayMenuRef}>
               <Button
                 variant="outline"
@@ -1814,18 +1789,102 @@ export function CampaignsScreen({
                 )}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Display</span>
+                <span>View</span>
+                <span className="text-[10.5px] font-normal text-[var(--q-muted)] capitalize">
+                  · {viewMode}
+                </span>
               </Button>
 
               {showDisplayMenu && (
                 <div
                   role="dialog"
-                  aria-label="Display options"
-                  className="absolute right-0 mt-1.5 w-60 rounded-xl border border-[var(--q-border)] bg-[var(--q-card)] p-3 z-40 shadow-[var(--q-card-shadow)] space-y-3"
+                  aria-label="View options"
+                  className="absolute right-0 mt-1.5 w-72 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-3.5 z-40 shadow-[0_12px_32px_rgba(0,0,0,0.12)] space-y-3"
                 >
                   <div className="space-y-1.5">
                     <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
-                      Density
+                      Layout
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Campaign view layout"
+                      className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)]"
+                    >
+                      {([
+                        { id: 'folders', label: 'Folders', icon: Folder },
+                        { id: 'grid', label: 'Grid', icon: LayoutGrid },
+                        { id: 'list', label: 'List', icon: List },
+                        { id: 'tree', label: 'Tree', icon: FolderTree },
+                      ] as const).map(opt => {
+                        const Icon = opt.icon;
+                        const active = viewMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            aria-label={`${opt.label} view`}
+                            aria-pressed={active}
+                            onClick={() => setViewMode(opt.id)}
+                            className={cn(
+                              'flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
+                              active
+                                ? 'bg-[var(--q-card)] text-[var(--q-accent)] border border-[var(--q-border)]'
+                                : 'text-[var(--q-muted)] hover:text-[var(--q-ink)] border border-transparent'
+                            )}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{opt.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 pt-2.5 border-t border-[var(--q-border)]">
+                    {(viewMode === 'folders' || viewMode === 'tree') && (
+                      <div className="space-y-1">
+                        <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                          Group by
+                        </div>
+                        <Select
+                          value={groupBy}
+                          onValueChange={v => handleGroupByChange(v as GroupByMode)}
+                          aria-label="Group campaigns by"
+                          className="h-8 w-full"
+                          leadingIcon={<FolderTree className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
+                          minMenuWidth={220}
+                        >
+                          <option value="niche-country">Niche &gt; Country &gt; City</option>
+                          <option value="country-niche">Country &gt; Niche &gt; City</option>
+                          <option value="flat">None (Flat)</option>
+                        </Select>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                        Sort by
+                      </div>
+                      <Select
+                        value={sortBy}
+                        onValueChange={v => handleSelectSort(v as SortByMode)}
+                        aria-label="Sort campaigns by"
+                        className="h-8 w-full"
+                        leadingIcon={<ArrowUpDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
+                        minMenuWidth={220}
+                      >
+                        <option value="leads">Most Leads</option>
+                        <option value="name">Name (A-Z)</option>
+                        <option value="updated">Recently Updated</option>
+                        <option value="uncontacted">Most Uncontacted</option>
+                        <option value="no-website">Most No-Website</option>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-2.5 border-t border-[var(--q-border)]">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                      Display density
                     </div>
                     <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)]">
                       {(['comfortable', 'compact'] as const).map(mode => (
@@ -1846,9 +1905,9 @@ export function CampaignsScreen({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5 pt-2 border-t border-[var(--q-border)]">
-                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
-                      Visible Metrics
+                  <div className="space-y-1 pt-2.5 border-t border-[var(--q-border)]">
+                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)] pb-0.5">
+                      Visible metrics
                     </div>
                     {([
                       { key: 'noWebsite', label: 'No website' },
@@ -1875,40 +1934,10 @@ export function CampaignsScreen({
               )}
             </div>
 
-            {/* Layout Switcher */}
-            <div
-              role="group"
-              aria-label="Campaign view layout"
-              className="inline-flex items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5"
-            >
-              {([
-                { id: 'folders', label: 'Folders view', icon: Folder },
-                { id: 'grid', label: 'Grid view', icon: LayoutGrid },
-                { id: 'list', label: 'List view', icon: List },
-                { id: 'tree', label: 'Tree view', icon: FolderTree },
-              ] as const).map(opt => {
-                const Icon = opt.icon;
-                const active = viewMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-label={opt.label}
-                    aria-pressed={active}
-                    title={opt.label}
-                    onClick={() => setViewMode(opt.id)}
-                    className={cn(
-                      'inline-flex items-center justify-center h-7 w-7 rounded-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--q-accent)]/40',
-                      active
-                        ? 'bg-[var(--q-card)] text-[var(--q-accent)] border border-[var(--q-border)]'
-                        : 'text-[var(--q-muted)] hover:text-[var(--q-ink)] border border-transparent'
-                    )}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                  </button>
-                );
-              })}
-            </div>
+            <Button size="sm" onClick={() => openCreateWithPrefill()} className="h-8 px-3 font-semibold">
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showCreate ? 'Close' : 'New'}</span>
+            </Button>
           </div>
         </div>
       )}

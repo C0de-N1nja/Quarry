@@ -28,7 +28,8 @@ import {
   Star,
   Play,
   RotateCcw,
-  ShieldAlert
+  ShieldAlert,
+  SlidersHorizontal
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -125,11 +126,13 @@ export function DiscoverScreen({
   const [isNicheOpen, setIsNicheOpen] = useState(false);
   const [isCityOpen, setIsCityOpen] = useState(false);
   const [isLimitOpen, setIsLimitOpen] = useState(false);
+  const [isMoreFiltersOpen, setIsMoreFiltersOpen] = useState(false);
   const [customLimitDraft, setCustomLimitDraft] = useState(String(scanLimit || 100));
   const [templateNiches, setTemplateNiches] = useState<string[]>([]);
   const nicheRef = useRef<HTMLDivElement>(null);
   const cityRef = useRef<HTMLDivElement>(null);
   const limitRef = useRef<HTMLDivElement>(null);
+  const moreFiltersRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const q = regionInput.trim();
@@ -180,12 +183,25 @@ export function DiscoverScreen({
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest?.('[role="listbox"]')) return;
       if (nicheRef.current && !nicheRef.current.contains(e.target as Node)) setIsNicheOpen(false);
       if (cityRef.current && !cityRef.current.contains(e.target as Node)) setIsCityOpen(false);
       if (limitRef.current && !limitRef.current.contains(e.target as Node)) setIsLimitOpen(false);
+      if (moreFiltersRef.current && !moreFiltersRef.current.contains(e.target as Node)) setIsMoreFiltersOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="listbox"]')) {
+        setIsLimitOpen(false);
+        setIsMoreFiltersOpen(false);
+      }
     };
     document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   useEffect(() => {
@@ -274,6 +290,18 @@ export function DiscoverScreen({
   const newInRunCount = businesses.filter(b => b.isNewInRun === true).length;
   const previewCount = businesses.filter(b => Boolean(b.preview_url)).length;
   const hasActiveFilters = websiteFilter !== 'any' || reviewFilter !== 'any' || emailFilter !== 'any' || onlyNewInRun || Boolean(filterQuery.trim());
+  const secondaryFilterCount =
+    (websiteFilter === 'has_website' ? 1 : 0) +
+    (reviewFilter === 'low' ? 1 : 0) +
+    (emailFilter === 'needs_email' ? 1 : 0) +
+    (onlyNewInRun ? 1 : 0);
+  const sourceShortLabel = useMemo(() => {
+    if (searchSource === 'google-maps') return 'Maps';
+    const match = directoryProviders.find(p => p.id === searchSource);
+    const label = (match?.name || searchSource).toLowerCase();
+    if (label.includes('openstreetmap') || label.includes('osm')) return 'OSM';
+    return (match?.name || searchSource).split(/\s+/)[0];
+  }, [searchSource, directoryProviders]);
   const allFilteredSelected = filtered.length > 0 && filtered.every(b => bulkSelectedIds.has(b.id));
 
   const targetIdsForAction = bulkSelectedIds.size > 0
@@ -492,9 +520,8 @@ export function DiscoverScreen({
             )}
           </div>
 
-          {/* Leads Limit: Custom Number or Whole City (Auto) */}
-          <div className="relative px-3 py-1 md:w-52 shrink-0" ref={limitRef}>
-            <div className="text-[10px] font-medium text-[var(--q-muted)]">Coverage / Limit</div>
+          {/* Options Popover (Source + Coverage / Limit) */}
+          <div className="relative px-2 py-1 shrink-0 flex items-center" ref={limitRef}>
             <button
               type="button"
               onClick={() => {
@@ -502,118 +529,140 @@ export function DiscoverScreen({
                 setIsCityOpen(false);
                 setIsNicheOpen(false);
               }}
-              aria-label="Coverage and lead limit"
-              className="w-full flex items-center justify-between gap-1.5 text-sm font-medium mt-0.5 text-left cursor-pointer text-[var(--q-ink)]"
+              aria-expanded={isLimitOpen}
+              aria-haspopup="dialog"
+              aria-label="Search options: source and coverage limit"
+              className={cn(
+                'h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap',
+                isLimitOpen
+                  ? 'border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]'
+                  : 'border-[var(--q-border)] bg-[var(--q-surface)] text-[var(--q-ink)] hover:border-[var(--q-border-strong)] hover:bg-[var(--q-hover)]'
+              )}
             >
-              <span className="truncate inline-flex items-center gap-1.5">
-                {wholeCityMode && <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)] shrink-0" />}
-                {wholeCityMode ? 'Complete City' : `${scanLimit} leads`}
-              </span>
-              <ChevronDown className={cn('w-3.5 h-3.5 shrink-0 transition-transform text-[var(--q-muted)]', isLimitOpen && 'rotate-180')} />
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Options</span>
+              <span className="text-[var(--q-muted)] font-normal">· {sourceShortLabel}</span>
+              <ChevronDown className={cn('w-3 h-3 shrink-0 transition-transform text-[var(--q-muted)]', isLimitOpen && 'rotate-180')} />
             </button>
 
             {isLimitOpen && (
-              <Card className="absolute right-0 top-full mt-2 w-64 p-2 shadow-2xl z-[1200] space-y-2 border-[var(--q-border-strong)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setWholeCityMode(true);
-                    setIsLimitOpen(false);
-                  }}
-                  className={cn(
-                    'w-full p-2.5 rounded-lg text-left transition-colors border cursor-pointer',
-                    wholeCityMode
-                      ? 'bg-[var(--q-card)] border-[var(--q-ink)] shadow-xs'
-                      : 'bg-[var(--q-surface)]/60 border-[var(--q-border)] hover:bg-[var(--q-surface)]'
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--q-ink)]">
-                      Complete City (All leads)
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[9.5px] font-medium text-[var(--q-ink)]">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)]" />
-                      No cap
-                    </span>
+              <Card
+                role="dialog"
+                aria-label="Search options"
+                className="absolute right-0 top-full mt-2 w-72 p-3 shadow-2xl z-[1200] space-y-3 border-[var(--q-border-strong)]"
+              >
+                {directoryProviders.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider px-0.5 text-[var(--q-muted)]">
+                      Source
+                    </div>
+                    <Select
+                      value={searchSource}
+                      onChange={(e) => setSearchSource(e.target.value)}
+                      aria-label="Lead search source"
+                      minMenuWidth={220}
+                      className="h-8 w-full"
+                    >
+                      <option value="google-maps">Google Maps</option>
+                      {directoryProviders.map(p => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </Select>
                   </div>
-                  <p className="text-[10px] mt-0.5 leading-snug text-[var(--q-muted)]">
-                    Sweeps every sector of the city with no lead cap until all niche businesses are found.
-                  </p>
-                </button>
+                )}
 
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wider px-1 mb-1 text-[var(--q-muted)]">
-                    Quick presets
+                <div className={cn('space-y-2', directoryProviders.length > 0 && 'pt-2.5 border-t border-[var(--q-border)]')}>
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                      Coverage / Limit
+                    </span>
+                    <span className="text-[10.5px] font-mono text-[var(--q-muted)]">
+                      {wholeCityMode ? 'Complete City' : `${scanLimit} leads`}
+                    </span>
                   </div>
-                  <div className="grid grid-cols-5 gap-1">
-                    {[25, 50, 100, 250, 500].map(n => {
-                      const active = !wholeCityMode && scanLimit === n;
-                      return (
-                        <Button
-                          key={n}
-                          variant={active ? 'default' : 'secondary'}
-                          size="xs"
-                          onClick={() => {
-                            setWholeCityMode(false);
-                            setScanLimit(n);
-                            setIsLimitOpen(false);
-                          }}
-                          className="font-mono font-semibold px-0"
-                        >
-                          {n}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                </div>
 
-                <div className="pt-1.5 border-t border-[var(--q-border)]">
-                  <div className="text-[10px] font-semibold uppercase tracking-wider px-1 mb-1 text-[var(--q-muted)]">
-                    Custom number (1 to 10,000)
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWholeCityMode(true);
+                      setIsLimitOpen(false);
+                    }}
+                    className={cn(
+                      'w-full p-2.5 rounded-lg text-left transition-colors border cursor-pointer',
+                      wholeCityMode
+                        ? 'bg-[var(--q-card)] border-[var(--q-ink)] shadow-xs'
+                        : 'bg-[var(--q-surface)]/60 border-[var(--q-border)] hover:bg-[var(--q-surface)]'
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--q-ink)]">
+                        Complete City (All leads)
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[9.5px] font-medium text-[var(--q-ink)]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)]" />
+                        No cap
+                      </span>
+                    </div>
+                    <p className="text-[10px] mt-0.5 leading-snug text-[var(--q-muted)]">
+                      Sweeps every sector of the city with no lead cap until all niche businesses are found.
+                    </p>
+                  </button>
+
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider px-0.5 mb-1 text-[var(--q-muted)]">
+                      Quick presets
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[25, 50, 100, 250, 500].map(n => {
+                        const active = !wholeCityMode && scanLimit === n;
+                        return (
+                          <Button
+                            key={n}
+                            variant={active ? 'default' : 'secondary'}
+                            size="xs"
+                            onClick={() => {
+                              setWholeCityMode(false);
+                              setScanLimit(n);
+                              setIsLimitOpen(false);
+                            }}
+                            className="font-mono font-semibold px-0"
+                          >
+                            {n}
+                          </Button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      value={customLimitDraft}
-                      onChange={(e) => setCustomLimitDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          applyCustomLimit();
-                        }
-                      }}
-                      placeholder="e.g. 300"
-                      className="flex-1 h-8 font-mono"
-                    />
-                    <Button size="sm" onClick={applyCustomLimit} className="shrink-0 font-semibold">
-                      Set
-                    </Button>
+
+                  <div className="pt-1.5 border-t border-[var(--q-border)]">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider px-0.5 mb-1 text-[var(--q-muted)]">
+                      Custom number (1 to 10,000)
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        value={customLimitDraft}
+                        onChange={(e) => setCustomLimitDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            applyCustomLimit();
+                          }
+                        }}
+                        placeholder="e.g. 300"
+                        className="flex-1 h-8 font-mono"
+                      />
+                      <Button size="sm" onClick={applyCustomLimit} className="shrink-0 font-semibold">
+                        Set
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </Card>
             )}
           </div>
-
-          {/* Source Selector (Google Maps + Auto-Discovered Fast Providers) */}
-          {directoryProviders.length > 0 && (
-            <div className="px-3 py-1 md:w-48 shrink-0">
-              <div className="text-[10px] font-medium text-[var(--q-muted)]">Source</div>
-              <Select
-                value={searchSource}
-                onChange={(e) => setSearchSource(e.target.value)}
-                aria-label="Lead search source"
-                minMenuWidth={200}
-                className="h-7 px-0 border-0 bg-transparent shadow-none text-sm font-medium mt-0.5 text-[var(--q-ink)]"
-              >
-                <option value="google-maps">Google Maps (Deep)</option>
-                {directoryProviders.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </Select>
-            </div>
-          )}
 
           {/* Primary Search CTA */}
           <Button type="submit" disabled={isScanning || isDirectorySearching} className="h-11 px-6 rounded-xl text-sm font-semibold shrink-0">
@@ -797,29 +846,27 @@ export function DiscoverScreen({
               />
             </div>
 
-            {[
-              { id: 'any', label: `All (${businesses.length})` },
-              { id: 'no_website', label: `No website (${noWebsiteCount})` },
-              { id: 'has_website', label: `Has website (${hasWebsiteCount})` }
-            ].map(opt => (
-              <Button
-                key={opt.id}
-                variant={websiteFilter === opt.id ? 'default' : 'outline'}
-                size="xs"
-                onClick={() => setWebsiteFilter(opt.id as any)}
-                className="h-7 px-2.5 text-[11px] tabular-nums"
-              >
-                {opt.label}
-              </Button>
-            ))}
-
             <Button
-              variant={reviewFilter === 'low' ? 'default' : 'outline'}
+              variant={websiteFilter === 'any' && emailFilter === 'any' && reviewFilter === 'any' && !onlyNewInRun ? 'default' : 'outline'}
               size="xs"
-              onClick={() => setReviewFilter(prev => (prev === 'low' ? 'any' : 'low'))}
+              onClick={() => {
+                setWebsiteFilter('any');
+                setEmailFilter('any');
+                setReviewFilter('any');
+                setOnlyNewInRun(false);
+              }}
               className="h-7 px-2.5 text-[11px] tabular-nums"
             >
-              Under 20 reviews ({lowReviewsCount})
+              All ({businesses.length})
+            </Button>
+
+            <Button
+              variant={websiteFilter === 'no_website' ? 'default' : 'outline'}
+              size="xs"
+              onClick={() => setWebsiteFilter(prev => (prev === 'no_website' ? 'any' : 'no_website'))}
+              className="h-7 px-2.5 text-[11px] tabular-nums"
+            >
+              No Website ({noWebsiteCount})
             </Button>
 
             <Button
@@ -828,29 +875,106 @@ export function DiscoverScreen({
               onClick={() => setEmailFilter(prev => (prev === 'has_email' ? 'any' : 'has_email'))}
               className="h-7 px-2.5 text-[11px] tabular-nums"
             >
-              Has email ({emailCount})
+              Has Email ({emailCount})
             </Button>
 
-            <Button
-              variant={emailFilter === 'needs_email' ? 'default' : 'outline'}
-              size="xs"
-              onClick={() => setEmailFilter(prev => (prev === 'needs_email' ? 'any' : 'needs_email'))}
-              className="h-7 px-2.5 text-[11px] tabular-nums"
-            >
-              Needs email ({needsEmailCount})
-            </Button>
-
-            {newInRunCount > 0 && (
+            {/* More filters popover */}
+            <div className="relative" ref={moreFiltersRef}>
               <Button
-                variant={onlyNewInRun ? 'default' : 'outline'}
+                variant={secondaryFilterCount > 0 ? 'secondary' : 'outline'}
                 size="xs"
-                onClick={() => setOnlyNewInRun(prev => !prev)}
-                className="h-7 px-2.5 text-[11px] font-medium tabular-nums gap-1.5"
+                onClick={() => setIsMoreFiltersOpen(v => !v)}
+                aria-expanded={isMoreFiltersOpen}
+                aria-haspopup="dialog"
+                className={cn(
+                  'h-7 px-2.5 text-[11px] gap-1.5',
+                  (isMoreFiltersOpen || secondaryFilterCount > 0) && 'border-[var(--q-accent-border)] bg-[var(--q-accent-soft)] text-[var(--q-accent)]'
+                )}
               >
-                <span className={cn('w-1.5 h-1.5 rounded-full', onlyNewInRun ? 'bg-current' : 'bg-[var(--q-ok)]')} />
-                New (+{newInRunCount})
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>More filters</span>
+                {secondaryFilterCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold bg-[var(--q-accent)] text-white tabular-nums">
+                    {secondaryFilterCount}
+                  </span>
+                )}
               </Button>
-            )}
+
+              {isMoreFiltersOpen && (
+                <div
+                  role="dialog"
+                  aria-label="More filters"
+                  className="absolute left-0 top-full mt-1.5 w-60 rounded-xl border border-[var(--q-border-strong)] bg-[var(--q-card)] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.12)] z-[1100] space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                      More filters
+                    </span>
+                    {secondaryFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (websiteFilter === 'has_website') setWebsiteFilter('any');
+                          setReviewFilter('any');
+                          if (emailFilter === 'needs_email') setEmailFilter('any');
+                          setOnlyNewInRun(false);
+                        }}
+                        className="text-[10.5px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Button
+                      variant={websiteFilter === 'has_website' ? 'default' : 'outline'}
+                      size="xs"
+                      onClick={() => setWebsiteFilter(prev => (prev === 'has_website' ? 'any' : 'has_website'))}
+                      className="justify-between h-8 px-2.5 text-[11px] tabular-nums"
+                    >
+                      <span>Has website</span>
+                      <span className="opacity-70">{hasWebsiteCount}</span>
+                    </Button>
+
+                    <Button
+                      variant={reviewFilter === 'low' ? 'default' : 'outline'}
+                      size="xs"
+                      onClick={() => setReviewFilter(prev => (prev === 'low' ? 'any' : 'low'))}
+                      className="justify-between h-8 px-2.5 text-[11px] tabular-nums"
+                    >
+                      <span>Under 20 reviews</span>
+                      <span className="opacity-70">{lowReviewsCount}</span>
+                    </Button>
+
+                    <Button
+                      variant={emailFilter === 'needs_email' ? 'default' : 'outline'}
+                      size="xs"
+                      onClick={() => setEmailFilter(prev => (prev === 'needs_email' ? 'any' : 'needs_email'))}
+                      className="justify-between h-8 px-2.5 text-[11px] tabular-nums"
+                    >
+                      <span>Needs email</span>
+                      <span className="opacity-70">{needsEmailCount}</span>
+                    </Button>
+
+                    {newInRunCount > 0 && (
+                      <Button
+                        variant={onlyNewInRun ? 'default' : 'outline'}
+                        size="xs"
+                        onClick={() => setOnlyNewInRun(prev => !prev)}
+                        className="justify-between h-8 px-2.5 text-[11px] tabular-nums"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={cn('w-1.5 h-1.5 rounded-full', onlyNewInRun ? 'bg-current' : 'bg-[var(--q-ok)]')} />
+                          New in this search
+                        </span>
+                        <span className="opacity-70">+{newInRunCount}</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {hasActiveFilters && (
               <Button
@@ -1006,67 +1130,6 @@ export function DiscoverScreen({
                 </div>
               )}
             </div>
-
-            {/* Sticky Bottom Actions (direct Audit, Find details, Select/Clear, Outreach) */}
-            <div className="p-3 space-y-2 border-t border-[var(--q-border)] bg-[var(--q-surface)]">
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={targetWithSites.length === 0 || isAuditingBulk || Boolean(siteAuditState?.active)}
-                  onClick={handleBulkAudit}
-                  title="Audit websites for SSL, mobile readiness, booking, and design issues"
-                  className="rounded-xl font-semibold"
-                >
-                  <ShieldAlert className={cn('w-3.5 h-3.5 text-[var(--q-warn)]', (isAuditingBulk || siteAuditState?.active) && 'animate-pulse')} />
-                  <span>{(isAuditingBulk || siteAuditState?.active) ? 'Auditing...' : `Audit sites (${targetWithSites.length})`}</span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  disabled={targetIdsForAction.length === 0}
-                  onClick={() => onBulkResearch(targetIdsForAction)}
-                  title="Find verified emails, phones, WhatsApp links, and socials"
-                  className="rounded-xl font-semibold"
-                >
-                  <Radar className="w-3.5 h-3.5" />
-                  <span>Find details ({targetIdsForAction.length})</span>
-                </Button>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={filtered.length === 0 && bulkSelectedIds.size === 0}
-                  onClick={() => {
-                    if (bulkSelectedIds.size > 0) {
-                      clearBulkSelection();
-                    } else {
-                      selectAllBulk(filtered.map(b => b.id));
-                    }
-                  }}
-                  className="rounded-xl font-medium shrink-0"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{bulkSelectedIds.size > 0 ? `Clear (${bulkSelectedIds.size})` : `Select all`}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={targetIdsForAction.length === 0}
-                  onClick={() => {
-                    if (bulkSelectedIds.size === 0) selectAllBulk(targetIdsForAction);
-                    onBulkOutreach();
-                  }}
-                  className="flex-1 rounded-xl font-semibold"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Start outreach ({targetIdsForAction.length})</span>
-                </Button>
-              </div>
-              <div className="text-center text-[10px] text-[var(--q-muted)]">
-                Nothing sends until you approve it
-              </div>
-            </div>
           </div>
 
           {/* Pane 2: Clean Esri Street / Dark Gray Map */}
@@ -1075,6 +1138,58 @@ export function DiscoverScreen({
           </div>
         </div>
       </Card>
+
+      {/* Calm Floating Action Bar (appears only when leads are selected) */}
+      {bulkSelectedIds.size > 0 && (
+        <div className="fixed bottom-5 left-1/2 lg:left-[calc(112px+50%)] -translate-x-1/2 z-[1150] px-3 py-2 rounded-xl shadow-[0_12px_36px_rgba(0,0,0,0.16)] flex items-center gap-1.5 bg-[var(--q-card)] text-[var(--q-ink)] border border-[var(--q-border-strong)] whitespace-nowrap">
+          <span className="text-xs font-semibold tabular-nums px-2 whitespace-nowrap">
+            {bulkSelectedIds.size} <span className="font-normal text-[var(--q-muted)]">selected</span>
+          </span>
+          <div className="w-px h-5 bg-[var(--q-border)] mx-0.5" />
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={targetWithSites.length === 0 || isAuditingBulk || Boolean(siteAuditState?.active)}
+            onClick={handleBulkAudit}
+            title="Check websites for SSL, mobile readiness, booking, and design issues"
+          >
+            <ShieldAlert className={cn('w-3.5 h-3.5 text-[var(--q-warn)]', (isAuditingBulk || siteAuditState?.active) && 'animate-pulse')} />
+            <span>{(isAuditingBulk || siteAuditState?.active) ? 'Checking...' : `Check websites (${targetWithSites.length})`}</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={targetIdsForAction.length === 0}
+            onClick={() => onBulkResearch(targetIdsForAction)}
+            title="Find verified emails, phones, WhatsApp links, and socials"
+          >
+            <Radar className="w-3.5 h-3.5" />
+            <span>Find emails ({targetIdsForAction.length})</span>
+          </Button>
+          {!allFilteredSelected && filtered.length > bulkSelectedIds.size && (
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={() => selectAllBulk(filtered.map(b => b.id))}
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>Select all ({filtered.length})</span>
+            </Button>
+          )}
+          <Button
+            size="xs"
+            disabled={targetIdsForAction.length === 0}
+            onClick={onBulkOutreach}
+            className="ml-0.5 font-semibold"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Start outreach ({targetIdsForAction.length})</span>
+          </Button>
+          <Button variant="ghost" size="xs" onClick={clearBulkSelection} className="text-[var(--q-muted)]">
+            Clear
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
