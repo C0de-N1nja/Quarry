@@ -405,6 +405,10 @@ export function ProspectsScreen({
     setQuickFilter('all');
   };
 
+  useEffect(() => {
+    clearBulkSelection();
+  }, [quickFilter, cityFilter, nicheFilter, techFilter, reviewsFilter, ratingFilter, clearBulkSelection]);
+
   const allFilteredSelected = filteredData.length > 0 && filteredData.every(b => bulkSelectedIds.has(b.id));
 
   const handleBulkAssignToCampaign = async () => {
@@ -1403,7 +1407,7 @@ export function ProspectsScreen({
             onClick={() => onBulkResearch(Array.from(bulkSelectedIds))}
           >
             <Radar className="w-3.5 h-3.5" />
-            <span>Find emails</span>
+            <span>Find emails ({bulkSelectedIds.size})</span>
           </Button>
           <Button
             variant="outline"
