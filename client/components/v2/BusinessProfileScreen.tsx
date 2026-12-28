@@ -112,12 +112,12 @@ export function BusinessProfileScreen({
   const handleDetectTechStack = async () => {
     if (!/^\d+$/.test(String(business.id))) return;
     setIsDetectingTech(true);
-    const tid = toast.loading('Scanning website tech stack...');
+    const tid = toast.loading('Checking website & Lighthouse scores...');
     try {
       const res = await fetch(`/api/leads/${encodeURIComponent(String(business.id))}/audit-website`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: business.website })
+        body: JSON.stringify({ url: business.website, useLighthouse: true })
       });
       const data = await res.json();
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not scan website');
@@ -129,7 +129,7 @@ export function BusinessProfileScreen({
           : null
       );
       await fetchQuarryLeads();
-      toast.success('Tech stack updated', { id: tid });
+      toast.success('Website check & Lighthouse updated', { id: tid });
     } catch (err: any) {
       toast.error(err?.message || 'Tech stack scan failed', { id: tid });
     } finally {
@@ -423,7 +423,7 @@ export function BusinessProfileScreen({
                 </div>
                 <Button variant="secondary" size="sm" disabled={isDetectingTech} onClick={handleDetectTechStack}>
                   <RefreshCw className={cn('w-3.5 h-3.5', isDetectingTech && 'animate-spin')} />
-                  <span>{isDetectingTech ? 'Scanning...' : (auditRecord ? 'Re-scan Stack' : 'Detect Tech Stack')}</span>
+                  <span>{isDetectingTech ? 'Checking...' : (auditRecord ? 'Re-check website' : 'Check website')}</span>
                 </Button>
               </div>
 
@@ -432,7 +432,7 @@ export function BusinessProfileScreen({
                 if (!ts) {
                   return (
                     <div className="p-3 rounded-xl text-xs bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
-                      Not scanned yet. Click <strong>Detect Tech Stack</strong> to inspect CMS, frameworks, page builders, hosting/CDN, and analytics.
+                      Not scanned yet. Click <strong>Check website</strong> to inspect tech stack, site speed, and Lighthouse scores.
                     </div>
                   );
                 }
@@ -482,6 +482,36 @@ export function BusinessProfileScreen({
                         This is an earlier audit. Click <strong>Re-scan Stack</strong> to detect frameworks, hosting/CDN, page builders, CSS, and backend hints.
                       </div>
                     )}
+                  </div>
+                );
+              })()}
+              {(() => {
+                const lh = auditRecord?.audit_data?.lighthouse;
+                if (!lh || !lh.ok || !lh.scores) return null;
+                const scoreItems = [
+                  { label: 'Performance', value: lh.scores.performance },
+                  { label: 'Accessibility', value: lh.scores.accessibility },
+                  { label: 'SEO', value: lh.scores.seo },
+                  { label: 'Best Practices', value: lh.scores.bestPractices },
+                ];
+                return (
+                  <div className="pt-3 border-t border-[var(--q-border)] space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-[var(--q-muted)]">
+                      <span>Google Lighthouse Scores</span>
+                      {typeof lh.metrics?.lcpMs === 'number' && (
+                        <span className="tabular-nums">LCP {(lh.metrics.lcpMs / 1000).toFixed(1)}s</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {scoreItems.map(item => (
+                        <div key={item.label} className="p-2.5 rounded-xl bg-[var(--q-surface)] border border-[var(--q-border)] text-center">
+                          <div className="text-base font-bold tabular-nums text-[var(--q-ink)]">
+                            {typeof item.value === 'number' ? item.value : '-'}
+                          </div>
+                          <div className="text-[10px] text-[var(--q-muted)] mt-0.5">{item.label}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })()}
