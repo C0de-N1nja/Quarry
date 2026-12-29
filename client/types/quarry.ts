@@ -37,6 +37,8 @@ export interface BusinessItem {
   campaign_id?: number | null;
   audit_overall_score?: number | null;
   audit_problems_count?: number | null;
+  audit_summary?: string | Record<string, any> | null;
+  osint_evidence?: string | Record<string, any> | null;
   tech_primary?: string | null;
   tech_builder?: string | null;
   tech_detected_json?: string | null;

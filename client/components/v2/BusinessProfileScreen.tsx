@@ -149,6 +149,27 @@ export function BusinessProfileScreen({
   const existingSiteUrl = !hasNoWeb && business.website
     ? (business.website.startsWith('http') ? business.website : `https://${business.website}`)
     : null;
+  const parseMetaJson = (raw: unknown): Record<string, any> | null => {
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw as Record<string, any>;
+    if (typeof raw === 'string') {
+      try { return JSON.parse(raw); } catch { return null; }
+    }
+    return null;
+  };
+  const siteStatus = String(
+    auditRecord?.audit_data?.site_status ||
+    parseMetaJson(business.audit_summary)?.site_status ||
+    parseMetaJson(business.osint_evidence)?.site_fetch_status ||
+    'ok'
+  );
+  const isSiteBlocked = siteStatus === 'blocked_firewall';
+  const isSiteDown = siteStatus === 'dns_error' || siteStatus === 'unreachable';
+  const siteStatusNote = isSiteBlocked
+    ? 'Site may still be live for local customers, but blocked direct access.'
+    : isSiteDown
+      ? 'Listed website did not load.'
+      : null;
 
   const hasStrongRating = Number(business.rating) >= 4.0;
   const businessCity = business.city || 'your area';
@@ -316,8 +337,18 @@ export function BusinessProfileScreen({
         </div>
 
         <div className="px-4 py-3.5">
-          <div className="text-[11px] font-medium flex items-center gap-1.5 text-[var(--q-muted)]">
+          <div className="text-[11px] font-medium flex flex-wrap items-center gap-1.5 text-[var(--q-muted)]">
             <Globe className="w-3 h-3" /> Website
+            {isSiteBlocked && (
+              <Badge variant="warning" className="text-[10px] px-1.5 py-0" title={siteStatusNote || undefined}>
+                Blocked by firewall
+              </Badge>
+            )}
+            {isSiteDown && (
+              <Badge variant="destructive" className="text-[10px] px-1.5 py-0" title={siteStatusNote || undefined}>
+                Site down
+              </Badge>
+            )}
           </div>
           <div className={cn('text-sm font-semibold mt-1 truncate', hasNoWeb ? 'text-[var(--q-danger)]' : 'text-[var(--q-info)]')}>
             {existingSiteUrl ? (
@@ -334,6 +365,9 @@ export function BusinessProfileScreen({
               'No official website'
             )}
           </div>
+          {siteStatusNote && (
+            <p className="text-[11px] mt-1 leading-snug text-[var(--q-muted)]">{siteStatusNote}</p>
+          )}
         </div>
 
         <div className="px-4 py-3.5">
@@ -413,12 +447,22 @@ export function BusinessProfileScreen({
             <Card className="p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold flex items-center gap-2 text-[var(--q-ink)]">
+                  <h2 className="text-sm font-semibold flex flex-wrap items-center gap-2 text-[var(--q-ink)]">
                     <Layers className="w-4 h-4 text-[var(--q-accent)]" />
                     <span>Website Tech Stack</span>
+                    {isSiteBlocked && (
+                      <Badge variant="warning" className="text-[10px] px-1.5 py-0" title={siteStatusNote || undefined}>
+                        Blocked by firewall
+                      </Badge>
+                    )}
+                    {isSiteDown && (
+                      <Badge variant="destructive" className="text-[10px] px-1.5 py-0" title={siteStatusNote || undefined}>
+                        Site down
+                      </Badge>
+                    )}
                   </h2>
                   <p className="text-xs mt-0.5 text-[var(--q-muted)]">
-                    Detected from HTML, meta tags, scripts, and HTTP headers (free local scan).
+                    {siteStatusNote || 'Detected from HTML, meta tags, scripts, and HTTP headers (free local scan).'}
                   </p>
                 </div>
                 <Button variant="secondary" size="sm" disabled={isDetectingTech} onClick={handleDetectTechStack}>

@@ -28,6 +28,7 @@ const phoneService = require('./phone-service');
 const stealthService = require('./stealth-service');
 const jevService = require('./jev-service');
 const crawleeContactService = require('./crawlee-contact-service');
+const { BROWSER_HEADERS, classifyFetchResult } = require('./http-reachability');
 const db = require('../db/database');
 
 const BLOCKED_EMAIL_DOMAINS = [
@@ -1031,9 +1032,7 @@ class OsintService {
       if (!htmlContent) {
         const response = await axios.get(profileUrl, {
           timeout: 6000,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
-          },
+          headers: { ...BROWSER_HEADERS },
           maxRedirects: 3,
           validateStatus: (s) => s < 400
         });
@@ -1151,7 +1150,7 @@ class OsintService {
    * via Scrapling/HTTP to extract authentic emails and WhatsApp/social links.
    */
   async crawlWebsiteForContacts(siteUrl) {
-    const found = { emails: [], emailSources: {}, whatsapp: null };
+    const found = { emails: [], emailSources: {}, whatsapp: null, siteStatus: 'ok', siteStatusReason: null };
     if (!siteUrl) return found;
 
     let origin;
@@ -1165,34 +1164,51 @@ class OsintService {
 
     const fetchPage = async (pageUrl) => {
       let html = '';
+      let status = null;
+      let headers = {};
+      let error = null;
       if (stealthService.isAvailable()) {
         const stealth = await stealthService.fetch(pageUrl, { timeout: 6000 });
+        if (stealth && stealth.status) status = stealth.status;
         if (stealth && stealth.html) html = stealth.html;
       }
-      if (!html) {
-        const resp = await axios.get(pageUrl, {
-          timeout: 5000,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
-          },
-          maxRedirects: 3,
-          validateStatus: (s) => s < 400
-        });
-        html = typeof resp.data === 'string' ? resp.data : '';
+      if (!html && !status) {
+        try {
+          const resp = await axios.get(pageUrl, {
+            timeout: 5000,
+            headers: { ...BROWSER_HEADERS },
+            maxRedirects: 3,
+            validateStatus: () => true
+          });
+          status = resp.status;
+          headers = resp.headers || {};
+          html = typeof resp.data === 'string' ? resp.data : '';
+        } catch (err) {
+          error = err;
+        }
       }
-      return { pageUrl, html };
+      const cls = classifyFetchResult({ status, headers, html, error });
+      return { pageUrl, html: cls.status === 'ok' && (!status || status < 400) ? html : '', siteStatus: cls.status, siteStatusReason: cls.reason };
     };
 
     const collected = [];
     let discoveredLinks = [];
     try {
       const home = await fetchPage(startUrl);
+      found.siteStatus = home.siteStatus;
+      found.siteStatusReason = home.siteStatusReason;
+      if (home.siteStatus === 'blocked_firewall') {
+        return found;
+      }
       if (home.html) {
         collected.push({ status: 'fulfilled', value: home });
         discoveredLinks = this.extractContactLinks(home.html, origin);
       }
-    } catch {
-      // fall back to probing standard contact paths
+    } catch (err) {
+      const cls = classifyFetchResult({ error: err });
+      found.siteStatus = cls.status;
+      found.siteStatusReason = cls.reason;
+      return found;
     }
 
     const fallbackPaths = ['/contact', '/contact-us', '/iletisim', '/kontakt', '/contacto', '/about'];
@@ -1201,7 +1217,17 @@ class OsintService {
       ...fallbackPaths.map(p => `${origin}${p}`)
     ])).filter(u => u !== startUrl && u !== `${origin}/`).slice(0, 4);
 
-    const subResults = await Promise.allSettled(subUrls.map(fetchPage));
+    const subResults = [];
+    for (const subUrl of subUrls) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      try {
+        const res = await fetchPage(subUrl);
+        if (res.siteStatus === 'blocked_firewall') break;
+        subResults.push({ status: 'fulfilled', value: res });
+      } catch (err) {
+        subResults.push({ status: 'rejected', reason: err });
+      }
+    }
     const results = [...collected, ...subResults];
 
     for (const r of results) {
@@ -1257,6 +1283,8 @@ class OsintService {
       url,
       dns: false,
       httpStatus: null,
+      siteStatus: 'ok',
+      siteStatusReason: null,
       isParked: false,
       businessMatch: false,
       reason: ''
@@ -1282,6 +1310,9 @@ class OsintService {
       await dns.lookup(hostname);
       verification.dns = true;
     } catch (dnsErr) {
+      const cls = classifyFetchResult({ error: dnsErr });
+      verification.siteStatus = cls.status;
+      verification.siteStatusReason = cls.reason;
       verification.reason = `DNS failed for ${hostname} (${dnsErr.code || 'NXDOMAIN'})`;
       return verification;
     }
@@ -1297,7 +1328,11 @@ class OsintService {
           verification.stealthBypass = true;
           verification.stealthEngine = stealth.engine;
         } else if (stealth && stealth.status >= 400) {
-          verification.reason = `HTTP status ${stealth.status} returned`;
+          const cls = classifyFetchResult({ status: stealth.status, html: stealth.html || '' });
+          verification.httpStatus = stealth.status;
+          verification.siteStatus = cls.status;
+          verification.siteStatusReason = cls.reason;
+          verification.reason = cls.reason || `HTTP status ${stealth.status} returned`;
           return verification;
         }
       }
@@ -1305,21 +1340,29 @@ class OsintService {
       if (!html) {
         const response = await axios.get(url, {
           timeout: 6000,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
-          },
+          headers: { ...BROWSER_HEADERS },
           maxRedirects: 4,
           validateStatus: () => true
         });
         verification.httpStatus = response.status;
+        html = typeof response.data === 'string' ? response.data : '';
+        const cls = classifyFetchResult({ status: response.status, headers: response.headers || {}, html });
+        if (cls.status !== 'ok') {
+          verification.siteStatus = cls.status;
+          verification.siteStatusReason = cls.reason;
+          verification.reason = cls.reason || `HTTP status ${response.status} returned`;
+          return verification;
+        }
         if (response.status >= 400) {
           verification.reason = `HTTP status ${response.status} returned`;
           return verification;
         }
-        html = typeof response.data === 'string' ? response.data : '';
       }
     } catch (httpErr) {
-      verification.reason = `Connection failed: ${httpErr.message}`;
+      const cls = classifyFetchResult({ error: httpErr });
+      verification.siteStatus = cls.status;
+      verification.siteStatusReason = cls.reason;
+      verification.reason = cls.reason || `Connection failed: ${httpErr.message}`;
       return verification;
     }
 
@@ -1376,6 +1419,7 @@ class OsintService {
     const evidence = {
       decision: 'no_website', // 'has_website' | 'no_website' | 'uncertain'
       search_status: 'ok', // 'ok' | 'search_blocked'
+      site_fetch_status: 'ok', // 'ok' | 'blocked_firewall' | 'dns_error' | 'unreachable'
       search_errors: [],
       reason: '',
       website_found: null,
@@ -1685,8 +1729,18 @@ class OsintService {
           verifiedWebsiteUrl = verifyRes.candidateUrl;
           verifiedSource = verifyRes.source;
           evidence.verification = verifyRes;
+          evidence.site_fetch_status = 'ok';
         } else if (verifyRes.dns && !verifyRes.isParked && verifyRes.httpStatus === 200 && !verifyRes.businessMatch) {
           hadAmbiguousCandidate = true;
+        } else if (
+          !verifiedWebsiteUrl &&
+          !evidence.verification &&
+          verifyRes.siteStatus &&
+          verifyRes.siteStatus !== 'ok' &&
+          (verifyRes.source === 'maps_initial' || candidateWebsites.length === 1)
+        ) {
+          evidence.verification = verifyRes;
+          evidence.site_fetch_status = verifyRes.siteStatus;
         }
       }
     }
@@ -1721,7 +1775,13 @@ class OsintService {
       } else {
         evidence.decision = 'has_website';
         evidence.website_found = this.normalizeUrl(lead.website);
-        evidence.reason = `Preserved active website domain from place listing: ${lead.website}`;
+        if (evidence.site_fetch_status === 'blocked_firewall') {
+          evidence.reason = evidence.verification?.siteStatusReason || `Site may still be live for local customers, but blocked direct access (${lead.website}).`;
+        } else if (evidence.site_fetch_status === 'dns_error' || evidence.site_fetch_status === 'unreachable') {
+          evidence.reason = evidence.verification?.siteStatusReason || `Listed website did not load (${lead.website}).`;
+        } else {
+          evidence.reason = `Preserved active website domain from place listing: ${lead.website}`;
+        }
       }
     } else if (hadAmbiguousCandidate) {
       evidence.decision = 'uncertain';
@@ -1739,10 +1799,15 @@ class OsintService {
     // Step 3.5: Direct Scrapling crawl on /, /contact, /contact-us, /about for verified websites
     let siteOwnerName = null;
     const targetSiteForCrawl = verifiedWebsiteUrl || evidence.website_found;
-    if (targetSiteForCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
+    const skipDirectCrawl = evidence.site_fetch_status === 'blocked_firewall';
+    if (targetSiteForCrawl && !skipDirectCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
       safeOnStep('enriching_contacts', 'Crawling website /contact & /about pages for emails...');
       try {
         const siteContacts = await this.crawlWebsiteForContacts(targetSiteForCrawl);
+        if (siteContacts.siteStatus && siteContacts.siteStatus !== 'ok' && evidence.site_fetch_status === 'ok') {
+          evidence.site_fetch_status = siteContacts.siteStatus;
+          if (siteContacts.siteStatusReason) evidence.reason = siteContacts.siteStatusReason;
+        }
         for (const em of siteContacts.emails) {
           collectedEmails.add(em);
           if (!emailSources[em] && siteContacts.emailSources[em]) {
@@ -1755,9 +1820,13 @@ class OsintService {
       } catch {}
 
       // Step 3.6: Crawlee CheerioCrawler fallback when basic crawl misses email or owner
-      if ((collectedEmails.size === 0 || !siteOwnerName) && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
+      if (evidence.site_fetch_status !== 'blocked_firewall' && (collectedEmails.size === 0 || !siteOwnerName) && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
         try {
           const crawleeRes = await crawleeContactService.crawlContacts(targetSiteForCrawl);
+          if (crawleeRes && crawleeRes.siteStatus && crawleeRes.siteStatus !== 'ok' && evidence.site_fetch_status === 'ok') {
+            evidence.site_fetch_status = crawleeRes.siteStatus;
+            if (crawleeRes.siteStatusReason) evidence.reason = crawleeRes.siteStatusReason;
+          }
           if (crawleeRes && crawleeRes.ok) {
             for (const em of crawleeRes.emails || []) {
               collectedEmails.add(em);

@@ -5,6 +5,7 @@ const WebsiteAudit = require('../models/WebsiteAudit');
 const Lead = require('../models/Lead');
 const { extractSocialProfilesFromCheerio } = require('./social-domains');
 const lighthouseAuditService = require('./lighthouse-audit-service');
+const { BROWSER_HEADERS, classifyFetchResult } = require('./http-reachability');
 
 let pa11y = null;
 try {
@@ -75,16 +76,14 @@ class WebsiteAuditService {
     let pageSizeBytes = 0;
     let headers = {};
     let isHttps = clean.startsWith('https://');
+    let fetchErr = null;
 
     // 1. Fetch live page with timing metrics
     try {
       const fetchStart = Date.now();
       response = await axios.get(clean, {
         timeout: Number(options.timeoutMs) || 10000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1 QuarryAuditor/1.0',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-        },
+        headers: { ...BROWSER_HEADERS },
         maxRedirects: 5,
         validateStatus: () => true // Allow non-200 responses for audit
       });
@@ -93,11 +92,22 @@ class WebsiteAuditService {
       html = response.data || '';
       headers = response.headers || {};
       pageSizeBytes = Buffer.byteLength(typeof html === 'string' ? html : '', 'utf8');
-    } catch (fetchErr) {
+    } catch (err) {
+      fetchErr = err;
       loadTimeMs = Date.now() - startTime;
       html = '';
       headers = {};
     }
+
+    const reachability = classifyFetchResult({
+      status: response?.status ?? null,
+      headers,
+      html,
+      error: fetchErr
+    });
+    const siteStatus = reachability.status;
+    const siteStatusReason = reachability.reason;
+    const canInspectSite = siteStatus === 'ok';
 
     // 2. DOM & SEO & Security Analysis via Cheerio
     const $ = cheerio.load(typeof html === 'string' ? html : '');
@@ -146,7 +156,11 @@ class WebsiteAuditService {
     // 2.5 Inspect 26 Commercial Sales Signals & 9-Point Tech Stack
     let signalsResult = { signals: {}, tech_stack: {}, problems_count: 0, problems_list: [] };
     try {
-      signalsResult = await this.inspectSignalsAndTech($, html, clean, loadTimeMs, headers, lead);
+      signalsResult = await this.inspectSignalsAndTech($, html, clean, loadTimeMs, headers, lead, {
+        reachability,
+        httpStatus: response?.status ?? null,
+        skipSubpageFetches: !canInspectSite
+      });
     } catch (sigErr) {
       console.warn('[WebsiteAuditService] Signals inspection error:', sigErr.message);
     }
@@ -157,9 +171,9 @@ class WebsiteAuditService {
     const xContentTypeOptions = headers['x-content-type-options'] || null;
     const csp = Boolean(headers['content-security-policy']);
 
-    // 3. Deep WCAG Accessibility Audit via Pa11y (skip in fast bulk mode)
+    // 3. Deep WCAG Accessibility Audit via Pa11y (skip in fast bulk mode or when blocked/down)
     let pa11yIssues = [];
-    if (!options.fast && pa11y && this.chromiumPath) {
+    if (canInspectSite && !options.fast && pa11y && this.chromiumPath) {
       try {
         const pa11yResult = await pa11y(clean, {
           chromeLaunchConfig: {
@@ -321,6 +335,9 @@ ${senderName}`
     const auditData = {
       lead_id: leadId ? Number(leadId) : null,
       url: clean,
+      site_status: siteStatus,
+      site_status_reason: siteStatusReason,
+      http_status: response?.status ?? null,
       performance_score: performanceScore,
       accessibility_score: accessibilityScore,
       seo_score: seoScore,
@@ -366,8 +383,8 @@ ${senderName}`
       audited_at: new Date().toISOString()
     };
 
-    // Optional on-demand Lighthouse audit (disabled by default for fast bulk scans)
-    if (options.useLighthouse === true) {
+    // Optional on-demand Lighthouse audit (disabled by default for fast bulk scans or blocked/down sites)
+    if (canInspectSite && options.useLighthouse === true) {
       auditData.lighthouse = await lighthouseAuditService.runLighthouse(clean, {
         timeoutMs: options.lighthouseTimeoutMs
       });
@@ -421,7 +438,7 @@ ${senderName}`
    * Modeled after WarmReach intelligence pipeline, checking Homepage HTML,
    * /contact page, robots.txt, and sitemap.xml.
    */
-  async inspectSignalsAndTech($, html, cleanUrl, loadTimeMs, headers = {}, lead = null) {
+  async inspectSignalsAndTech($, html, cleanUrl, loadTimeMs, headers = {}, lead = null, options = {}) {
     const rawHtml = typeof html === 'string' ? html : '';
     const origin = (() => {
       try {
@@ -437,45 +454,47 @@ ${senderName}`
     let sitemapXml = '';
     let contactPageHtml = '';
 
-    try {
-      const fetchWithTimeout = (url, timeout = 2500) =>
-        axios.get(url, {
-          timeout,
-          maxRedirects: 3,
-          validateStatus: () => true,
-          headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1 QuarryAuditor/1.0' }
-        }).catch(() => null);
+    if (!options.skipSubpageFetches) {
+      try {
+        const fetchWithTimeout = (url, timeout = 2500) =>
+          axios.get(url, {
+            timeout,
+            maxRedirects: 3,
+            validateStatus: () => true,
+            headers: { ...BROWSER_HEADERS }
+          }).catch(() => null);
 
-      // Check contact link on homepage
-      let contactHref = null;
-      $('a[href]').each((_, el) => {
-        const href = $(el).attr('href') || '';
-        if (/contact/i.test(href) && !contactHref) {
-          try {
-            contactHref = new URL(href, cleanUrl).href;
-          } catch (_) {}
+        // Check contact link on homepage
+        let contactHref = null;
+        $('a[href]').each((_, el) => {
+          const href = $(el).attr('href') || '';
+          if (/contact/i.test(href) && !contactHref) {
+            try {
+              contactHref = new URL(href, cleanUrl).href;
+            } catch (_) {}
+          }
+        });
+
+        const promises = [
+          fetchWithTimeout(`${origin}/robots.txt`),
+          fetchWithTimeout(`${origin}/sitemap.xml`)
+        ];
+        if (contactHref && contactHref !== cleanUrl) {
+          promises.push(fetchWithTimeout(contactHref));
         }
-      });
 
-      const promises = [
-        fetchWithTimeout(`${origin}/robots.txt`),
-        fetchWithTimeout(`${origin}/sitemap.xml`)
-      ];
-      if (contactHref && contactHref !== cleanUrl) {
-        promises.push(fetchWithTimeout(contactHref));
-      }
-
-      const results = await Promise.allSettled(promises);
-      if (results[0].status === 'fulfilled' && results[0].value?.data) {
-        robotsTxt = typeof results[0].value.data === 'string' ? results[0].value.data : '';
-      }
-      if (results[1].status === 'fulfilled' && results[1].value?.data) {
-        sitemapXml = typeof results[1].value.data === 'string' ? results[1].value.data : '';
-      }
-      if (results[2]?.status === 'fulfilled' && results[2].value?.data) {
-        contactPageHtml = typeof results[2].value.data === 'string' ? results[2].value.data : '';
-      }
-    } catch (_) {}
+        const results = await Promise.allSettled(promises);
+        if (results[0].status === 'fulfilled' && results[0].value?.data) {
+          robotsTxt = typeof results[0].value.data === 'string' ? results[0].value.data : '';
+        }
+        if (results[1].status === 'fulfilled' && results[1].value?.data) {
+          sitemapXml = typeof results[1].value.data === 'string' ? results[1].value.data : '';
+        }
+        if (results[2]?.status === 'fulfilled' && results[2].value?.data) {
+          contactPageHtml = typeof results[2].value.data === 'string' ? results[2].value.data : '';
+        }
+      } catch (_) {}
+    }
 
     const fullHtml = rawHtml + '\n' + contactPageHtml;
 
@@ -839,11 +858,19 @@ ${senderName}`
       try { return new URL(cleanUrl).hostname.replace(/^www\./, ''); } catch { return cleanUrl; }
     })();
 
+    const reachability = options.reachability || { status: 'ok', reason: null };
+    const httpStatusLabel = options.httpStatus || 200;
+    const websiteDownSignal = reachability.status === 'blocked_firewall'
+      ? { id: 'website_down', name: 'Blocked by firewall', status: 'neutral', proof: reachability.reason || 'Site may still be live for local customers, but blocked direct access.', category: 'Website health' }
+      : (reachability.status === 'dns_error' || reachability.status === 'unreachable')
+        ? { id: 'website_down', name: 'Site down', status: 'problem', proof: reachability.reason || 'Listed website did not load.', category: 'Website health' }
+        : { id: 'website_down', name: 'Website down', status: 'fine', proof: `Loaded ${cleanUrl} (${httpStatusLabel})`, category: 'Website health' };
+
     // 26 Structured Signals
     const signals = {
       // Website health
       no_website: { id: 'no_website', name: 'No website', status: 'fine', proof: `Website listed: ${cleanDomain}`, category: 'Website health' },
-      website_down: { id: 'website_down', name: 'Website down', status: 'fine', proof: `Loaded ${cleanUrl} (200)`, category: 'Website health' },
+      website_down: websiteDownSignal,
       no_secure_connection: { id: 'no_secure_connection', name: 'No secure connection', status: !isHttps ? 'problem' : 'fine', proof: isHttps ? 'Loads over HTTPS' : 'Insecure HTTP connection', category: 'Website health' },
       not_mobile_friendly: { id: 'not_mobile_friendly', name: 'Not mobile friendly', status: !hasViewport ? 'problem' : 'fine', proof: hasViewport ? 'Has a mobile viewport tag' : 'Missing mobile viewport tag', category: 'Website health' },
       outdated_site: { id: 'outdated_site', name: 'Outdated site', status: isOutdated ? 'problem' : 'fine', proof: copyrightYear ? `Footer says © ${copyrightYear}` : 'No copyright year found', category: 'Website health' },

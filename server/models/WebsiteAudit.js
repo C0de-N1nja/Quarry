@@ -90,7 +90,9 @@ class WebsiteAudit {
           accessibility_score,
           seo_score,
           violations_count,
-          load_time_ms
+          load_time_ms,
+          site_status: audit_data?.site_status || 'ok',
+          site_status_reason: audit_data?.site_status_reason || null
         }),
         lead_id
       );

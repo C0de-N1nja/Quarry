@@ -1,5 +1,6 @@
 const { CheerioCrawler, MemoryStorageBackend, Log, LogLevel } = require('crawlee');
 const { extractSocialProfilesFromCheerio } = require('./social-domains');
+const { BROWSER_HEADERS, BLOCKED_STATUS_CODES, classifyFetchResult } = require('./http-reachability');
 
 const DEFAULT_PATHS = ['/', '/about', '/team', '/contact', '/privacy'];
 const MAX_REQUESTS_PER_CRAWL = 5;
@@ -270,6 +271,8 @@ class CrawleeContactService {
     if (!startUrl) {
       return {
         ok: false,
+        siteStatus: 'unreachable',
+        siteStatusReason: 'Invalid or missing target URL',
         reason: 'Invalid or missing target URL',
         pagesCrawled: 0,
         emails: [],
@@ -289,6 +292,8 @@ class CrawleeContactService {
     } catch {
       return {
         ok: false,
+        siteStatus: 'unreachable',
+        siteStatusReason: 'Failed to parse target URL origin',
         reason: 'Failed to parse target URL origin',
         pagesCrawled: 0,
         emails: [],
@@ -317,6 +322,11 @@ class CrawleeContactService {
     let ownerSource = null;
     let copyrightYear = null;
     let pagesCrawled = 0;
+    let requestCount = 0;
+    let blockedByFirewall = false;
+    let siteStatus = 'ok';
+    let siteStatusReason = null;
+    let lastFetchError = null;
 
     const quietLogger = new Log({ level: LogLevel.OFF });
     const memoryStorage = new MemoryStorageBackend({ logger: quietLogger });
@@ -326,10 +336,62 @@ class CrawleeContactService {
       logger: quietLogger,
       maxRequestsPerCrawl: maxPages,
       maxRequestRetries: 0,
-      maxConcurrency: 3,
+      maxConcurrency: 1,
       requestHandlerTimeoutSecs: Number(options.requestHandlerTimeoutSecs) || REQUEST_HANDLER_TIMEOUT_SECS,
       navigationTimeoutSecs: Number(options.navigationTimeoutSecs) || REQUEST_HANDLER_TIMEOUT_SECS,
-      async requestHandler({ request, $ }) {
+      preNavigationHooks: [
+        async (ctx) => {
+          if (blockedByFirewall) {
+            if (typeof ctx.skipRequest === 'function') ctx.skipRequest();
+            return;
+          }
+          if (requestCount > 0) {
+            const delayMs = 250 + Math.floor(Math.random() * 250);
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+          }
+          requestCount += 1;
+          ctx.request.headers = {
+            ...ctx.request.headers,
+            ...BROWSER_HEADERS
+          };
+        }
+      ],
+      async failedRequestHandler(ctx, error) {
+        const statusCode = ctx?.response?.statusCode || null;
+        const errMsg = String(error?.message || '');
+        const blockedMatch = errMsg.match(/\b(403|429|503)\b/);
+        const resolvedStatus = statusCode || (blockedMatch ? Number(blockedMatch[1]) : null);
+
+        if (resolvedStatus && BLOCKED_STATUS_CODES.has(resolvedStatus)) {
+          const cls = classifyFetchResult({
+            status: resolvedStatus,
+            headers: ctx?.response?.headers || {}
+          });
+          blockedByFirewall = true;
+          siteStatus = cls.status;
+          siteStatusReason = cls.reason;
+          if (typeof crawler.stop === 'function') await crawler.stop();
+          return;
+        }
+
+        if (pagesCrawled === 0 && !lastFetchError) {
+          lastFetchError = error || new Error('Request failed');
+        }
+      },
+      async requestHandler({ request, $, response }) {
+        const statusCode = response?.statusCode || null;
+        if (pagesCrawled === 0 && statusCode && BLOCKED_STATUS_CODES.has(statusCode)) {
+          const cls = classifyFetchResult({
+            status: statusCode,
+            headers: response?.headers || {},
+            html: $ && typeof $.html === 'function' ? $.html() : ''
+          });
+          blockedByFirewall = true;
+          siteStatus = cls.status;
+          siteStatusReason = cls.reason;
+          if (typeof crawler.stop === 'function') await crawler.stop();
+          return;
+        }
         if (!$) return;
         pagesCrawled += 1;
         const pageUrl = request.loadedUrl || request.url;
@@ -401,10 +463,17 @@ class CrawleeContactService {
     try {
       await crawler.run(seedUrls);
     } catch (err) {
+      if (!blockedByFirewall && pagesCrawled === 0) {
+        const cls = classifyFetchResult({ error: lastFetchError || err });
+        siteStatus = cls.status;
+        siteStatusReason = cls.reason;
+      }
       return {
-        ok: pagesCrawled > 0,
+        ok: !blockedByFirewall && pagesCrawled > 0,
         url: startUrl,
-        reason: pagesCrawled > 0 ? null : (err.message || 'Crawl failed'),
+        siteStatus,
+        siteStatusReason,
+        reason: pagesCrawled > 0 ? null : (siteStatusReason || err.message || 'Crawl failed'),
         pagesCrawled,
         emails: Array.from(emails),
         emailSources,
@@ -417,9 +486,18 @@ class CrawleeContactService {
       };
     }
 
+    if (!blockedByFirewall && pagesCrawled === 0 && lastFetchError) {
+      const cls = classifyFetchResult({ error: lastFetchError });
+      siteStatus = cls.status;
+      siteStatusReason = cls.reason;
+    }
+
     return {
-      ok: true,
+      ok: !blockedByFirewall && pagesCrawled > 0,
       url: startUrl,
+      siteStatus,
+      siteStatusReason,
+      reason: siteStatusReason,
       pagesCrawled,
       emails: Array.from(emails),
       emailSources,

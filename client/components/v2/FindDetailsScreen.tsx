@@ -263,6 +263,18 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
     // 5. Website Verification
     const websiteUrl = activeItem?.verifiedWebsite || dbLead.website || evidence.website_found || null;
     const verification = evidence.verification || null;
+    const auditData = safeParseJson(dossier?.audit?.audit_data) || dossier?.audit?.audit_data || null;
+    const siteFetchStatus: string =
+      evidence.site_fetch_status ||
+      verification?.siteStatus ||
+      auditData?.site_status ||
+      'ok';
+    const siteFetchNote: string | null =
+      siteFetchStatus === 'blocked_firewall'
+        ? 'Site may still be live for local customers, but blocked direct access.'
+        : (siteFetchStatus === 'dns_error' || siteFetchStatus === 'unreachable')
+          ? 'Listed website did not load.'
+          : null;
     const isMxValid = dbContact.is_mx_valid === 1 || enriched.is_mx_valid === 1;
 
     return {
@@ -274,6 +286,8 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
       candidateSocials,
       websiteUrl,
       verification,
+      siteFetchStatus,
+      siteFetchNote,
       decision: evidence.decision || activeItem?.decision || null,
       reason: evidence.reason || null
     };
@@ -664,12 +678,20 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
                           <Globe className="w-3 h-3" />
                           <span>Website</span>
                         </span>
-                        {intel.verification?.httpStatus && (
+                        {intel.siteFetchStatus === 'blocked_firewall' ? (
+                          <Badge variant="warning" className="text-[10px] px-1.5 py-0" title={intel.siteFetchNote || undefined}>
+                            Blocked by firewall
+                          </Badge>
+                        ) : (intel.siteFetchStatus === 'dns_error' || intel.siteFetchStatus === 'unreachable') ? (
+                          <Badge variant="destructive" className="text-[10px] px-1.5 py-0" title={intel.siteFetchNote || undefined}>
+                            Site down
+                          </Badge>
+                        ) : intel.verification?.httpStatus ? (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[9.5px] font-mono tabular-nums font-medium text-[var(--q-ink)]">
                             <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)]" />
                             HTTP {intel.verification.httpStatus}
                           </span>
-                        )}
+                        ) : null}
                       </div>
                       {intel.websiteUrl ? (
                         <div className="space-y-1">
@@ -682,9 +704,9 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
                             <span>{intel.websiteUrl.replace(/^https?:\/\/(www\.)?/, '')}</span>
                             <ExternalLink className="w-3 h-3 shrink-0 text-[var(--q-muted)]" />
                           </a>
-                          {intel.verification?.reason && (
+                          {(intel.siteFetchNote || intel.verification?.reason) && (
                             <p className="text-[11px] leading-relaxed text-[var(--q-muted)]">
-                              {intel.verification.reason}
+                              {intel.siteFetchNote || intel.verification.reason}
                             </p>
                           )}
                         </div>
