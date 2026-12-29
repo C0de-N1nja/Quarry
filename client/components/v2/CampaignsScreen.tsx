@@ -94,7 +94,7 @@ interface CampaignsScreenProps {
 
 type ViewMode = 'folders' | 'grid' | 'list' | 'tree';
 type GroupByMode = 'niche-country' | 'country-niche' | 'flat';
-type SortByMode = 'leads' | 'name' | 'updated' | 'uncontacted' | 'no-website';
+type SortByMode = 'created-asc' | 'created-desc' | 'leads' | 'name' | 'updated' | 'uncontacted' | 'no-website';
 type DensityMode = 'comfortable' | 'compact';
 type GroupLevel = 'niche' | 'country';
 
@@ -114,7 +114,7 @@ interface StoredPrefs {
   visibleMetrics: VisibleMetrics;
 }
 
-const PREFS_STORAGE_KEY = 'quarry_campaigns_prefs_v1';
+const PREFS_STORAGE_KEY = 'quarry_campaigns_prefs_v2';
 
 const DEFAULT_VISIBLE_METRICS: VisibleMetrics = {
   noWebsite: true,
@@ -127,7 +127,7 @@ const DEFAULT_VISIBLE_METRICS: VisibleMetrics = {
 const DEFAULT_PREFS: StoredPrefs = {
   viewMode: 'folders',
   groupBy: 'niche-country',
-  sortBy: 'leads',
+  sortBy: 'created-asc',
   density: 'comfortable',
   visibleMetrics: DEFAULT_VISIBLE_METRICS,
 };
@@ -220,10 +220,17 @@ function getInitials(label: string): string {
 }
 
 function sortCampaignList(items: CampaignItem[], sortBy: SortByMode, sortDir: 'asc' | 'desc' = 'desc'): CampaignItem[] {
-  const factor = sortBy === 'name' ? (sortDir === 'desc' ? -1 : 1) : (sortDir === 'asc' ? -1 : 1);
+  const isNaturalAsc = sortBy === 'name' || sortBy === 'created-asc';
+  const factor = isNaturalAsc ? (sortDir === 'desc' ? -1 : 1) : (sortDir === 'asc' ? -1 : 1);
   return [...items].sort((a, b) => {
     let cmp = 0;
     switch (sortBy) {
+      case 'created-asc':
+        cmp = (parseTimestamp(a.created_at) - parseTimestamp(b.created_at)) || (a.id - b.id);
+        break;
+      case 'created-desc':
+        cmp = (parseTimestamp(b.created_at) - parseTimestamp(a.created_at)) || (b.id - a.id);
+        break;
       case 'name':
         cmp = a.name.localeCompare(b.name);
         break;
@@ -619,7 +626,7 @@ export function CampaignsScreen({
       const normCountry = normalizeCountryFolder(c.location);
       return `${c.name} ${c.location} ${c.niche} ${normNiche} ${normCountry}`.toLowerCase().includes(searchQuery);
     });
-    return sortCampaignList(matched, sortBy, viewMode === 'list' ? listSortDir : (sortBy === 'name' ? 'asc' : 'desc'));
+    return sortCampaignList(matched, sortBy, viewMode === 'list' ? listSortDir : (sortBy === 'name' || sortBy === 'created-asc' ? 'asc' : 'desc'));
   }, [campaigns, statusFilter, searchQuery, activeCampaignId, sortBy, viewMode, listSortDir]);
 
   // Folder drill-down scope
@@ -677,7 +684,7 @@ export function CampaignsScreen({
       if (!secondaryLevel) {
         return {
           ...tf,
-          items: sortCampaignList(tf.items, sortBy, sortBy === 'name' ? 'asc' : 'desc'),
+          items: sortCampaignList(tf.items, sortBy, sortBy === 'name' || sortBy === 'created-asc' ? 'asc' : 'desc'),
           subGroups: [],
         };
       }
@@ -687,7 +694,7 @@ export function CampaignsScreen({
         subGroups: subFolders.map(sf => ({
           key: `${tf.key}::${sf.key}`,
           label: sf.label,
-          items: sortCampaignList(sf.items, sortBy, sortBy === 'name' ? 'asc' : 'desc'),
+          items: sortCampaignList(sf.items, sortBy, sortBy === 'name' || sortBy === 'created-asc' ? 'asc' : 'desc'),
           totalLeads: sf.totalLeads,
           noSite: sf.noWebsiteLeads,
           sent: sf.contactedLeads,
@@ -1873,6 +1880,8 @@ export function CampaignsScreen({
                         leadingIcon={<ArrowUpDown className="w-3.5 h-3.5 text-[var(--q-muted)]" />}
                         minMenuWidth={220}
                       >
+                        <option value="created-asc">Date Added (Oldest First)</option>
+                        <option value="created-desc">Date Added (Newest First)</option>
                         <option value="leads">Most Leads</option>
                         <option value="name">Name (A-Z)</option>
                         <option value="updated">Recently Updated</option>
