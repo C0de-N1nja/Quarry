@@ -182,12 +182,14 @@ function getByPath(obj, dotPath) {
   return cur;
 }
 
-function substituteTemplate(template, { niche = '', city = '' } = {}) {
+function substituteTemplate(template, { niche = '', city = '', limit = 50 } = {}) {
   const safeNiche = encodeURIComponent(String(niche || '').trim());
   const safeCity = encodeURIComponent(String(city || '').trim());
+  const safeLimit = encodeURIComponent(String(Math.max(1, Math.min(250, parseInt(limit, 10) || 50))));
   return String(template || '')
     .replace(/\{\{\s*NICHE\s*\}\}/gi, safeNiche)
-    .replace(/\{\{\s*CITY\s*\}\}/gi, safeCity);
+    .replace(/\{\{\s*CITY\s*\}\}/gi, safeCity)
+    .replace(/\{\{\s*LIMIT\s*\}\}/gi, safeLimit);
 }
 
 function replaceTokenVariants(text, rawToken, placeholder) {
@@ -909,7 +911,7 @@ async function runCustomProvider(recipe, { city = '', niche = '', limit = 50 } =
   if (!recipe || !recipe.endpoint_template) {
     throw new Error('Custom provider recipe is missing endpoint_template.');
   }
-  const targetUrl = substituteTemplate(recipe.endpoint_template, { city, niche });
+  const targetUrl = substituteTemplate(recipe.endpoint_template, { city, niche, limit });
   validatePublicUrl(targetUrl);
 
   const fetched = await fetchPublicBody(targetUrl, { headers: recipe.headers || {} });
@@ -973,7 +975,7 @@ async function testCustomProvider(idOrRecipe, { niche = 'plumber', city = 'Austi
     ok: true,
     id: recipe.id,
     name: recipe.name,
-    urlTested: substituteTemplate(recipe.endpoint_template, { niche, city }),
+    urlTested: substituteTemplate(recipe.endpoint_template, { niche, city, limit }),
     elapsedMs: Date.now() - t0,
     count: leads.length,
     sampleLeads: leads
