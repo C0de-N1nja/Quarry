@@ -337,6 +337,21 @@ class SearchController {
     }
   }
 
+  toggleCustomProvider(req, res) {
+    try {
+      const customProviderService = require('../services/providers/custom-provider-service');
+      const { refreshProviders } = require('../services/providers');
+      const updated = customProviderService.setCustomProviderActive(req.params.id, Boolean(req.body?.isActive));
+      if (!updated) {
+        return res.status(404).json({ success: false, error: 'Custom source not found.' });
+      }
+      refreshProviders();
+      res.json({ success: true, provider: updated });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  }
+
   deleteCustomProvider(req, res) {
     try {
       const customProviderService = require('../services/providers/custom-provider-service');
@@ -373,17 +388,80 @@ class SearchController {
       if (!providerId || !city || !niche) {
         return res.status(400).json({ success: false, error: 'providerId, city, and niche are required' });
       }
-      const { getProvider } = require('../services/providers');
-      const provider = getProvider(providerId);
-      if (!provider || !provider.supportsSearch) {
-        return res.status(404).json({ success: false, error: `Search provider "${providerId}" not found` });
-      }
+      const { getProvider, loadProviders } = require('../services/providers');
+      const safeCity = String(city).trim();
+      const safeNiche = String(niche).trim();
+      const safeLimit = Math.max(1, Math.min(400, Number(limit) || 100));
 
-      const rawLeads = await provider.search({
-        city: String(city).trim(),
-        niche: String(niche).trim(),
-        limit: Math.max(1, Math.min(400, Number(limit) || 100))
-      });
+      let rawLeads = [];
+      let providerBreakdown = [];
+      let responseProviderId = String(providerId).trim();
+
+      if (responseProviderId === 'all') {
+        const enabled = loadProviders().filter(p => p.supportsSearch);
+        if (enabled.length === 0) {
+          return res.status(400).json({ success: false, error: 'No enabled search providers available.' });
+        }
+        const perSourceLimit = Math.max(10, Math.min(200, Math.ceil(safeLimit / Math.max(1, enabled.length)) + 15));
+        const settled = await Promise.allSettled(
+          enabled.map(async p => {
+            const rows = await Promise.race([
+              p.search({ city: safeCity, niche: safeNiche, limit: perSourceLimit }),
+              new Promise((_, reject) => setTimeout(() => reject(new Error('Source timed out')), 25000))
+            ]);
+            return { provider: p, rows: Array.isArray(rows) ? rows : [] };
+          })
+        );
+        const deduped = new Map();
+        const mergeLead = (existing, next) => {
+          const out = { ...existing };
+          for (const [k, v] of Object.entries(next)) {
+            if ((out[k] === null || out[k] === undefined || out[k] === '' || out[k] === 0) && v !== null && v !== undefined && v !== '' && v !== 0) {
+              out[k] = v;
+            }
+          }
+          if (out.website) {
+            out.has_no_website = 0;
+            out.website_status = 'active';
+          }
+          return out;
+        };
+        for (let i = 0; i < settled.length; i++) {
+          const p = enabled[i];
+          const resItem = settled[i];
+          if (resItem.status === 'rejected') {
+            providerBreakdown.push({ id: p.id, name: p.name, found: 0, error: resItem.reason?.message || 'Failed' });
+            continue;
+          }
+          const rows = resItem.value.rows;
+          providerBreakdown.push({ id: p.id, name: p.name, found: rows.length });
+          for (const r of rows) {
+            if (!r?.business_name) continue;
+            const normName = String(r.business_name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            const phoneKey = String(r.phone_e164 || r.phone || '').replace(/\D+/g, '').slice(-8);
+            const cityKey = String(r.city || '').toLowerCase().trim();
+            const key = `${normName}|${phoneKey || cityKey}`;
+            if (deduped.has(key)) {
+              deduped.set(key, mergeLead(deduped.get(key), r));
+            } else {
+              deduped.set(key, r);
+            }
+          }
+        }
+        rawLeads = Array.from(deduped.values()).slice(0, safeLimit);
+      } else {
+        const provider = getProvider(providerId);
+        if (!provider || !provider.supportsSearch) {
+          return res.status(404).json({ success: false, error: `Search provider "${providerId}" not found` });
+        }
+        responseProviderId = provider.id;
+        rawLeads = await provider.search({
+          city: safeCity,
+          niche: safeNiche,
+          limit: safeLimit
+        });
+        providerBreakdown.push({ id: provider.id, name: provider.name, found: rawLeads.length });
+      }
 
       const Lead = require('../models/Lead');
       const Contact = require('../models/Contact');
@@ -420,7 +498,8 @@ class SearchController {
 
       res.json({
         success: true,
-        provider: provider.id,
+        provider: responseProviderId,
+        providerBreakdown,
         total: savedLeads.length,
         newCount: batch?.insertedCount ?? batch?.newCount ?? savedLeads.length,
         leads: savedLeads

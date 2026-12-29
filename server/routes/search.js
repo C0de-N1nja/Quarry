@@ -11,6 +11,7 @@ router.get('/providers', searchController.getProviders);
 router.post('/providers/discover', searchController.discoverProvider);
 router.get('/providers/custom', searchController.listCustomProviders);
 router.post('/providers/custom', searchController.saveCustomProvider);
+router.patch('/providers/custom/:id/toggle', searchController.toggleCustomProvider);
 router.delete('/providers/custom/:id', searchController.deleteCustomProvider);
 router.post('/providers/custom/:id/test', searchController.testCustomProvider);
 router.post('/directory', searchController.searchDirectory);

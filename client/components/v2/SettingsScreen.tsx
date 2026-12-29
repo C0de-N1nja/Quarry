@@ -439,6 +439,25 @@ export function SettingsScreen({
     toast.success(`Exported "${source.name}" recipe JSON`);
   };
 
+  const handleToggleCustomSource = async (source: CustomProviderRecipe) => {
+    const nextActive = !source.is_active;
+    try {
+      const res = await fetch(`/api/search/providers/custom/${encodeURIComponent(source.id)}/toggle`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: nextActive })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || 'Could not update source');
+      }
+      setCustomSources(prev => prev.map(s => (s.id === source.id ? { ...s, is_active: nextActive } : s)));
+      toast.success(`${source.name} ${nextActive ? 'enabled' : 'disabled'}`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not update source');
+    }
+  };
+
   const handleDeleteCustomSource = async (source: CustomProviderRecipe) => {
     if (!window.confirm(`Delete custom lead source "${source.name}"?`)) return;
     try {
@@ -922,7 +941,7 @@ export function SettingsScreen({
                   ? src.countries.join(', ')
                   : 'Global';
                 return (
-                  <div key={src.id} className="px-3.5 py-3 space-y-2.5 hover:bg-[var(--q-surface)]/35 transition-colors">
+                  <div key={src.id} className={cn('px-3.5 py-3 space-y-2.5 hover:bg-[var(--q-surface)]/35 transition-colors', !src.is_active && 'opacity-65')}>
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="min-w-0 space-y-0.5 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -931,6 +950,9 @@ export function SettingsScreen({
                             {src.id}
                           </span>
                           <Badge variant="default" className="text-[10px]">{countriesLabel}</Badge>
+                          <Badge variant={src.is_active ? 'success' : 'default'} className="text-[10px]">
+                            {src.is_active ? 'Enabled' : 'Disabled'}
+                          </Badge>
                         </div>
                         <div className="text-[11px] font-mono truncate text-[var(--q-muted)]">
                           {src.endpoint_template}
@@ -938,6 +960,14 @@ export function SettingsScreen({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          variant={src.is_active ? 'outline' : 'secondary'}
+                          size="xs"
+                          onClick={() => handleToggleCustomSource(src)}
+                          title={src.is_active ? 'Disable source' : 'Enable source'}
+                        >
+                          <span>{src.is_active ? 'Disable' : 'Enable'}</span>
+                        </Button>
                         <Button
                           variant="outline"
                           size="xs"

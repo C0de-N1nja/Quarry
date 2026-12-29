@@ -305,6 +305,7 @@ export function DiscoverScreen({
     (onlyNewInRun ? 1 : 0);
   const sourceShortLabel = useMemo(() => {
     if (searchSource === 'google-maps') return 'Maps';
+    if (searchSource === 'all') return `All (${directoryProviders.length})`;
     const match = directoryProviders.find(p => p.id === searchSource);
     const label = (match?.name || searchSource).toLowerCase();
     if (label.includes('openstreetmap') || label.includes('osm')) return 'OSM';
@@ -384,7 +385,13 @@ export function DiscoverScreen({
       loadSavedForSearch(regionInput.trim(), category.trim(), directLeads);
       fetchQuarryLeads();
       const sec = ((Date.now() - t0) / 1000).toFixed(1);
-      toast.success(`Found ${data.total || 0} leads via ${searchSource} in ${sec}s (${data.newCount || 0} new)`);
+      const breakdown = Array.isArray(data.providerBreakdown) ? data.providerBreakdown : [];
+      if (searchSource === 'all' && breakdown.length > 0) {
+        const okCount = breakdown.filter((b: any) => !b.error).length;
+        toast.success(`Found ${data.total || 0} unique leads across ${okCount}/${breakdown.length} sources in ${sec}s (${data.newCount || 0} new)`);
+      } else {
+        toast.success(`Found ${data.total || 0} leads via ${searchSource} in ${sec}s (${data.newCount || 0} new)`);
+      }
     } catch (err: any) {
       if (err?.name === 'AbortError') {
         toast.info('Fast directory search cancelled');
@@ -571,6 +578,9 @@ export function DiscoverScreen({
                     className="h-8 w-full"
                   >
                     <option value="google-maps">Google Maps</option>
+                    {directoryProviders.length > 1 && (
+                      <option value="all">All enabled sources ({directoryProviders.length})</option>
+                    )}
                     {directoryProviders.map(p => (
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}

@@ -900,6 +900,15 @@ function saveCustomProvider(input = {}) {
   return getCustomProvider(id);
 }
 
+function setCustomProviderActive(id, isActive) {
+  const key = String(id || '').trim();
+  if (!key) return null;
+  const flag = isActive ? 1 : 0;
+  const res = db.prepare('UPDATE custom_providers SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(flag, key);
+  if (res.changes === 0) return null;
+  return getCustomProvider(key);
+}
+
 function deleteCustomProvider(id) {
   const key = String(id || '').trim();
   if (!key) return false;
@@ -994,6 +1003,7 @@ module.exports = {
   listCustomProviders,
   getCustomProvider,
   saveCustomProvider,
+  setCustomProviderActive,
   deleteCustomProvider,
   testCustomProvider
 };
