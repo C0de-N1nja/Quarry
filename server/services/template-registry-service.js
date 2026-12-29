@@ -436,10 +436,18 @@ class TemplateRegistryService {
       };
     }
 
-    if (nextStep >= 3) {
+    if (nextStep >= 4) {
       return {
-        subject: `closing the sample site for ${name}`,
-        body: `Hi there,\n\nI will stop emailing after this. The sample site for ${name} is still up for a few more days if you want a peek:\n${link}\n\nIf timing is better later, just reply anytime. Wishing you a busy week.\n\nBest,\n${senderName}`,
+        subject: `keeping this handy for ${name}`,
+        body: `Hi there,\n\nJust keeping my email handy in case you ever want a fresh website for ${name} later this year. No rush at all, just reply whenever you're ready.\n\nWishing you a great month ahead.\n\nBest,\n${senderName}`,
+        previewUrl: ''
+      };
+    }
+
+    if (nextStep === 3) {
+      return {
+        subject: `still want a look at ${name}'s sample site?`,
+        body: `Hi there,\n\nI know things get busy, so just leaving the sample site for ${name} here in case you get a quick minute:\n${link}\n\nNo pressure at all. If timing is better later, just reply anytime.\n\nBest,\n${senderName}`,
         previewUrl: link
       };
     }

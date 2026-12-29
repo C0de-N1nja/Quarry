@@ -53,6 +53,12 @@ function getJunkEmailReason(rawEmail) {
   if (BLOCKED_EMAIL_DOMAINS.has(domain) || domain.endsWith('.wixpress.com') || domain.endsWith('.sentry.io') || domain.endsWith('.example.com')) {
     return `Skipped junk/placeholder domain (${email}) to protect domain reputation`;
   }
+  if (/\.(gov|edu|mil)(\.[a-z]{2,3})?$|\.ac\.[a-z]{2,3}$|\.k12\.[a-z]{2,3}\.us$/i.test(domain)) {
+    return `Skipped government/education domain (${email})`;
+  }
+  if (/(^|[.-])(school|schools|hospital|hospitals|university|college|district)([.-]|$)/i.test(domain)) {
+    return `Skipped school/hospital/university domain (${email})`;
+  }
   return null;
 }
 
@@ -602,6 +608,35 @@ class BulkEmailService {
           });
           continue;
         }
+        // Global cross-campaign suppression: never re-email an address marked DNC/not_interested/bounced in any campaign
+        const checkEmailGlobal = sanitizeEmail(lead.email);
+        if (checkEmailGlobal) {
+          const suppressedRow = db.prepare(`
+            SELECT l.id, l.tags, l.opted_out
+            FROM contacts c
+            JOIN leads l ON l.id = c.lead_id
+            WHERE LOWER(TRIM(c.email)) = LOWER(?)
+              AND (
+                l.opted_out = 1
+                OR LOWER(COALESCE(l.tags, '')) LIKE '%do_not_contact%'
+                OR LOWER(COALESCE(l.tags, '')) LIKE '%not_interested%'
+                OR LOWER(COALESCE(l.tags, '')) LIKE '%email_bounced%'
+              )
+            LIMIT 1
+          `).get(checkEmailGlobal);
+          if (suppressedRow) {
+            const isBounce = String(suppressedRow.tags || '').toLowerCase().includes('email_bounced');
+            skippedCount++;
+            results.push({
+              leadId: lead.id,
+              businessName: lead.business_name,
+              email: checkEmailGlobal,
+              status: 'skipped',
+              reason: isBounce ? 'Email bounced in another campaign (global skip)' : 'Email marked Not Interested / DNC in another campaign (global skip)'
+            });
+            continue;
+          }
+        }
         const blockedStatuses = allowRepliedReply
           ? ['won', 'closed', 'lost', 'archived']
           : ['replied', 'negotiating', 'won', 'closed', 'lost', 'archived'];
@@ -633,14 +668,14 @@ class BulkEmailService {
           }
         }
         if (sendMode === 'followup') {
-          if (Number(dbLead.sequence_step || 0) >= 3) {
+          if (Number(dbLead.sequence_step || 0) >= 4) {
             skippedCount++;
             results.push({
               leadId: lead.id,
               businessName: lead.business_name,
               email: sanitizeEmail(lead.email) || null,
               status: 'skipped',
-              reason: 'Follow-up sequence already complete (Msg 3)'
+              reason: 'Follow-up sequence already complete (Msg 4)'
             });
             continue;
           }
@@ -673,7 +708,7 @@ class BulkEmailService {
       }
 
       const email = sanitizeEmail(lead.email);
-      const followupNextStep = Math.min(3, Math.max(2, Number(dbLead?.sequence_step || lead.sequence_step || 1) + 1));
+      const followupNextStep = Math.min(4, Math.max(2, Number(dbLead?.sequence_step || lead.sequence_step || 1) + 1));
       const rendered = (sendMode === 'followup' && !override)
         ? templateRegistry.renderFollowUpEmail(dbLead || lead, followupNextStep)
         : templateRegistry.renderForLead('email', lead, override);
@@ -850,10 +885,11 @@ class BulkEmailService {
           try {
             const hasContact = Boolean(dbLead?.contacted_at || dbLead?.last_sequence_sent_at);
             const nextStep = sendMode === 'followup'
-              ? Math.min(3, Math.max(2, Number(dbLead?.sequence_step || 1) + 1))
+              ? Math.min(4, Math.max(2, Number(dbLead?.sequence_step || 1) + 1))
               : (hasContact ? Math.min(4, Number(dbLead?.sequence_step || 1) + 1) : 1);
+            // Msg 2 -> +4d -> Msg 3 -> +25d -> Msg 4 (long-tail check-in) -> stop
             const nextFollowUpDays = sendMode === 'followup'
-              ? (nextStep >= 3 ? 0 : 4)
+              ? (nextStep >= 4 ? 0 : (nextStep === 3 ? 25 : 4))
               : followUpDays;
 
             if (nextFollowUpDays === 0) {
