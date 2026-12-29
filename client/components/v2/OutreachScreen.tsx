@@ -370,7 +370,7 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
       document.removeEventListener('keydown', onKey);
     };
   }, [moreFiltersOpen, moreChannelsOpen, actionsMenuOpen]);
-  const [touchStep, setTouchStep] = useState<'initial' | 'send_link' | 'followup' | 'followup_3' | 'opened'>('initial');
+  const [touchStep, setTouchStep] = useState<'initial' | 'send_link' | 'followup' | 'followup_3' | 'followup_4' | 'opened'>('initial');
   const [tone, setTone] = useState<'elevator' | 'template' | 'short' | 'problem' | 'friendly'>('elevator');
   const [autoOpenOnApprove, setAutoOpenOnApprove] = useState(false);
   const [flagMenuOpen, setFlagMenuOpen] = useState(false);
@@ -703,7 +703,7 @@ const buildProblemSummary = (lead: any) => {
 
   const getInitialDraft = (
     lead: any,
-    stepOverride: 'initial' | 'send_link' | 'followup' | 'followup_3' | 'opened' = touchStep,
+    stepOverride: 'initial' | 'send_link' | 'followup' | 'followup_3' | 'followup_4' | 'opened' = touchStep,
     toneOverride: 'elevator' | 'template' | 'short' | 'problem' | 'friendly' = tone,
     variationOverride: number = variationOffset
   ) => {
@@ -748,10 +748,17 @@ const buildProblemSummary = (lead: any) => {
       };
     }
 
+    if (stepOverride === 'followup_4') {
+      return {
+        subject: `keeping this handy for ${name}`,
+        body: `Hi there,\n\nJust keeping my note handy in case you ever want a fresh website for ${name} later this year. No rush at all, just reply whenever you're ready.\n\nWishing you a great month ahead.`
+      };
+    }
+
     if (stepOverride === 'followup_3') {
       return {
-        subject: `closing the sample site for ${name}`,
-        body: `Hi there,\n\nI will stop ${isEmail ? 'emailing' : 'messaging'} after this. The sample site for ${name} is still up for a few more days if you want a peek:\n${link}\n\nIf timing is better later, just reply anytime. Wishing you a busy week.`
+        subject: `still want a look at ${name}'s sample site?`,
+        body: `Hi there,\n\nI know things get busy, so just leaving the sample site for ${name} here in case you get a quick minute:\n${link}\n\nNo pressure at all. If timing is better later, just reply anytime.`
       };
     }
 
@@ -845,7 +852,9 @@ const buildProblemSummary = (lead: any) => {
       setTouchStep('opened');
     } else if (isRepliedLead(activeLead) && isDmChannel) {
       setTouchStep('send_link');
-    } else if (touches >= 2) {
+    } else if (touches >= 3) {
+      setTouchStep('followup_4');
+    } else if (touches === 2) {
       setTouchStep('followup_3');
     } else if (touches === 1) {
       setTouchStep('followup');
@@ -1339,7 +1348,8 @@ const buildProblemSummary = (lead: any) => {
     if (touchStep === 'initial') return { num: 1, days: 3, label: 'Msg 1 sent (follow-up in 3d)' };
     if (touchStep === 'send_link') return { num: 2, days: 4, label: 'Preview link sent (Msg 2)' };
     if (touchStep === 'followup') return { num: 2, days: 4, label: 'Msg 2 sent (follow-up in 4d)' };
-    if (touchStep === 'followup_3') return { num: 3, days: 0, label: 'Msg 3 sent (sequence complete)' };
+    if (touchStep === 'followup_3') return { num: 3, days: 25, label: 'Msg 3 sent (Day-30 follow-up in 25d)' };
+    if (touchStep === 'followup_4') return { num: 4, days: 0, label: 'Msg 4 sent (sequence complete)' };
     const nextNum = Math.max(2, getTouchCount(activeLead) + 1);
     return { num: nextNum, days: 3, label: `Opened-link follow-up sent (Msg ${nextNum})` };
   };
@@ -2413,6 +2423,7 @@ const buildProblemSummary = (lead: any) => {
                     ...(isDmChannel ? [{ id: 'send_link', label: 'Send Link (Replied)' }] : []),
                     { id: 'followup', label: '2nd Follow-Up' },
                     { id: 'followup_3', label: '3rd Follow-Up' },
+                    { id: 'followup_4', label: '4th Follow-Up' },
                     {
                       id: 'opened',
                       label: (Number(activeLead.preview_opens) || 0) > 0
