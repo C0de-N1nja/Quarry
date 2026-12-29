@@ -58,18 +58,18 @@ import { cn } from '@/lib/utils';
 type ScreenId = 'today' | 'calendar' | 'campaigns' | 'discover' | 'prospects' | 'research' | 'replies' | 'followups' | 'outreach' | 'pipeline' | 'activity' | 'templates' | 'settings';
 
 const SCREEN_LABELS: Record<ScreenId, string> = {
-  today: 'Today',
+  today: 'Home',
   calendar: 'Calendar',
   campaigns: 'Campaigns',
-  discover: '1. Leads · Scan Map',
-  prospects: '1. Leads · Prospects',
-  research: '1. Leads · Find Details',
-  replies: '2. Outreach · Replies',
-  followups: '2. Outreach · Follow-Ups',
-  outreach: '2. Outreach · New Outreach',
-  pipeline: '3. Results · Deals',
-  activity: '3. Results · Daily History',
-  templates: 'Preview pages',
+  discover: 'Find Leads · Search Map',
+  prospects: 'Find Leads · All Leads',
+  research: 'Find Leads · Find Emails',
+  replies: 'Messages · Replies',
+  followups: 'Messages · Follow-ups',
+  outreach: 'Messages · New Message',
+  pipeline: 'Results · Deals',
+  activity: 'Results · History',
+  templates: 'Sample Sites',
   settings: 'Settings'
 };
 
@@ -438,7 +438,7 @@ export function QuarryShell() {
             <button
               type="button"
               onClick={() => setCampaignMenuOpen(prev => !prev)}
-              title={activeCampaignObj ? `Active campaign: ${activeCampaignObj.name} (click to switch)` : 'All Campaigns (click to switch)'}
+              title={activeCampaignObj ? `Active campaign: ${activeCampaignObj.name} (click to switch)` : 'All businesses (click to switch)'}
               className={cn(
                 'w-full py-1.5 rounded-lg flex items-center gap-2 transition-colors hover:bg-[var(--q-card)] cursor-pointer',
                 sidebarCollapsed ? 'justify-center px-0' : 'px-2 justify-between'
@@ -453,9 +453,7 @@ export function QuarryShell() {
                   <div className="text-[11px] truncate text-[var(--q-muted)] flex items-center gap-1.5">
                     {activeCampaignObj && <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-brand)] shrink-0" />}
                     <span className="truncate">
-                      {activeCampaignObj
-                        ? activeCampaignObj.name
-                        : (regionInput || category ? `${regionInput || 'All cities'} · ${category || 'All'}` : 'All Campaigns')}
+                      {activeCampaignObj ? activeCampaignObj.name : 'All businesses'}
                     </span>
                   </div>
                 </div>
@@ -585,40 +583,38 @@ export function QuarryShell() {
             </button>
           </div>
 
-          {/* 4-STEP DAILY WORKFLOW NAV */}
+          {/* PRIMARY NAVIGATION */}
           <div data-tour="sidebar-nav">
             <div className={cn('px-2 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--q-muted)]', sidebarCollapsed && 'hidden')}>
-              Workflow
+              Menu
             </div>
             {[
               {
                 id: 'today',
-                label: 'Today',
+                label: 'Home',
                 icon: Home,
                 active: screen === 'today',
                 onClick: () => navigateTo('today', null)
               },
               {
                 id: 'leads',
-                label: '1. Leads',
+                label: 'Find Leads',
                 icon: Users,
-                count: prospectsCount > 0 ? prospectsCount : undefined,
                 active: isLeadsGroup,
-                onClick: () => navigateTo(leads.length > 0 ? 'prospects' : 'discover', null)
+                onClick: () => navigateTo('discover', null)
               },
               {
                 id: 'outreach',
-                label: '2. Outreach',
+                label: 'Messages',
                 icon: Send,
-                count: (globalRepliedCount + globalDueCount) > 0 ? (globalRepliedCount + globalDueCount) : (queueCount > 0 ? queueCount : undefined),
+                replyCount: globalRepliedCount > 0 ? globalRepliedCount : undefined,
                 active: isOutreachGroup,
                 onClick: () => navigateTo(globalRepliedCount > 0 ? 'replies' : (globalDueCount > 0 ? 'followups' : 'outreach'), null)
               },
               {
                 id: 'results',
-                label: '3. Results',
+                label: 'Results',
                 icon: TrendingUp,
-                count: todaySentCount,
                 active: isResultsGroup,
                 onClick: () => navigateTo('activity', null)
               }
@@ -629,10 +625,14 @@ export function QuarryShell() {
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  title={sidebarCollapsed ? item.label : undefined}
-                  aria-label={item.label}
+                  title={
+                    sidebarCollapsed
+                      ? (item.replyCount ? `${item.label} (${item.replyCount} replies)` : item.label)
+                      : (item.replyCount ? `${item.replyCount} replies waiting` : undefined)
+                  }
+                  aria-label={item.replyCount ? `${item.label} (${item.replyCount} replies)` : item.label}
                   className={cn(
-                    'w-full flex items-center py-2 rounded-[11px] text-[12.5px] mb-1 transition-all border cursor-pointer',
+                    'relative w-full flex items-center py-2 rounded-[11px] text-[12.5px] mb-1 transition-all border cursor-pointer',
                     sidebarCollapsed ? 'justify-center px-0' : 'justify-between px-2.5',
                     item.active
                       ? 'bg-[var(--q-accent-soft)] border-[var(--q-accent-border)] text-[var(--q-accent)] font-semibold'
@@ -643,9 +643,12 @@ export function QuarryShell() {
                     <Icon className={cn(sidebarCollapsed ? 'w-[18px] h-[18px]' : 'w-3.5 h-3.5', item.active ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')} />
                     {!sidebarCollapsed && <span>{item.label}</span>}
                   </span>
-                  {!sidebarCollapsed && item.count !== undefined && (
-                    <span className={cn('text-[11px] tabular-nums', item.active ? 'text-[var(--q-accent)] font-semibold' : 'text-[var(--q-muted)]')}>
-                      {Number(item.count).toLocaleString()}
+                  {sidebarCollapsed && item.replyCount !== undefined && (
+                    <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[var(--q-accent)] ring-2 ring-[var(--q-card)]" />
+                  )}
+                  {!sidebarCollapsed && item.replyCount !== undefined && (
+                    <span className="text-[10.5px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full bg-[var(--q-accent-soft)] text-[var(--q-accent)]">
+                      {item.replyCount.toLocaleString()}
                     </span>
                   )}
                 </button>
@@ -653,15 +656,15 @@ export function QuarryShell() {
             })}
           </div>
 
-          {/* Manage Section */}
+          {/* Secondary Section */}
           <div className={cn('px-2 mt-5 mb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--q-muted)]', sidebarCollapsed && 'hidden')}>
             Manage
           </div>
           {sidebarCollapsed && <div className="my-2 mx-2 border-t border-[var(--q-border)]" />}
           {[
-            { id: 'calendar', label: 'Calendar', icon: CalendarDays },
             { id: 'campaigns', label: 'Campaigns', icon: Target, badge: campaigns.length > 0 ? String(campaigns.length) : undefined },
-            { id: 'templates', label: 'Preview pages', icon: LayoutTemplate, badge: templateCount > 0 ? String(templateCount) : undefined }
+            { id: 'calendar', label: 'Calendar', icon: CalendarDays },
+            { id: 'templates', label: 'Sample Sites', icon: LayoutTemplate }
           ].map(item => {
             const Icon = item.icon;
             const active = screen === item.id;
@@ -699,7 +702,11 @@ export function QuarryShell() {
           <button
             type="button"
             onClick={() => navigateTo('settings', null)}
-            title={sidebarCollapsed ? 'Settings' : undefined}
+            title={
+              companionVersion
+                ? `Settings (Companion v${companionVersion} connected)`
+                : (sidebarCollapsed ? 'Settings' : (realtimeConnected ? 'Settings (sync active)' : 'Settings (reconnecting...)'))
+            }
             aria-label="Settings"
             className={cn(
               'w-full flex items-center py-2 rounded-[11px] text-[12.5px] transition-all border cursor-pointer',
@@ -814,34 +821,6 @@ export function QuarryShell() {
           </div>
 
           <div className="flex items-center gap-2">
-            <div data-tour="live-status" className="flex items-center gap-2">
-              <span
-                className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--q-muted)]"
-                title={realtimeConnected ? 'Real-time SSE sync connected to Quarry server' : 'Reconnecting real-time sync...'}
-              >
-                <span
-                  className={cn(
-                    'w-1.5 h-1.5 rounded-full',
-                    realtimeConnected ? 'bg-[var(--q-ok)]' : 'bg-amber-500 animate-pulse'
-                  )}
-                />
-                {realtimeConnected ? 'Live' : 'Syncing'}
-              </span>
-
-              {companionVersion && (
-                <Badge
-                  variant="default"
-                  className="hidden md:inline-flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-[var(--q-body)]"
-                  title="Quarry Companion Brave extension connected for two-way WhatsApp Web sync"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)]" />
-                  Ext v{companionVersion}
-                </Badge>
-              )}
-            </div>
-
-            <div className="w-px h-4 bg-[var(--q-border)] mx-0.5" />
-
             <Button
               variant="ghost"
               size="icon"
@@ -867,7 +846,7 @@ export function QuarryShell() {
             />
           ) : (
             <>
-              {/* Unified 3-Step Leads Sub-Tab Bar */}
+              {/* Unified Leads Sub-Tab Bar */}
               {isLeadsGroup && (
                 <div
                   data-tour="leads-subtabs"
@@ -875,9 +854,9 @@ export function QuarryShell() {
                 >
                   <div className="inline-flex items-center gap-1 p-1 rounded-[10px] bg-[var(--q-surface)] border border-[var(--q-border)]">
                     {[
-                      { id: 'discover' as const, label: '1. Scan Map', icon: Search, count: discoverCount > 0 ? discoverCount : undefined },
-                      { id: 'prospects' as const, label: '2. Prospects & Audit', icon: Users, count: prospectsCount },
-                      { id: 'research' as const, label: '3. Find Emails', icon: Radar, count: queueCount > 0 ? queueCount : undefined }
+                      { id: 'discover' as const, label: 'Search Map', icon: Search, count: discoverCount > 0 ? discoverCount : undefined },
+                      { id: 'prospects' as const, label: 'All Leads', icon: Users, count: prospectsCount },
+                      { id: 'research' as const, label: 'Find Emails', icon: Radar, count: queueCount > 0 ? queueCount : undefined }
                     ].map(tab => {
                       const Icon = tab.icon;
                       const active = screen === tab.id;
@@ -896,28 +875,28 @@ export function QuarryShell() {
                           <Icon className={cn('w-3.5 h-3.5', active ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')} />
                           <span>{tab.label}</span>
                           {tab.count !== undefined && (
-                            <Badge className="text-[10px] font-mono px-1.5 py-0 rounded-full border-0 bg-[var(--q-muted-bg)] text-[var(--q-muted)]">
-                              {tab.count}
-                            </Badge>
+                            <span className="text-[11px] font-medium tabular-nums text-[var(--q-muted)]">
+                              {tab.count.toLocaleString()}
+                            </span>
                           )}
                         </button>
                       );
                     })}
                   </div>
                   <span className="text-[11px] hidden md:inline text-[var(--q-muted)]">
-                    Scan a city -&gt; Filter &amp; Audit websites -&gt; Find emails -&gt; Send in 2. Outreach
+                    Search a city, review your leads, find emails, then send in Messages
                   </span>
                 </div>
               )}
 
-              {/* Unified 3-Tab Outreach Sub-Tab Bar */}
+              {/* Unified Messages Sub-Tab Bar */}
               {isOutreachGroup && (
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--q-border)]">
                   <div className="inline-flex items-center gap-1 p-1 rounded-[10px] bg-[var(--q-surface)] border border-[var(--q-border)]">
                     {[
-                      { id: 'replies' as const, label: 'Replies', icon: MessageSquareReply, count: globalRepliedCount, iconClass: 'text-[var(--q-accent)]', badgeClass: 'text-[var(--q-accent)]' },
-                      { id: 'followups' as const, label: 'Follow-Ups', icon: CalendarClock, count: globalDueCount, iconClass: 'text-[var(--q-warn)]', badgeClass: 'text-[var(--q-warn)]' },
-                      { id: 'outreach' as const, label: 'New Outreach', icon: Send, count: queueCount > 0 ? queueCount : undefined, iconClass: 'text-[var(--q-accent)]', badgeClass: 'text-[var(--q-muted)]' }
+                      { id: 'replies' as const, label: 'Replies', icon: MessageSquareReply, count: globalRepliedCount, iconClass: 'text-[var(--q-accent)]', countClass: 'text-[var(--q-accent)] font-semibold' },
+                      { id: 'followups' as const, label: 'Follow-ups', icon: CalendarClock, count: globalDueCount, iconClass: 'text-[var(--q-warn)]', countClass: 'text-[var(--q-muted)]' },
+                      { id: 'outreach' as const, label: 'New Message', icon: Send, count: queueCount > 0 ? queueCount : undefined, iconClass: 'text-[var(--q-accent)]', countClass: 'text-[var(--q-muted)]' }
                     ].map(tab => {
                       const Icon = tab.icon;
                       const active = screen === tab.id;
@@ -936,9 +915,9 @@ export function QuarryShell() {
                           <Icon className={cn('w-3.5 h-3.5', active ? tab.iconClass : 'text-[var(--q-muted)]')} />
                           <span>{tab.label}</span>
                           {tab.count !== undefined && tab.count > 0 && (
-                            <Badge className={cn('text-[10px] font-mono px-1.5 py-0 rounded-full border-0 bg-[var(--q-muted-bg)]', tab.badgeClass)}>
-                              {tab.count}
-                            </Badge>
+                            <span className={cn('text-[11px] font-medium tabular-nums', tab.countClass)}>
+                              {tab.count.toLocaleString()}
+                            </span>
                           )}
                         </button>
                       );
@@ -947,7 +926,7 @@ export function QuarryShell() {
                 </div>
               )}
 
-              {/* Unified 2-Tab Results Sub-Tab Bar */}
+              {/* Unified Results Sub-Tab Bar */}
               {isResultsGroup && (
                 <div
                   data-tour="results-subtabs"
@@ -955,8 +934,8 @@ export function QuarryShell() {
                 >
                   <div className="inline-flex items-center gap-1 p-1 rounded-[10px] bg-[var(--q-surface)] border border-[var(--q-border)]">
                     {[
-                      { id: 'activity' as const, label: 'Daily History', icon: CalendarDays, count: todaySentCount },
-                      { id: 'pipeline' as const, label: 'Deals Board', icon: Kanban, count: activeDealsCount }
+                      { id: 'activity' as const, label: 'History', icon: CalendarDays, count: todaySentCount },
+                      { id: 'pipeline' as const, label: 'Deals', icon: Kanban, count: activeDealsCount }
                     ].map(tab => {
                       const Icon = tab.icon;
                       const active = screen === tab.id;
@@ -975,9 +954,9 @@ export function QuarryShell() {
                           <Icon className={cn('w-3.5 h-3.5', active ? 'text-[var(--q-accent)]' : 'text-[var(--q-muted)]')} />
                           <span>{tab.label}</span>
                           {tab.count !== undefined && (
-                            <Badge className="text-[10px] font-mono px-1.5 py-0 rounded-full border-0 bg-[var(--q-muted-bg)] text-[var(--q-muted)]">
-                              {tab.count}
-                            </Badge>
+                            <span className="text-[11px] font-medium tabular-nums text-[var(--q-muted)]">
+                              {tab.count.toLocaleString()}
+                            </span>
                           )}
                         </button>
                       );
