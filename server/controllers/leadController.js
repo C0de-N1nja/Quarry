@@ -19,9 +19,10 @@ class LeadController {
       } = req.query;
       let parsedLimit;
       if (limit === 'all' || limit === '0' || limit === 0 || !limit) {
-        parsedLimit = 10000;
+        parsedLimit = null;
       } else {
-        parsedLimit = parseInt(limit, 10) || 10000;
+        const n = parseInt(limit, 10);
+        parsedLimit = Number.isFinite(n) && n > 0 ? n : null;
       }
       const parsedOffset = parseInt(offset, 10) || 0;
 

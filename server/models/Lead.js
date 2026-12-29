@@ -169,8 +169,16 @@ class Lead {
       query += ' ORDER BY (CASE WHEN l.has_no_website = 1 THEN 0 ELSE 1 END), l.rating DESC, l.reviews_count DESC, l.id DESC LIMIT ? OFFSET ?';
       params.push(todayLimit, parseInt(offset, 10) || 0);
     } else {
-      query += ' ORDER BY l.id DESC LIMIT ? OFFSET ?';
-      params.push(parseInt(limit, 10) || 10000, parseInt(offset, 10) || 0);
+      query += ' ORDER BY l.id DESC';
+      const parsedLimit = limit === null || limit === undefined || limit === 'all' ? null : parseInt(limit, 10);
+      const parsedOffset = parseInt(offset, 10) || 0;
+      if (parsedLimit && parsedLimit > 0) {
+        query += ' LIMIT ? OFFSET ?';
+        params.push(parsedLimit, parsedOffset);
+      } else if (parsedOffset > 0) {
+        query += ' LIMIT -1 OFFSET ?';
+        params.push(parsedOffset);
+      }
     }
 
     return db.prepare(query).all(...params);
