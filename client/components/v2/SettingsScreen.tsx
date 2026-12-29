@@ -944,15 +944,13 @@ export function SettingsScreen({
                   <div key={src.id} className={cn('px-3.5 py-3 space-y-2.5 hover:bg-[var(--q-surface)]/35 transition-colors', !src.is_active && 'opacity-65')}>
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="min-w-0 space-y-0.5 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
                           <span className="font-semibold text-[var(--q-ink)]">{src.name}</span>
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-surface)] text-[10px] font-mono text-[var(--q-muted)]">
-                            {src.id}
-                          </span>
-                          <Badge variant="default" className="text-[10px]">{countriesLabel}</Badge>
-                          <Badge variant={src.is_active ? 'success' : 'default'} className="text-[10px]">
+                          <span className="text-[11px] text-[var(--q-muted)]">{countriesLabel}</span>
+                          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[10px] font-medium text-[var(--q-ink)]">
+                            <span className={cn('w-1.5 h-1.5 rounded-full', src.is_active ? 'bg-[var(--q-ok)]' : 'bg-[var(--q-muted)]')} />
                             {src.is_active ? 'Enabled' : 'Disabled'}
-                          </Badge>
+                          </span>
                         </div>
                         <div className="text-[11px] font-mono truncate text-[var(--q-muted)]">
                           {src.endpoint_template}
