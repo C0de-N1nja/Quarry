@@ -294,6 +294,79 @@ class SearchController {
     }
   }
 
+  async discoverProvider(req, res) {
+    try {
+      const { url, sampleNiche = '', sampleCity = '', headers = {} } = req.body || {};
+      if (!url || !String(url).trim()) {
+        return res.status(400).json({ ok: false, success: false, blockedReason: 'Please paste a public URL to analyze.' });
+      }
+      const customProviderService = require('../services/providers/custom-provider-service');
+      const result = await customProviderService.discoverFromUrl({
+        url: String(url).trim(),
+        sampleNiche: String(sampleNiche || '').trim(),
+        sampleCity: String(sampleCity || '').trim(),
+        headers
+      });
+      if (!result.ok) {
+        return res.status(400).json({ success: false, ...result });
+      }
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(400).json({ ok: false, success: false, blockedReason: err.message });
+    }
+  }
+
+  listCustomProviders(req, res) {
+    try {
+      const customProviderService = require('../services/providers/custom-provider-service');
+      res.json({ success: true, providers: customProviderService.listCustomProviders() });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  saveCustomProvider(req, res) {
+    try {
+      const customProviderService = require('../services/providers/custom-provider-service');
+      const { refreshProviders } = require('../services/providers');
+      const saved = customProviderService.saveCustomProvider(req.body || {});
+      refreshProviders();
+      res.json({ success: true, provider: saved });
+    } catch (err) {
+      res.status(400).json({ success: false, error: err.message });
+    }
+  }
+
+  deleteCustomProvider(req, res) {
+    try {
+      const customProviderService = require('../services/providers/custom-provider-service');
+      const { refreshProviders } = require('../services/providers');
+      const deleted = customProviderService.deleteCustomProvider(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ success: false, error: 'Custom source not found.' });
+      }
+      refreshProviders();
+      res.json({ success: true, deleted: true });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
+  async testCustomProvider(req, res) {
+    try {
+      const customProviderService = require('../services/providers/custom-provider-service');
+      const { niche = 'plumber', city = 'Austin', limit = 5 } = req.body || {};
+      const result = await customProviderService.testCustomProvider(req.params.id, {
+        niche: String(niche || 'plumber').trim(),
+        city: String(city || 'Austin').trim(),
+        limit
+      });
+      res.json({ success: true, ...result });
+    } catch (err) {
+      res.status(400).json({ success: false, ok: false, error: err.message });
+    }
+  }
+
   async searchDirectory(req, res) {
     try {
       const { providerId, city, niche, limit = 100, campaignId = null } = req.body || {};

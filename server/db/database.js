@@ -288,6 +288,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_rescued_replies_sender ON rescued_replies (sender_email);
 `);
 
+// Declarative Custom Lead Source Recipes (zero eval, zero arbitrary code)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS custom_providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    endpoint_template TEXT NOT NULL,
+    method TEXT DEFAULT 'GET',
+    headers_json TEXT DEFAULT '{}',
+    list_path TEXT NOT NULL,
+    field_map_json TEXT NOT NULL,
+    countries_json TEXT DEFAULT '["*"]',
+    niches_json TEXT DEFAULT '["*"]',
+    source_sample_url TEXT DEFAULT '',
+    is_active INTEGER DEFAULT 1,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
 // Seed default sales templates if empty
 const countTemplates = db.prepare('SELECT COUNT(*) as count FROM templates').get();
 if (countTemplates.count === 0) {

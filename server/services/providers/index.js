@@ -15,7 +15,7 @@ function loadProviders(forceReload = false) {
   }
 
   for (const file of entries.sort()) {
-    if (!file.endsWith('.js') || file === 'index.js' || file.startsWith('_')) continue;
+    if (!file.endsWith('.js') || file === 'index.js' || file === 'custom-provider-service.js' || file.startsWith('_')) continue;
     const fullPath = path.join(PROVIDERS_DIR, file);
     try {
       if (forceReload) delete require.cache[require.resolve(fullPath)];
@@ -50,19 +50,47 @@ function loadProviders(forceReload = false) {
     }
   }
 
+  try {
+    const customProviderService = require('./custom-provider-service');
+    const customRows = customProviderService.listCustomProviders({ activeOnly: true });
+    const existingIds = new Set(loaded.map(p => p.id.toLowerCase()));
+    for (const recipe of customRows) {
+      if (existingIds.has(recipe.id.toLowerCase())) continue;
+      loaded.push({
+        id: recipe.id,
+        name: recipe.name,
+        description: recipe.description || 'Custom declarative JSON source',
+        countries: Array.isArray(recipe.countries) && recipe.countries.length > 0 ? recipe.countries : ['*'],
+        niches: Array.isArray(recipe.niches) && recipe.niches.length > 0 ? recipe.niches : ['*'],
+        supportsSearch: true,
+        supportsLookup: false,
+        isCustom: true,
+        search: (args) => customProviderService.runCustomProvider(recipe, args),
+        lookupByBusiness: null
+      });
+    }
+  } catch {
+    // Gracefully ignore if custom_providers table is not yet initialized
+  }
+
   cachedProviders = loaded;
   return loaded;
 }
 
+function refreshProviders() {
+  return loadProviders(true);
+}
+
 function listProviders() {
-  return loadProviders().map(({ id, name, description, countries, niches, supportsSearch, supportsLookup }) => ({
+  return loadProviders().map(({ id, name, description, countries, niches, supportsSearch, supportsLookup, isCustom }) => ({
     id,
     name,
     description,
     countries,
     niches,
     supportsSearch,
-    supportsLookup
+    supportsLookup,
+    isCustom: Boolean(isCustom)
   }));
 }
 
@@ -78,6 +106,7 @@ function getProvidersForCountry(iso2) {
 
 module.exports = {
   loadProviders,
+  refreshProviders,
   listProviders,
   getProvider,
   getProvidersForCountry

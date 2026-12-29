@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import {
   CheckCircle2,
+  Database,
+  Download,
   Gauge,
   Globe,
   Loader2,
@@ -22,8 +24,10 @@ import {
   Sparkles,
   Play,
   Trash2,
+  Upload,
   X
 } from 'lucide-react';
+import { CustomSourceModal, type CustomProviderRecipe } from './CustomSourceModal';
 
 interface BuiltInProvider {
   id: string;
@@ -137,7 +141,29 @@ const SMTP_PRESETS = [
   }
 ] as const;
 
-export function SettingsScreen() {
+type SettingsTabId = 'email' | 'autopilot' | 'lead-sources' | 'integrations' | 'performance';
+
+interface DirectoryProviderSummary {
+  id: string;
+  name: string;
+  description: string;
+  countries: string[];
+  supportsSearch: boolean;
+  supportsLookup: boolean;
+  isCustom?: boolean;
+}
+
+interface SettingsScreenProps {
+  initialTab?: SettingsTabId;
+  initialTabNonce?: number;
+  openAddSourceOnMount?: boolean;
+}
+
+export function SettingsScreen({
+  initialTab,
+  initialTabNonce,
+  openAddSourceOnMount = false
+}: SettingsScreenProps = {}) {
   const { notionApiKey, setNotionApiKey, previewBaseUrl, setPreviewBaseUrl } = useQuarry();
   const [keyDraft, setKeyDraft] = useState(notionApiKey);
   const [urlDraft, setUrlDraft] = useState(previewBaseUrl);
@@ -147,7 +173,16 @@ export function SettingsScreen() {
   const [loadingAccounts, setLoadingAccounts] = useState(true);
 
   const [showForm, setShowForm] = useState(false);
-  const [activeTab, setActiveTab] = useState<'email' | 'autopilot' | 'integrations' | 'performance'>('email');
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || 'email');
+  const [dirProviders, setDirProviders] = useState<DirectoryProviderSummary[]>([]);
+  const [customSources, setCustomSources] = useState<CustomProviderRecipe[]>([]);
+  const [loadingSources, setLoadingSources] = useState(false);
+  const [showCustomSourceModal, setShowCustomSourceModal] = useState(false);
+  const [openImportInModal, setOpenImportInModal] = useState(false);
+  const [testingSourceId, setTestingSourceId] = useState<string | null>(null);
+  const [testNiche, setTestNiche] = useState('plumber');
+  const [testCity, setTestCity] = useState('Austin');
+  const [testResult, setTestResult] = useState<{ id: string; count: number; elapsedMs: number; sampleLeads: any[] } | null>(null);
   const [autopilot, setAutopilot] = useState<{
     enabled: boolean;
     autoFollowUps: boolean;
@@ -322,6 +357,101 @@ export function SettingsScreen() {
   useEffect(() => {
     loadEmailConfig();
   }, []);
+
+  useEffect(() => {
+    if (initialTab) setActiveTab(initialTab);
+    if (openAddSourceOnMount) {
+      setOpenImportInModal(false);
+      setShowCustomSourceModal(true);
+    }
+  }, [initialTab, initialTabNonce, openAddSourceOnMount]);
+
+  const loadLeadSources = async () => {
+    setLoadingSources(true);
+    try {
+      const [allRes, customRes] = await Promise.all([
+        fetch('/api/search/providers', { cache: 'no-store' }),
+        fetch('/api/search/providers/custom', { cache: 'no-store' })
+      ]);
+      const allJson = allRes.ok ? await allRes.json() : null;
+      const customJson = customRes.ok ? await customRes.json() : null;
+      if (Array.isArray(allJson?.providers)) setDirProviders(allJson.providers);
+      if (Array.isArray(customJson?.providers)) setCustomSources(customJson.providers);
+    } catch {
+      // Leave previous state intact on transient error
+    } finally {
+      setLoadingSources(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'lead-sources') {
+      loadLeadSources();
+    }
+  }, [activeTab]);
+
+  const handleTestCustomSource = async (source: CustomProviderRecipe) => {
+    setTestingSourceId(source.id);
+    const tid = toast.loading(`Testing "${source.name}"...`);
+    try {
+      const res = await fetch(`/api/search/providers/custom/${encodeURIComponent(source.id)}/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ niche: testNiche.trim() || 'plumber', city: testCity.trim() || 'Austin', limit: 5 })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Test failed');
+      setTestResult({
+        id: source.id,
+        count: data.count || 0,
+        elapsedMs: data.elapsedMs || 0,
+        sampleLeads: Array.isArray(data.sampleLeads) ? data.sampleLeads : []
+      });
+      toast.success(`${source.name}: ${data.count || 0} leads in ${((data.elapsedMs || 0) / 1000).toFixed(1)}s`, { id: tid });
+    } catch (err: any) {
+      toast.error(err?.message || 'Test failed', { id: tid });
+    } finally {
+      setTestingSourceId(null);
+    }
+  };
+
+  const handleExportRecipe = (source: CustomProviderRecipe) => {
+    const cleanRecipe = {
+      name: source.name,
+      description: source.description || '',
+      endpoint_template: source.endpoint_template,
+      method: source.method || 'GET',
+      headers: source.headers || {},
+      list_path: source.list_path,
+      field_map: source.field_map,
+      countries: source.countries || ['*'],
+      niches: source.niches || ['*']
+    };
+    const blob = new Blob([JSON.stringify(cleanRecipe, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${source.id || 'custom-source'}.quarry-source.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported "${source.name}" recipe JSON`);
+  };
+
+  const handleDeleteCustomSource = async (source: CustomProviderRecipe) => {
+    if (!window.confirm(`Delete custom lead source "${source.name}"?`)) return;
+    try {
+      const res = await fetch(`/api/search/providers/custom/${encodeURIComponent(source.id)}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Could not delete source');
+      if (testResult?.id === source.id) setTestResult(null);
+      toast.success(`Deleted "${source.name}"`);
+      await loadLeadSources();
+    } catch (err: any) {
+      toast.error(err?.message || 'Delete failed');
+    }
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -505,6 +635,7 @@ export function SettingsScreen() {
         {([
           { id: 'email', label: 'Sending Email', icon: Mail },
           { id: 'autopilot', label: 'Autopilot', icon: Sparkles },
+          { id: 'lead-sources', label: 'Lead Sources', icon: Database },
           { id: 'integrations', label: 'Integrations', icon: Globe },
           { id: 'performance', label: 'Performance', icon: Gauge }
         ] as const).map(item => {
@@ -685,6 +816,193 @@ export function SettingsScreen() {
             {savingAutopilot && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             <span>Save Autopilot</span>
           </Button>
+        </div>
+      </Card>
+      )}
+
+      {activeTab === 'lead-sources' && (
+      <Card className="p-5 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-[var(--q-ink)]">Lead Sources</h3>
+            <p className="text-xs mt-0.5 text-[var(--q-muted)] max-w-xl">
+              Add any public JSON, JSON-LD, or Next.js business directory by pasting a search URL. Saved sources use declarative JSON recipes (zero arbitrary code) and appear immediately in Find Leads.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setOpenImportInModal(true);
+                setShowCustomSourceModal(true);
+              }}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import JSON</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setOpenImportInModal(false);
+                setShowCustomSourceModal(true);
+              }}
+              className="font-semibold"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add source from URL</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* Built-in Sources */}
+        <div className="space-y-2 pt-3 border-t border-[var(--q-border)]">
+          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+            Built-in Sources
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 rounded-lg border border-[var(--q-border)] overflow-hidden divide-y sm:divide-y-0 sm:divide-x divide-[var(--q-border)]">
+            <div className="px-3.5 py-3 flex items-center justify-between gap-2 bg-[var(--q-card)]">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--q-ink)]">Google Maps</div>
+                <div className="text-[11px] text-[var(--q-muted)] truncate mt-0.5">
+                  Sector-by-sector local business discovery with ratings and reviews
+                </div>
+              </div>
+              <Badge variant="default" className="text-[10px] shrink-0">Built-in</Badge>
+            </div>
+            {dirProviders.filter(p => !p.isCustom && p.supportsSearch).map(p => (
+              <div key={p.id} className="px-3.5 py-3 flex items-center justify-between gap-2 bg-[var(--q-card)]">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--q-ink)]">{p.name}</div>
+                  <div className="text-[11px] text-[var(--q-muted)] truncate mt-0.5">
+                    {p.description}
+                  </div>
+                </div>
+                <Badge variant="default" className="text-[10px] shrink-0">Built-in</Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Custom Sources */}
+        <div className="space-y-2.5 pt-3 border-t border-[var(--q-border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+              Custom Sources ({customSources.length})
+            </div>
+            {customSources.length > 0 && (
+              <div className="flex items-center gap-1.5 text-[11px] text-[var(--q-muted)]">
+                <span>Test with:</span>
+                <Input
+                  type="text"
+                  value={testNiche}
+                  onChange={(e) => setTestNiche(e.target.value)}
+                  placeholder="keyword"
+                  className="h-7 w-28 text-[11px]"
+                />
+                <Input
+                  type="text"
+                  value={testCity}
+                  onChange={(e) => setTestCity(e.target.value)}
+                  placeholder="city"
+                  className="h-7 w-28 text-[11px]"
+                />
+              </div>
+            )}
+          </div>
+
+          {loadingSources ? (
+            <div className="py-4 text-center text-xs text-[var(--q-muted)]">
+              Loading lead sources...
+            </div>
+          ) : customSources.length > 0 ? (
+            <div className="rounded-lg border border-[var(--q-border)] overflow-hidden divide-y divide-[var(--q-border)] bg-[var(--q-card)]">
+              {customSources.map(src => {
+                const countriesLabel = Array.isArray(src.countries) && src.countries.length > 0 && src.countries[0] !== '*'
+                  ? src.countries.join(', ')
+                  : 'Global';
+                return (
+                  <div key={src.id} className="px-3.5 py-3 space-y-2.5 hover:bg-[var(--q-surface)]/35 transition-colors">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="min-w-0 space-y-0.5 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="font-semibold text-[var(--q-ink)]">{src.name}</span>
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-surface)] text-[10px] font-mono text-[var(--q-muted)]">
+                            {src.id}
+                          </span>
+                          <Badge variant="default" className="text-[10px]">{countriesLabel}</Badge>
+                        </div>
+                        <div className="text-[11px] font-mono truncate text-[var(--q-muted)]">
+                          {src.endpoint_template}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          disabled={testingSourceId === src.id}
+                          onClick={() => handleTestCustomSource(src)}
+                        >
+                          {testingSourceId === src.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                          <span>Test</span>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => handleExportRecipe(src)}
+                          title="Export declarative JSON recipe"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>Export JSON</span>
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 text-[var(--q-muted)] hover:text-rose-600"
+                          onClick={() => handleDeleteCustomSource(src)}
+                          title="Delete source"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+
+                    {testResult?.id === src.id && (
+                      <div className="rounded-lg p-2.5 bg-[var(--q-surface)]/75 border border-[var(--q-border)] text-[11px] space-y-1.5">
+                        <div className="flex items-center justify-between text-[var(--q-ink)] font-medium">
+                          <span>
+                            Test returned {testResult.count} sample lead{testResult.count === 1 ? '' : 's'} ({(testResult.elapsedMs / 1000).toFixed(1)}s)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setTestResult(null)}
+                            className="text-[var(--q-muted)] hover:text-[var(--q-ink)] cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                        {testResult.sampleLeads.length > 0 && (
+                          <div className="divide-y divide-[var(--q-border)]/60">
+                            {testResult.sampleLeads.slice(0, 5).map((l, idx) => (
+                              <div key={idx} className="py-1 flex items-center justify-between gap-2 text-[var(--q-muted)]">
+                                <span className="font-medium text-[var(--q-ink)] truncate">{l.business_name}</span>
+                                <span className="font-mono shrink-0">{l.phone || l.website || l.city || '-'}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-lg p-4 text-xs bg-[var(--q-surface)] border border-[var(--q-border)] text-[var(--q-muted)]">
+              No custom lead sources added yet. Click <strong>Add source from URL</strong> to discover a public directory search endpoint, or <strong>Import JSON</strong> to load a shared recipe.
+            </div>
+          )}
         </div>
       </Card>
       )}
@@ -1071,6 +1389,15 @@ export function SettingsScreen() {
       </Card>
       )}
       </div>
+
+      <CustomSourceModal
+        isOpen={showCustomSourceModal}
+        onClose={() => setShowCustomSourceModal(false)}
+        openImportOnMount={openImportInModal}
+        onSaved={() => {
+          loadLeadSources();
+        }}
+      />
     </div>
   );
 }

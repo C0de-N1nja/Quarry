@@ -32,6 +32,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CustomSourceModal } from './CustomSourceModal';
 
 const MapView = dynamic(() => import('../scanner/MapView'), {
   ssr: false,
@@ -50,13 +51,15 @@ interface DiscoverScreenProps {
   onOpenAddLead: () => void;
   onBulkResearch: (ids: Array<string | number>) => void;
   onBulkOutreach: () => void;
+  onAddCustomSource?: () => void;
 }
 
 export function DiscoverScreen({
   onInspect,
   onOpenAddLead,
   onBulkResearch,
-  onBulkOutreach
+  onBulkOutreach,
+  onAddCustomSource
 }: DiscoverScreenProps) {
   const {
     regionInput,
@@ -102,6 +105,7 @@ export function DiscoverScreen({
     try { window.localStorage.setItem('quarry_scan_source', next); } catch {}
   };
   const [directoryProviders, setDirectoryProviders] = useState<Array<{ id: string; name: string; description: string; supportsSearch: boolean }>>([]);
+  const [isCustomSourceModalOpen, setIsCustomSourceModalOpen] = useState(false);
   const [isDirectorySearching, setIsDirectorySearching] = useState(false);
   const [dirElapsedSec, setDirElapsedSec] = useState(0);
   const dirAbortRef = useRef<AbortController | null>(null);
@@ -171,7 +175,11 @@ export function DiscoverScreen({
       })
       .catch(() => {});
 
-    fetch('/api/search/providers')
+    fetchProviders();
+  }, []);
+
+  const fetchProviders = () => {
+    fetch('/api/search/providers', { cache: 'no-store' })
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (Array.isArray(d?.providers)) {
@@ -179,7 +187,7 @@ export function DiscoverScreen({
         }
       })
       .catch(() => {});
-  }, []);
+  };
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -551,27 +559,39 @@ export function DiscoverScreen({
                 aria-label="Search options"
                 className="absolute right-0 top-full mt-2 w-72 p-3 shadow-2xl z-[1200] space-y-3 border-[var(--q-border-strong)]"
               >
-                {directoryProviders.length > 0 && (
-                  <div className="space-y-1">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider px-0.5 text-[var(--q-muted)]">
-                      Source
-                    </div>
-                    <Select
-                      value={searchSource}
-                      onChange={(e) => setSearchSource(e.target.value)}
-                      aria-label="Lead search source"
-                      minMenuWidth={220}
-                      className="h-8 w-full"
-                    >
-                      <option value="google-maps">Google Maps</option>
-                      {directoryProviders.map(p => (
-                        <option key={p.id} value={p.id}>{p.name}</option>
-                      ))}
-                    </Select>
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider px-0.5 text-[var(--q-muted)]">
+                    Source
                   </div>
-                )}
+                  <Select
+                    value={searchSource}
+                    onChange={(e) => setSearchSource(e.target.value)}
+                    aria-label="Lead search source"
+                    minMenuWidth={220}
+                    className="h-8 w-full"
+                  >
+                    <option value="google-maps">Google Maps</option>
+                    {directoryProviders.map(p => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </Select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLimitOpen(false);
+                      if (onAddCustomSource) {
+                        onAddCustomSource();
+                      } else {
+                        setIsCustomSourceModalOpen(true);
+                      }
+                    }}
+                    className="w-full text-left px-1 text-[11px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                  >
+                    + Add custom source...
+                  </button>
+                </div>
 
-                <div className={cn('space-y-2', directoryProviders.length > 0 && 'pt-2.5 border-t border-[var(--q-border)]')}>
+                <div className="space-y-2 pt-2.5 border-t border-[var(--q-border)]">
                   <div className="flex items-center justify-between px-0.5">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
                       Coverage / Limit
@@ -1190,6 +1210,15 @@ export function DiscoverScreen({
           </Button>
         </div>
       )}
+
+      <CustomSourceModal
+        isOpen={isCustomSourceModalOpen}
+        onClose={() => setIsCustomSourceModalOpen(false)}
+        onSaved={(provider) => {
+          fetchProviders();
+          setSearchSource(provider.id);
+        }}
+      />
     </div>
   );
 }

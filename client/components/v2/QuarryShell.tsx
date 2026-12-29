@@ -167,6 +167,7 @@ export function QuarryShell() {
 
   type NavEntry = { screen: ScreenId; leadId: string | number | null; campaignId?: number | null };
   const [navCampaignId, setNavCampaignId] = useState<number | null>(null);
+  const [settingsTabRequest, setSettingsTabRequest] = useState<{ tab: 'email' | 'autopilot' | 'lead-sources' | 'integrations' | 'performance'; nonce: number; openAddSource?: boolean } | null>(null);
   const [navHistory, setNavHistory] = useState<NavEntry[]>([{ screen: 'today', leadId: null, campaignId: null }]);
   const [navIndex, setNavIndex] = useState(0);
   const navHistoryRef = React.useRef<NavEntry[]>([{ screen: 'today', leadId: null, campaignId: null }]);
@@ -1012,6 +1013,10 @@ export function QuarryShell() {
                     runBatchOsint(ids, false);
                   }}
                   onBulkOutreach={() => navigateTo('outreach', null)}
+                  onAddCustomSource={() => {
+                    setSettingsTabRequest({ tab: 'lead-sources', nonce: Date.now(), openAddSource: true });
+                    navigateTo('settings', null);
+                  }}
                 />
               )}
               {screen === 'prospects' && (
@@ -1057,7 +1062,13 @@ export function QuarryShell() {
               {screen === 'pipeline' && <PipelineScreen onInspect={(b) => navigateTo('pipeline', b.id)} />}
               {screen === 'activity' && <ActivityScreen onInspectLeadId={(id) => navigateTo('activity', id)} />}
               {screen === 'templates' && <TemplatesScreen onUseTemplate={() => navigateTo('outreach', null)} />}
-              {screen === 'settings' && <SettingsScreen />}
+              {screen === 'settings' && (
+                <SettingsScreen
+                  initialTab={settingsTabRequest?.tab}
+                  initialTabNonce={settingsTabRequest?.nonce}
+                  openAddSourceOnMount={settingsTabRequest?.openAddSource}
+                />
+              )}
             </>
           )}
         </main>

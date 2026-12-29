@@ -8,6 +8,11 @@ const upload = multer({ limits: { fileSize: 5 * 1024 * 1024 } }); // 5MB limit
 router.post('/', searchController.searchProspects);
 router.post('/csv', upload.single('file'), searchController.uploadCsv);
 router.get('/providers', searchController.getProviders);
+router.post('/providers/discover', searchController.discoverProvider);
+router.get('/providers/custom', searchController.listCustomProviders);
+router.post('/providers/custom', searchController.saveCustomProvider);
+router.delete('/providers/custom/:id', searchController.deleteCustomProvider);
+router.post('/providers/custom/:id/test', searchController.testCustomProvider);
 router.post('/directory', searchController.searchDirectory);
 router.post('/maps', searchController.searchMaps);
 router.get('/maps/active', searchController.getActiveMapsJobs);
