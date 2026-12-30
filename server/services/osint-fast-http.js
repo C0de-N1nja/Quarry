@@ -30,7 +30,8 @@ function decodeCfEmails(html) {
   }
   return decoded;
 }
-const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
+const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|mysite\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
+const GLUED_TLD_RE = /^([a-z0-9._%+-]+@[a-z0-9.-]+\.(?:com|net|org|edu|gov|biz|info|io|us|ca|uk|au|me|tv|app|dev|ai|pro|llc|co))(?!\b)(?!m\b)[a-z]{2,}$/i;
 
 function normalizeUrl(rawUrl) {
   let u = String(rawUrl || '').trim();
@@ -46,8 +47,11 @@ function normalizeUrl(rawUrl) {
 }
 
 function cleanEmail(raw) {
-  const em = String(raw || '').trim().toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+  let em = String(raw || '').trim().toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
   if (!em || em.length < 6 || em.length > 100) return null;
+  if (JUNK_EMAIL_RE.test(em)) return null;
+  const gluedMatch = em.match(GLUED_TLD_RE);
+  if (gluedMatch && !em.endsWith('.com')) em = gluedMatch[1];
   if (JUNK_EMAIL_RE.test(em)) return null;
   if (em.includes('..') || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return null;
   return em;
