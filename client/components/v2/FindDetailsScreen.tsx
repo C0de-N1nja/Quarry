@@ -112,7 +112,24 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
   }, [researchState, bulkSelectedIds, mergedLeads]);
 
   const [activeId, setActiveId] = useState<string | number | null>(null);
-  const activeItem = queueItems.find(it => String(it.leadId) === String(activeId)) || queueItems[0] || null;
+  const [statFilter, setStatFilter] = useState<'all' | 'emails' | 'no_website'>('all');
+  const itemHasEmail = (i: any) => {
+    const lead = leads.find(l => String(l.id) === String(i.leadId));
+    const ev = (() => {
+      const raw = (lead as any)?.osint_evidence;
+      if (!raw) return null;
+      if (typeof raw === 'object') return raw;
+      try { return JSON.parse(raw); } catch { return null; }
+    })();
+    const hasEvEmail = Array.isArray(ev?.enriched_contacts?.emails) && ev.enriched_contacts.emails.length > 0;
+    return Boolean(i.email || i.contacts?.primary_email || lead?.email || hasEvEmail);
+  };
+  const visibleQueueItems = useMemo(() => {
+    if (statFilter === 'emails') return queueItems.filter(itemHasEmail);
+    if (statFilter === 'no_website') return queueItems.filter(i => i.decision === 'no_website');
+    return queueItems;
+  }, [queueItems, statFilter, leads]);
+  const activeItem = visibleQueueItems.find(it => String(it.leadId) === String(activeId)) || visibleQueueItems[0] || null;
   const activeLeadObj = activeItem ? mergedLeads.find(b => String(b.id) === String(activeItem.leadId)) : null;
 
   const [dossier, setDossier] = useState<LeadDossierResponse | null>(null);
@@ -361,24 +378,48 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
       <Card className="overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between divide-y lg:divide-y-0 lg:divide-x divide-[var(--q-border)]">
           <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[var(--q-border)]">
-            <div className="px-6 py-4">
+            <button
+              type="button"
+              onClick={() => setStatFilter('all')}
+              className={cn(
+                'px-6 py-4 text-left transition-colors hover:bg-[var(--q-hover)] cursor-pointer',
+                statFilter === 'all' && 'bg-[var(--q-accent-soft)]/40'
+              )}
+              title="Show all leads in queue"
+            >
               <div className="text-[11px] font-medium text-[var(--q-muted)]">Checked</div>
               <div className="text-xl font-semibold tabular-nums tracking-tight mt-1 text-[var(--q-ink)]">
                 {processed} <span className="font-normal text-[var(--q-muted)]">/ {total}</span>
               </div>
-            </div>
-            <div className="px-6 py-4">
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatFilter(prev => (prev === 'emails' ? 'all' : 'emails'))}
+              className={cn(
+                'px-6 py-4 text-left transition-colors hover:bg-[var(--q-hover)] cursor-pointer',
+                statFilter === 'emails' && 'bg-[var(--q-ok-soft)]/70 ring-1 ring-inset ring-[var(--q-ok)]/30'
+              )}
+              title="Click to show only leads with emails"
+            >
               <div className="text-[11px] font-medium text-[var(--q-muted)]">Emails found</div>
               <div className={cn('text-xl font-semibold tabular-nums tracking-tight mt-1', emailsFound > 0 ? 'text-[var(--q-ok)]' : 'text-[var(--q-ink)]')}>
                 {emailsFound}
               </div>
-            </div>
-            <div className="px-6 py-4">
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatFilter(prev => (prev === 'no_website' ? 'all' : 'no_website'))}
+              className={cn(
+                'px-6 py-4 text-left transition-colors hover:bg-[var(--q-hover)] cursor-pointer',
+                statFilter === 'no_website' && 'bg-[var(--q-warn-soft)]/70 ring-1 ring-inset ring-[var(--q-warn)]/30'
+              )}
+              title="Click to show only leads with no website"
+            >
               <div className="text-[11px] font-medium text-[var(--q-muted)]">No website</div>
               <div className={cn('text-xl font-semibold tabular-nums tracking-tight mt-1', noWebCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--q-ink)]')}>
                 {noWebCount}
               </div>
-            </div>
+            </button>
             <div className="px-6 py-4">
               <div className="text-[11px] font-medium text-[var(--q-muted)]">Duration</div>
               <div className="text-xl font-semibold tabular-nums tracking-tight mt-1 text-[var(--q-ink)]">
@@ -437,15 +478,26 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
         {/* Left Queue */}
         <Card className="overflow-hidden flex flex-col max-h-[580px]">
           <div className="px-3.5 py-2.5 flex items-center justify-between bg-[var(--q-surface)] border-b border-[var(--q-border)]">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
-              Queue
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">
+                {statFilter === 'emails' ? 'With Email' : statFilter === 'no_website' ? 'No Website' : 'Queue'}
+              </span>
+              {statFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setStatFilter('all')}
+                  className="text-[10px] font-medium text-[var(--q-accent)] hover:underline cursor-pointer"
+                >
+                  Show all
+                </button>
+              )}
+            </div>
             <span className="text-[11px] tabular-nums text-[var(--q-muted)]">
-              {queueItems.length} leads
+              {visibleQueueItems.length} leads
             </span>
           </div>
           <div className="flex-1 overflow-y-auto divide-y divide-[var(--q-border)]">
-            {queueItems.map(item => {
+            {visibleQueueItems.map(item => {
               const isSelected = activeItem && String(activeItem.leadId) === String(item.leadId);
               return (
                 <button
