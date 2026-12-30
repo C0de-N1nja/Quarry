@@ -448,18 +448,29 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
                   variant="outline"
                   size="sm"
                   disabled={targetIds.length === 0}
-                  onClick={() => runBatchOsint(targetIds, true)}
+                  onClick={() => runBatchOsint(targetIds, true, 'full')}
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Re-check Fresh</span>
                 </Button>
                 <Button
+                  variant="outline"
                   size="sm"
                   disabled={targetIds.length === 0}
-                  onClick={() => runBatchOsint(targetIds, false)}
+                  title="Phase 2: Deep search (Yahoo + Scrapling + Crawlee) for leads without emails"
+                  onClick={() => runBatchOsint(targetIds, false, 'deep')}
                 >
                   <Radar className="w-3.5 h-3.5" />
-                  <span>Run Batch ({targetIds.length})</span>
+                  <span>Deep Scan</span>
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={targetIds.length === 0}
+                  title="Phase 1: Fast website-only sweep (24 sites at once, ~20-30s)"
+                  onClick={() => runBatchOsint(targetIds, false, 'fast')}
+                >
+                  <Radar className="w-3.5 h-3.5" />
+                  <span>Fast Scan ({targetIds.length})</span>
                 </Button>
               </>
             )}

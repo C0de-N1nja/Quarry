@@ -270,7 +270,7 @@ interface QuarryContextType {
     website?: string | null;
     error?: string;
   }>;
-  runBatchOsint: (leadIds: Array<string | number>, forceRefresh?: boolean) => Promise<void>;
+  runBatchOsint: (leadIds: Array<string | number>, forceRefresh?: boolean, mode?: 'fast' | 'deep' | 'full') => Promise<void>;
 }
 
 const QuarryContext = createContext<QuarryContextType | undefined>(undefined);
@@ -2240,7 +2240,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const runBatchOsint = useCallback(async (leadIds: Array<string | number>, forceRefresh = false) => {
+  const runBatchOsint = useCallback(async (leadIds: Array<string | number>, forceRefresh = false, mode: 'fast' | 'deep' | 'full' = 'full') => {
     if (!leadIds || leadIds.length === 0) {
       toast.error('Select at least one business first.');
       return;
@@ -2283,7 +2283,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch('/api/osint/batch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leadIds, businessNames, forceRefresh })
+        body: JSON.stringify({ leadIds, businessNames, forceRefresh, mode })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.success === false) {

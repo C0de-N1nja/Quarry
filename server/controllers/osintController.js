@@ -115,8 +115,10 @@ class OsintController {
         search = '', 
         limit = 100, 
         retryFailedOnly = false, 
-        forceRefresh = false 
+        forceRefresh = false,
+        mode = 'full'
       } = req.body || {};
+      const runMode = mode === 'fast' ? 'fast' : (mode === 'deep' ? 'deep' : 'full');
 
       let targets = [];
       const cleanIds = Array.isArray(leadIds)
@@ -217,7 +219,7 @@ class OsintController {
           const lead = Lead.findById(t.id);
           if (!lead) continue;
           const site = lead.website && String(lead.website).trim();
-          if (site && !isSocialOrAggregator(site)) {
+          if (runMode !== 'deep' && site && !isSocialOrAggregator(site)) {
             phaseATargets.push(lead);
           } else {
             phaseBTargets.push({ lead, prefetched: null });
@@ -228,35 +230,56 @@ class OsintController {
         const phaseAConcurrency = Math.min(24, Math.max(8, concurrency * 2));
         await runDomainPool(phaseATargets, async (lead) => {
           if (osintTelemetryService.isCancelled(jobId)) return;
-          osintTelemetryService.updateLeadStep(jobId, lead.id, 'enriching_contacts', 'Fast-scanning website (Phase A)...');
+          osintTelemetryService.updateLeadStep(jobId, lead.id, 'enriching_contacts', 'Fast-scanning website (Phase 1)...');
           let fastRes = null;
           try {
             fastRes = await fastProbeWebsite(lead.website, { homeTimeoutMs: 4000, pageTimeoutMs: 2500 });
           } catch {}
           if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
             await processOneLead(lead, fastRes);
+          } else if (runMode === 'fast') {
+            // Leave DB untouched so Deep Scan can pick these up later
+            osintTelemetryService.completeLead(jobId, lead.id, {
+              decision: fastRes?.blocked ? 'uncertain' : null,
+              verifiedWebsite: lead.website || null,
+              contacts: null,
+              socialProfiles: fastRes?.socials || null
+            });
           } else {
             phaseBTargets.push({ lead, prefetched: fastRes });
           }
         }, phaseAConcurrency);
 
-        // Phase B: deep fallback worker pool only for misses & no-website leads
-        let currentIndex = 0;
-        const worker = async () => {
-          while (currentIndex < phaseBTargets.length) {
+        if (runMode === 'fast') {
+          for (const item of phaseBTargets) {
             if (osintTelemetryService.isCancelled(jobId)) break;
-            const item = phaseBTargets[currentIndex++];
-            if (!item || !item.lead) break;
-            osintTelemetryService.updateLeadStep(jobId, item.lead.id, 'finding_profiles', 'Active worker thread assigned...');
-            await processOneLead(item.lead, item.prefetched);
+            if (!item?.lead) continue;
+            osintTelemetryService.completeLead(jobId, item.lead.id, {
+              decision: null,
+              verifiedWebsite: item.lead.website || null,
+              contacts: null,
+              socialProfiles: null
+            });
           }
-        };
+        } else {
+          // Phase B: deep fallback worker pool only for misses & no-website leads
+          let currentIndex = 0;
+          const worker = async () => {
+            while (currentIndex < phaseBTargets.length) {
+              if (osintTelemetryService.isCancelled(jobId)) break;
+              const item = phaseBTargets[currentIndex++];
+              if (!item || !item.lead) break;
+              osintTelemetryService.updateLeadStep(jobId, item.lead.id, 'finding_profiles', 'Active worker thread assigned (Phase 2)...');
+              await processOneLead(item.lead, item.prefetched);
+            }
+          };
 
-        const workers = Array.from(
-          { length: Math.min(concurrency, Math.max(1, phaseBTargets.length)) },
-          () => worker()
-        );
-        await Promise.all(workers);
+          const workers = Array.from(
+            { length: Math.min(concurrency, Math.max(1, phaseBTargets.length)) },
+            () => worker()
+          );
+          await Promise.all(workers);
+        }
 
         // Native Linux Desktop Notification on batch completion
         const completedJob = osintTelemetryService.getJob(jobId);
@@ -275,9 +298,10 @@ class OsintController {
       res.json({
         success: true,
         jobId,
+        mode: runMode,
         total: targets.length,
         concurrency,
-        message: `Started OSINT batch verification on ${targets.length} leads across ${concurrency} parallel workers`
+        message: `Started ${runMode} OSINT batch on ${targets.length} leads`
       });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
