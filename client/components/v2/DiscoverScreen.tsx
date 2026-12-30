@@ -766,7 +766,12 @@ export function DiscoverScreen({
                     size="xs"
                     onClick={() => {
                       setOnlyNewInRun(false);
-                      runScan(regionInput, category, scanLimit, { wholeCity: true, resume: true });
+                      runScan(regionInput, category, scanLimit, {
+                        wholeCity: true,
+                        resume: true,
+                        fastMode: searchSource === 'google-maps-fast',
+                        extractEmails: mapsExtractEmails
+                      });
                     }}
                     title="Skip already-covered areas and sweep only the remaining uncovered sectors (keeps all saved leads)"
                   >
@@ -778,7 +783,12 @@ export function DiscoverScreen({
                     size="xs"
                     onClick={() => {
                       setOnlyNewInRun(false);
-                      runScan(regionInput, category, scanLimit, { wholeCity: wholeCityMode, resume: false });
+                      runScan(regionInput, category, scanLimit, {
+                        wholeCity: wholeCityMode,
+                        resume: false,
+                        fastMode: searchSource === 'google-maps-fast',
+                        extractEmails: mapsExtractEmails
+                      });
                     }}
                     title="Sweep all sectors fresh without deleting any existing saved leads"
                   >
@@ -792,7 +802,12 @@ export function DiscoverScreen({
                   size="xs"
                   onClick={() => {
                     setOnlyNewInRun(false);
-                    runScan(regionInput, category, scanLimit, { wholeCity: true, resume: false });
+                    runScan(regionInput, category, scanLimit, {
+                      wholeCity: true,
+                      resume: false,
+                      fastMode: searchSource === 'google-maps-fast',
+                      extractEmails: mapsExtractEmails
+                    });
                   }}
                   title="Re-sweep all sectors to catch newly opened businesses (keeps all existing data)"
                 >
