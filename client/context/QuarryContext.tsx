@@ -1791,7 +1791,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
 
     siteAuditCancelledRef.current = false;
-    const CHUNK_SIZE = 6;
+    const CHUNK_SIZE = 24;
+    const AUDIT_CONCURRENCY = 16;
     let completed = 0;
     let auditedCount = 0;
     let weakCount = 0;
@@ -1825,7 +1826,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify({
             leadIds: chunk.map(b => b.id),
             force: Boolean(options?.force),
-            concurrency: CHUNK_SIZE
+            concurrency: AUDIT_CONCURRENCY
           })
         });
         const data = await res.json().catch(() => ({}));

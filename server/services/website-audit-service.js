@@ -161,7 +161,8 @@ class WebsiteAuditService {
       signalsResult = await this.inspectSignalsAndTech($, html, clean, loadTimeMs, headers, lead, {
         reachability,
         httpStatus: response?.status ?? null,
-        skipSubpageFetches: !canInspectSite
+        skipSubpageFetches: !canInspectSite,
+        fast: Boolean(options.fast)
       });
     } catch (sigErr) {
       console.warn('[WebsiteAuditService] Signals inspection error:', sigErr.message);
@@ -458,7 +459,8 @@ ${senderName}`
 
     if (!options.skipSubpageFetches) {
       try {
-        const fetchWithTimeout = (url, timeout = 2500) =>
+        const defaultSubTimeout = options.fast ? 1500 : 2500;
+        const fetchWithTimeout = (url, timeout = defaultSubTimeout) =>
           axios.get(url, {
             timeout,
             maxRedirects: 3,

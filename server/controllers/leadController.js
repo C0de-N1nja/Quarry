@@ -676,7 +676,7 @@ class LeadController {
           try {
             const audit = await websiteAuditService.auditWebsite(lead.website, lead.id, {
               fast: true,
-              timeoutMs: 7000
+              timeoutMs: 5000
             });
             auditedCount++;
             const overallScore = Number(audit?.overall_score ?? 0);
