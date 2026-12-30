@@ -57,6 +57,15 @@ function cleanEmail(raw) {
   return em;
 }
 
+function decodeObfuscatedEntities(html) {
+  return html
+    .replace(/\\u0040|\\x40|&#64;|&#x40;|&commat;|%40/gi, '@')
+    .replace(/\\u002e|\\x2e|&#46;|&#x2e;|%2e/gi, '.')
+    .replace(/\\u002b|\\x2b|&#43;|&#x2b;/gi, '+')
+    .replace(/\\u002d|\\x2d|&#45;|&#x2d;/gi, '-')
+    .replace(/\\u005f|\\x5f|&#95;|&#x5f;/gi, '_');
+}
+
 function extractContactsFromHtml(html, sourceUrl) {
   const emails = new Set();
   const emailSources = {};
@@ -68,6 +77,8 @@ function extractContactsFromHtml(html, sourceUrl) {
     return { emails: [], emailSources, phones: [], socials, whatsapp };
   }
 
+  const decodedHtml = decodeObfuscatedEntities(html);
+
   for (const rawCf of decodeCfEmails(html)) {
     const em = cleanEmail(rawCf);
     if (em) {
@@ -75,14 +86,14 @@ function extractContactsFromHtml(html, sourceUrl) {
       if (!emailSources[em]) emailSources[em] = sourceUrl;
     }
   }
-  for (const m of html.matchAll(MAILTO_REGEX)) {
+  for (const m of decodedHtml.matchAll(MAILTO_REGEX)) {
     const em = cleanEmail(m[1]);
     if (em) {
       emails.add(em);
       if (!emailSources[em]) emailSources[em] = sourceUrl;
     }
   }
-  for (const m of html.matchAll(EMAIL_REGEX)) {
+  for (const m of decodedHtml.matchAll(EMAIL_REGEX)) {
     const em = cleanEmail(m[0]);
     if (em) {
       emails.add(em);
