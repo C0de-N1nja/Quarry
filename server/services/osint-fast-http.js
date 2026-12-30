@@ -40,7 +40,7 @@ function decodeCfEmails(html) {
   }
   return decoded;
 }
-const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|mysite\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
+const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|mysite\.com|sentry\.io|wix\.com|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|webador\.com|weebly\.com|webflow\.com|shopify\.com|jimdo\.com|duda\.co|durable\.co|durablesites\.com|strikingly\.com|zyro\.com|hostinger\.com|bluehost\.com|hostgator\.com|siteground\.com|namecheap\.com|ionos\.com|carrd\.co|framer\.com|canva\.com|hubspot\.com|zendesk\.com|mailchimp\.com|intercom\.io|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
 const GLUED_TLD_RE = /^([a-z0-9._%+-]+@[a-z0-9.-]+\.(?:com|net|org|edu|gov|biz|info|io|us|ca|uk|au|me|tv|app|dev|ai|pro|llc|co))(?!\b)(?!m\b)[a-z]{2,}$/i;
 
 function normalizeUrl(rawUrl) {
