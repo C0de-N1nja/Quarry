@@ -793,14 +793,14 @@ const buildProblemSummary = (lead: any) => {
       if (channel === 'email') {
         if (noWeb) {
           return {
-            subject: `quick page idea for ${name}`,
-            body: `Hi there,\n\nI came across ${ratingIntro} and noticed there is no website linked on your Google profile yet.\n\nI put together a simple sample site for ${name} so people on phones can call or request a booking in one tap.\n\nOkay if I send the link over?\n\nBest,\n${senderName}`
+            subject: `Quick website preview for ${name}`,
+            body: `Hi there,\n\nI came across ${ratingIntro} and noticed there is no website linked on your Google profile yet.\n\nI put together a simple sample site for ${name} so people on phones can call or request a quote in one tap:\n${link}\n\nTake a quick look whenever you have a minute, and reply if you'd like any changes or want to launch it.\n\nBest,\n${senderName}`
           };
         }
         const gap = buildProblemSummary(lead);
         return {
-          subject: `mobile idea for ${name}`,
-          body: `Hi there,\n\nI came across ${ratingIntro} and checked your page on my phone. I noticed ${gap}.\n\nI built a clean sample page for ${name} that puts your phone button and booking option right up front.\n\nWorth sending the link over?\n\nBest,\n${senderName}`
+          subject: `Quick website preview for ${name}`,
+          body: `Hi there,\n\nI came across ${ratingIntro} and checked your page on my phone. I noticed ${gap}.\n\nI built a clean sample page for ${name} that puts your phone button and quote option right up front:\n${link}\n\nTake a quick look whenever you have a minute, and reply if you'd like any changes or want to launch it.\n\nBest,\n${senderName}`
         };
       }
 
@@ -818,6 +818,12 @@ const buildProblemSummary = (lead: any) => {
     }
 
     if (toneOverride === 'short') {
+      if (isEmail) {
+        return {
+          subject: `Quick website preview for ${name}`,
+          body: `Hi there,\n\nI came across ${ratingIntro} and put together a simple sample site for ${name}:\n${link}\n\nLet me know what you think.\n\nBest,\n${senderName}`
+        };
+      }
       return {
         subject: `quick page idea for ${name}`,
         body: `Hi there,\n\nI came across ${ratingIntro} and put together a simple sample site for ${name}.\n\nOkay if I send the link over?`

@@ -23,8 +23,8 @@ const DEFAULT_CHANNEL_TEMPLATES = {
   },
   email: {
     channel: 'email',
-    subject: 'quick page idea for {{BUSINESS_NAME}}',
-    body: `Hi there,\n\n{{RATING_INTRO}} and noticed {{DETECTED_PROBLEM}}.\n\nI put together a simple sample website for {{BUSINESS_NAME}} so people on phones can call or request a booking in one tap.\n\nOkay if I send the link over?\n\nBest,\n{{SENDER_NAME}}`
+    subject: 'Quick website preview for {{BUSINESS_NAME}}',
+    body: `Hi there,\n\n{{RATING_INTRO}} and noticed {{DETECTED_PROBLEM}}.\n\nI put together a simple sample website for {{BUSINESS_NAME}} so people on phones can call or request a quote in one tap:\n{{PREVIEW_URL}}\n\nTake a quick look whenever you have a minute, and reply if you'd like any changes or want to launch it.\n\nBest,\n{{SENDER_NAME}}`
   },
   instagram: {
     channel: 'instagram',
