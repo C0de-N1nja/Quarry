@@ -158,74 +158,104 @@ class OsintController {
       const jobId = 'osint_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
       osintTelemetryService.initJob(jobId, targets, concurrency);
 
-      // Launch multi-worker concurrent pool in background
+      // Two-Phase Pipeline:
+      // Phase A sweeps all standalone-website leads in parallel (24 distinct domains, pure HTTP, zero search engines).
+      // Phase B runs the deep Yahoo/Scrapling/Crawlee worker pool ONLY on no-website leads and Phase A misses.
       (async () => {
-        let currentIndex = 0;
+        const { fastProbeWebsite, runDomainPool } = require('../services/osint-fast-http');
+        const { isSocialOrAggregator } = require('../services/social-domains');
         let emailsFoundCount = 0;
 
-        const worker = async () => {
-          while (currentIndex < targets.length) {
-            if (osintTelemetryService.isCancelled(jobId)) break;
-            const index = currentIndex++;
-            const target = targets[index];
-            if (!target) break;
+        const processOneLead = async (lead, prefetchedFastProbe = null) => {
+          try {
+            if (osintTelemetryService.isCancelled(jobId)) return;
+            let timerId = null;
+            const timeoutPromise = new Promise((_, reject) => {
+              timerId = setTimeout(() => reject(new Error('Lead processing timed out after 180s')), 180000);
+            });
 
-            const lead = Lead.findById(target.id);
-            if (!lead) continue;
-
-            try {
-              if (osintTelemetryService.isCancelled(jobId)) break;
-
-              // Immediately register active worker thread
-              osintTelemetryService.updateLeadStep(jobId, lead.id, 'finding_profiles', 'Active worker thread assigned...');
-
-              // 180s timeout per lead so queued search/social rate-limiter slots complete instead of falsely timing out
-              let timerId = null;
-              const timeoutPromise = new Promise((_, reject) => {
-                timerId = setTimeout(() => reject(new Error('Lead processing timed out after 180s')), 180000);
-              });
-
-              const resultPromise = osintService.enrichLead(lead, (step, message) => {
-                if (osintTelemetryService.isCancelled(jobId)) {
-                  throw new Error('OSINT_CANCELLED');
-                }
-                osintTelemetryService.updateLeadStep(jobId, lead.id, step, message);
-              }, { 
-                forceRefresh: forceRefresh || retryFailedOnly,
-                isCancelled: () => osintTelemetryService.isCancelled(jobId)
-              });
-              // Prevent unhandled rejection if timeout fires first
-              resultPromise.catch(() => {});
-
-              const result = await Promise.race([resultPromise, timeoutPromise]);
-              if (timerId) clearTimeout(timerId);
-
-              if (osintTelemetryService.isCancelled(jobId)) break;
-
-              if (result?.contacts?.primary_email) {
-                emailsFoundCount++;
+            const resultPromise = osintService.enrichLead(lead, (step, message) => {
+              if (osintTelemetryService.isCancelled(jobId)) {
+                throw new Error('OSINT_CANCELLED');
               }
+              osintTelemetryService.updateLeadStep(jobId, lead.id, step, message);
+            }, {
+              forceRefresh: forceRefresh || retryFailedOnly,
+              prefetchedFastProbe,
+              isCancelled: () => osintTelemetryService.isCancelled(jobId)
+            });
+            resultPromise.catch(() => {});
 
-              osintTelemetryService.completeLead(jobId, lead.id, {
-                decision: result.decision,
-                verifiedWebsite: result.website,
-                contacts: result.contacts,
-                socialProfiles: result.socialProfiles
-              });
-            } catch (err) {
-              if (osintTelemetryService.isCancelled(jobId) || err.message === 'OSINT_CANCELLED') {
-                break;
-              }
-              // Single lead failure or timeout recorded without stopping the batch
-              osintTelemetryService.completeLead(jobId, lead.id, {
-                decision: null,
-                error: err.message
-              });
+            const result = await Promise.race([resultPromise, timeoutPromise]);
+            if (timerId) clearTimeout(timerId);
+            if (osintTelemetryService.isCancelled(jobId)) return;
+
+            if (result?.contacts?.primary_email) {
+              emailsFoundCount++;
             }
+
+            osintTelemetryService.completeLead(jobId, lead.id, {
+              decision: result.decision,
+              verifiedWebsite: result.website,
+              contacts: result.contacts,
+              socialProfiles: result.socialProfiles
+            });
+          } catch (err) {
+            if (osintTelemetryService.isCancelled(jobId) || err.message === 'OSINT_CANCELLED') {
+              return;
+            }
+            osintTelemetryService.completeLead(jobId, lead.id, {
+              decision: null,
+              error: err.message
+            });
           }
         };
 
-        const workers = Array.from({ length: concurrency }, () => worker());
+        const phaseATargets = [];
+        const phaseBTargets = [];
+        for (const t of targets) {
+          const lead = Lead.findById(t.id);
+          if (!lead) continue;
+          const site = lead.website && String(lead.website).trim();
+          if (site && !isSocialOrAggregator(site)) {
+            phaseATargets.push(lead);
+          } else {
+            phaseBTargets.push({ lead, prefetched: null });
+          }
+        }
+
+        // Phase A: 24-domain concurrent pure-HTTP website fast sweep
+        const phaseAConcurrency = Math.min(24, Math.max(8, concurrency * 2));
+        await runDomainPool(phaseATargets, async (lead) => {
+          if (osintTelemetryService.isCancelled(jobId)) return;
+          osintTelemetryService.updateLeadStep(jobId, lead.id, 'enriching_contacts', 'Fast-scanning website (Phase A)...');
+          let fastRes = null;
+          try {
+            fastRes = await fastProbeWebsite(lead.website, { homeTimeoutMs: 4000, pageTimeoutMs: 2500 });
+          } catch {}
+          if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
+            await processOneLead(lead, fastRes);
+          } else {
+            phaseBTargets.push({ lead, prefetched: fastRes });
+          }
+        }, phaseAConcurrency);
+
+        // Phase B: deep fallback worker pool only for misses & no-website leads
+        let currentIndex = 0;
+        const worker = async () => {
+          while (currentIndex < phaseBTargets.length) {
+            if (osintTelemetryService.isCancelled(jobId)) break;
+            const item = phaseBTargets[currentIndex++];
+            if (!item || !item.lead) break;
+            osintTelemetryService.updateLeadStep(jobId, item.lead.id, 'finding_profiles', 'Active worker thread assigned...');
+            await processOneLead(item.lead, item.prefetched);
+          }
+        };
+
+        const workers = Array.from(
+          { length: Math.min(concurrency, Math.max(1, phaseBTargets.length)) },
+          () => worker()
+        );
         await Promise.all(workers);
 
         // Native Linux Desktop Notification on batch completion

@@ -1493,7 +1493,7 @@ class OsintService {
 
     // Step 0: Website-first fast HTTP pass when Google Maps already provided a standalone website.
     // Skips slow Yahoo/DDG search & social scraping whenever the website directly gives us an email.
-    let preFastProbe = null;
+    let preFastProbe = options?.prefetchedFastProbe || null;
     let fastHitWebsite = false;
     let preFastSiteNorm = null;
     if (lead.website && String(lead.website).trim()) {
@@ -1501,43 +1501,63 @@ class OsintService {
       if (!isSocialOrAggregator(lead.website)) {
         preFastSiteNorm = this.normalizeUrl(lead.website);
         if (preFastSiteNorm) {
-          safeOnStep('enriching_contacts', 'Fast-checking listed website for direct email...');
-          try {
-            preFastProbe = await fastProbeWebsite(preFastSiteNorm);
-            if (preFastProbe.preAudit) evidence.fast_pre_audit = preFastProbe.preAudit;
-            if (preFastProbe.emails && preFastProbe.emails.length > 0) {
-              fastHitWebsite = true;
-            }
-          } catch {}
+          if (!preFastProbe) {
+            safeOnStep('enriching_contacts', 'Fast-checking listed website for direct email...');
+            try {
+              preFastProbe = await fastProbeWebsite(preFastSiteNorm);
+            } catch {}
+          }
+          if (preFastProbe?.preAudit) evidence.fast_pre_audit = preFastProbe.preAudit;
+          if (preFastProbe?.emails && preFastProbe.emails.length > 0) {
+            fastHitWebsite = true;
+          }
         }
       }
     }
 
     // Step 1: Discover Social Profiles (skipped when listed website already yielded a direct email)
     let socialProfiles;
+    const collectedEmails = new Set();
+    const emailSources = {};
+    const collectedPhones = new Set();
+    let detectedWhatsApp = null;
+    let verifiedWebsiteUrl = null;
+    let siteOwnerName = null;
+
     if (fastHitWebsite) {
       socialProfiles = {
         instagram: preFastProbe.socials?.instagram || null,
         facebook: preFastProbe.socials?.facebook || null,
         linkedin: preFastProbe.socials?.linkedin || null,
-        whatsapp: preFastProbe.whatsapp || null,
-        _snippetEmails: preFastProbe.emails || [],
-        _emailSources: preFastProbe.emailSources || {}
+        tiktok: preFastProbe.socials?.tiktok || null,
+        twitter: preFastProbe.socials?.twitter || null,
+        youtube: preFastProbe.socials?.youtube || null,
+        whatsapp: preFastProbe.whatsapp || null
       };
+      for (const em of preFastProbe.emails || []) {
+        collectedEmails.add(em);
+        if (preFastProbe.emailSources?.[em]) emailSources[em] = preFastProbe.emailSources[em];
+      }
+      for (const ph of preFastProbe.phones || []) collectedPhones.add(ph);
+      if (preFastProbe.whatsapp) detectedWhatsApp = preFastProbe.whatsapp;
+      verifiedWebsiteUrl = preFastSiteNorm;
+      evidence.decision = 'has_website';
+      evidence.website_found = preFastSiteNorm;
+      evidence.site_fetch_status = 'ok';
+      evidence.reason = 'Verified active standalone website (fast direct HTTP)';
     } else {
       safeOnStep('finding_profiles', 'Searching Facebook, Instagram, LinkedIn, X, TikTok, Linktree...');
       socialProfiles = await this.discoverSocialProfiles(lead, options);
+      for (const em of socialProfiles._snippetEmails || []) collectedEmails.add(em);
+      Object.assign(emailSources, socialProfiles._emailSources || {});
     }
 
     checkCancelled();
 
+    if (!fastHitWebsite) {
     // Step 2: Inspect Profiles & Extract Candidate Links
     safeOnStep('scanning_bio', 'Inspecting profile bios, contact cards & external links...');
     const candidateWebsites = [];
-    const collectedEmails = new Set(socialProfiles._snippetEmails || []);
-    const emailSources = { ...(socialProfiles._emailSources || {}) };
-    const collectedPhones = new Set();
-    let detectedWhatsApp = null;
 
     // Tier-0 Fast Directory Lookup (pure-HTTP providers, strict 3s cap, never blocks OSINT)
     try {
@@ -1778,7 +1798,7 @@ class OsintService {
     // Step 3: Classify & Verify Candidate Websites concurrently
     checkCancelled();
     safeOnStep('verifying_site', 'Verifying candidate website via DNS, HTTP & business match...');
-    let verifiedWebsiteUrl = null;
+    verifiedWebsiteUrl = null;
     let verifiedSource = null;
     let hadAmbiguousCandidate = false;
 
@@ -1866,7 +1886,7 @@ class OsintService {
     }
 
     // Step 3.5: Direct-HTTP-first fast pass on /, /contact, /about before heavy Scrapling/Crawlee
-    let siteOwnerName = null;
+    siteOwnerName = null;
     const targetSiteForCrawl = verifiedWebsiteUrl || evidence.website_found;
     const skipDirectCrawl = evidence.site_fetch_status === 'blocked_firewall';
     if (targetSiteForCrawl && !skipDirectCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
@@ -1895,7 +1915,7 @@ class OsintService {
           for (const ph of fastRes.phones) collectedPhones.add(ph);
           if (fastRes.whatsapp && !socialProfiles.whatsapp) socialProfiles.whatsapp = fastRes.whatsapp;
           if (fastRes.socials) {
-            for (const k of ['instagram', 'facebook', 'linkedin']) {
+            for (const k of ['instagram', 'facebook', 'linkedin', 'tiktok', 'twitter', 'youtube']) {
               if (fastRes.socials[k] && !socialProfiles[k]) socialProfiles[k] = fastRes.socials[k];
             }
           }
@@ -1959,6 +1979,7 @@ class OsintService {
         } catch {}
       }
     }
+    } // end if (!fastHitWebsite)
 
     // Step 4: Contact Enrichment with parallel MX verification & priority ranking
     checkCancelled();

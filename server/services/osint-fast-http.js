@@ -4,11 +4,32 @@ const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12}/g;
 const MAILTO_REGEX = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12})/gi;
 const TEL_REGEX = /tel:([+\d().\-\s]{7,20})/gi;
 const WA_REGEX = /https?:\/\/(?:wa\.me|api\.whatsapp\.com\/send)[^"'\s<>)]*/gi;
+const CF_EMAIL_RE = /(?:data-cfemail=["']|\/cdn-cgi\/l\/email-protection#)([0-9a-fA-F]{4,})/g;
 const SOCIAL_REGEX = {
   instagram: /https?:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|explore\/|share)[a-zA-Z0-9._-]{2,40}\/?/i,
   facebook: /https?:\/\/(?:www\.)?facebook\.com\/(?!sharer|share|dialog|plugins|groups\/feed)[a-zA-Z0-9._-]{2,60}\/?/i,
-  linkedin: /https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/[a-zA-Z0-9._%-]{2,80}\/?/i
+  linkedin: /https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/[a-zA-Z0-9._%-]{2,80}\/?/i,
+  tiktok: /https?:\/\/(?:www\.)?tiktok\.com\/@[a-zA-Z0-9._-]{2,40}\/?/i,
+  twitter: /https?:\/\/(?:www\.)?(?:twitter\.com|x\.com)\/(?!intent\/|share|home|search)[a-zA-Z0-9_]{2,30}\/?/i,
+  youtube: /https?:\/\/(?:www\.)?youtube\.com\/(?:@[a-zA-Z0-9._-]+|channel\/[a-zA-Z0-9_-]+|c\/[a-zA-Z0-9._-]+)\/?/i
 };
+
+function decodeCfEmails(html) {
+  const decoded = [];
+  for (const m of html.matchAll(CF_EMAIL_RE)) {
+    const hex = m[1];
+    if (!hex || hex.length < 4 || hex.length % 2 !== 0) continue;
+    try {
+      const key = parseInt(hex.slice(0, 2), 16);
+      let out = '';
+      for (let i = 2; i < hex.length; i += 2) {
+        out += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16) ^ key);
+      }
+      if (out.includes('@')) decoded.push(out);
+    } catch {}
+  }
+  return decoded;
+}
 const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
 
 function normalizeUrl(rawUrl) {
@@ -43,6 +64,13 @@ function extractContactsFromHtml(html, sourceUrl) {
     return { emails: [], emailSources, phones: [], socials, whatsapp };
   }
 
+  for (const rawCf of decodeCfEmails(html)) {
+    const em = cleanEmail(rawCf);
+    if (em) {
+      emails.add(em);
+      if (!emailSources[em]) emailSources[em] = sourceUrl;
+    }
+  }
   for (const m of html.matchAll(MAILTO_REGEX)) {
     const em = cleanEmail(m[1]);
     if (em) {
@@ -168,7 +196,7 @@ async function fastProbeWebsite(rawUrl, options = {}) {
   }
 
   const homeTimeout = Number(options.homeTimeoutMs) || 4000;
-  const pageTimeout = Number(options.pageTimeoutMs) || 3500;
+  const pageTimeout = Number(options.pageTimeoutMs) || 2500;
   const home = await fetchHtmlFast(parsed.href, homeTimeout);
 
   // Blocked by WAF/rate-limit: flag honestly without marking dead
@@ -219,16 +247,17 @@ async function fastProbeWebsite(rawUrl, options = {}) {
     mergeContacts(extractContactsFromHtml(home.html, home.finalUrl));
   }
 
-  // Early exit if homepage already gave us at least one email
+  // Early exit if homepage already gave us at least one email; otherwise probe discovered subpages in parallel
   if (allEmails.size === 0 && home.ok && home.html) {
-    const followUrls = discoverContactLinks(home.html, parsed);
-    // Polite: 1 request at a time per domain
-    for (const fUrl of followUrls) {
-      const page = await fetchHtmlFast(fUrl, pageTimeout);
-      if (page.status === 403 || page.status === 429) break;
+    const followUrls = discoverContactLinks(home.html, parsed).slice(0, 3);
+    const settled = await Promise.allSettled(
+      followUrls.map(fUrl => fetchHtmlFast(fUrl, pageTimeout))
+    );
+    for (const s of settled) {
+      if (s.status !== 'fulfilled') continue;
+      const page = s.value;
       if (!page.ok || !page.html) continue;
       mergeContacts(extractContactsFromHtml(page.html, page.finalUrl));
-      if (allEmails.size > 0) break;
     }
   }
 
