@@ -1665,8 +1665,11 @@ class MapsScraperService {
           for (const line of lines) {
             const trimmed = line.trim();
             if (!trimmed) continue;
-            let place;
-            try { place = JSON.parse(trimmed); } catch { continue; }
+            let parsed;
+            try { parsed = JSON.parse(trimmed); } catch { continue; }
+            const items = Array.isArray(parsed) ? parsed : [parsed];
+            for (const place of items) {
+            if (!place || typeof place !== 'object') continue;
             const title = (place.title || '').trim();
             if (!title || title.length < 2) continue;
             const businessStatus = (place.status || place.business_status || '').trim();
@@ -1683,6 +1686,7 @@ class MapsScraperService {
             if (localSeen.has(key)) continue;
             localSeen.add(key);
             tileLeads.push(buildLeadFromPlace(place, tileLeads.length + 1));
+            }
           }
           if (tileLeads.length === 0) return { savedCount: 0, ok: true };
           const batchRes = Lead.insertBatch(tileLeads);
@@ -2170,7 +2174,10 @@ class MapsScraperService {
           if (!trimmed) continue;
 
           try {
-            const place = JSON.parse(trimmed);
+            const parsed = JSON.parse(trimmed);
+            const items = Array.isArray(parsed) ? parsed : [parsed];
+            for (const place of items) {
+            if (!place || typeof place !== 'object') continue;
             const title = (place.title || '').trim();
             if (!title || title.length < 2) continue;
 
@@ -2205,6 +2212,7 @@ class MapsScraperService {
             place._lng = coords.lng;
 
             candidatePlaces.push(place);
+            }
           } catch (jsonErr) {}
         }
       }

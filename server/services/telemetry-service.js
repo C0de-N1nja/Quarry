@@ -187,7 +187,10 @@ class TelemetryService {
         if (!trimmed) continue;
 
         try {
-          const place = JSON.parse(trimmed);
+          const parsed = JSON.parse(trimmed);
+          const items = Array.isArray(parsed) ? parsed : [parsed];
+          for (const place of items) {
+          if (!place || typeof place !== 'object') continue;
           const title = (place.title || '').trim();
           if (!title || title.length < 2) continue;
 
@@ -256,6 +259,7 @@ class TelemetryService {
           }
 
           addedAny = true;
+          }
         } catch (jsonErr) {}
       }
 
