@@ -141,9 +141,11 @@ class OsintTelemetryService {
       } else if (decision === 'has_website') {
         item.status = 'done';
         job.hasWebsiteCount++;
-      } else {
+      } else if (decision === 'no_website') {
         item.status = 'done';
         job.noWebsiteCount++;
+      } else {
+        item.status = 'done';
       }
     }
 
