@@ -466,7 +466,7 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
                 <Button
                   size="sm"
                   disabled={targetIds.length === 0}
-                  title="Phase 1: Fast website-only sweep (24 sites at once, ~20-30s)"
+                  title="Phase 1: Fast website-only sweep (10 sites at once, ~1 min)"
                   onClick={() => runBatchOsint(targetIds, false, 'fast')}
                 >
                   <Radar className="w-3.5 h-3.5" />

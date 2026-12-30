@@ -997,9 +997,8 @@ export function QuarryShell() {
                   onInspectLead={(id) => navigateTo('campaigns', id, navCampaignId)}
                   onOpenLeadInOutreach={openOutreachLead}
                   onOpenDueInOutreach={() => openOutreachWithFilter('due')}
-                  onBulkResearch={(ids) => {
+                  onBulkResearch={() => {
                     navigateTo('research', null);
-                    runBatchOsint(ids, false);
                   }}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                 />
@@ -1008,9 +1007,8 @@ export function QuarryShell() {
                 <DiscoverScreen
                   onInspect={(b) => navigateTo('discover', b.id)}
                   onOpenAddLead={() => setIsAddModalOpen(true)}
-                  onBulkResearch={(ids) => {
+                  onBulkResearch={() => {
                     navigateTo('research', null);
-                    runBatchOsint(ids, false);
                   }}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                   onAddCustomSource={() => {
@@ -1023,9 +1021,8 @@ export function QuarryShell() {
                 <ProspectsScreen
                   onInspect={(b) => navigateTo('prospects', b.id)}
                   onGoToDiscover={() => navigateTo('discover', null)}
-                  onBulkResearch={(ids) => {
+                  onBulkResearch={() => {
                     navigateTo('research', null);
-                    runBatchOsint(ids, false);
                   }}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                 />
