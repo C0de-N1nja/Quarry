@@ -86,6 +86,9 @@ const BLOCKED_NAME_WORDS = [
  * specifically engineered for local businesses that DO NOT have a website domain.
  * Scrapes Facebook, Instagram, Google place snippets, and registry metadata for direct Gmail/Yahoo/Outlook emails.
  */
+const _mxMemCache = new Map();
+const MX_TTL_MS = 60 * 60 * 1000;
+
 class NoWebsiteOsintService {
   /**
    * Normalize fancy unicode styling and enclosed alphanumeric glyphs into standard ASCII
@@ -165,11 +168,16 @@ class NoWebsiteOsintService {
    */
   async verifyMx(email) {
     if (!email || !email.includes('@')) return 0;
-    const domain = email.split('@')[1];
+    const domain = email.split('@')[1].trim().toLowerCase();
+    const cached = _mxMemCache.get(domain);
+    if (cached && (Date.now() - cached.ts) < MX_TTL_MS) return cached.val;
     try {
       const records = await dns.resolveMx(domain);
-      return records && records.length > 0 ? 1 : 0;
+      const val = records && records.length > 0 ? 1 : 0;
+      _mxMemCache.set(domain, { val, ts: Date.now() });
+      return val;
     } catch {
+      _mxMemCache.set(domain, { val: 0, ts: Date.now() });
       return 0;
     }
   }
@@ -219,16 +227,23 @@ class NoWebsiteOsintService {
 
     const candidatePool = new Set();
 
-    for (const q of queries) {
+    // Run independent search queries in parallel instead of waiting sequentially
+    const settledSearches = await Promise.allSettled(
+      queries.map(q => osintService.searchEngineQuery(q, 'yahoo', 6000))
+    );
+    const allSnippets = [];
+    for (const s of settledSearches) {
+      if (s.status === 'fulfilled' && Array.isArray(s.value?.snippets)) {
+        allSnippets.push(...s.value.snippets);
+      }
+    }
+
+    for (const snip of allSnippets) {
       if (findings.email && findings.is_mx_valid) break;
-
       try {
-        const searchRes = await osintService.searchEngineQuery(q, 'yahoo', 6000);
-        for (const snip of (searchRes.snippets || [])) {
-          if (!osintService.snippetMatchesPhone(snip, lead.phone_e164 || lead.phone)) continue;
-          const extracted = this.extractEmails(snip);
-
-          for (const candidate of extracted) {
+        if (!osintService.snippetMatchesPhone(snip, lead.phone_e164 || lead.phone)) continue;
+        const extracted = this.extractEmails(snip);
+        for (const candidate of extracted) {
           if (!candidatePool.has(candidate)) {
             candidatePool.add(candidate);
             const hasMx = await this.verifyMx(candidate);
@@ -239,31 +254,27 @@ class NoWebsiteOsintService {
               findings.contact_name = this.deriveContactName(candidate);
               findings.email_type = findings.contact_name ? 'decision_maker' : 'generic';
 
-              // Valid MX-verified email discovered - check online platform footprint via Holehe
-              try {
-                findings.holehe_results = await osintService.checkHolehe(candidate);
-              } catch {}
-
-              // Gravatar Identity & Avatar Check
-              try {
-                const grav = await osintService.resolveGravatar(candidate);
-                if (grav && grav.found) {
-                  findings.avatar_url = grav.avatarUrl;
-                  findings.gravatar_data = grav;
-                  if (grav.displayName && (!findings.contact_name || findings.contact_name === lead.business_name)) {
-                    findings.contact_name = grav.displayName;
-                    findings.email_type = 'decision_maker';
-                  }
+              // Run Holehe and Gravatar concurrently for the verified inbox
+              const [holeheRes, gravRes] = await Promise.allSettled([
+                osintService.checkHolehe(candidate),
+                osintService.resolveGravatar(candidate)
+              ]);
+              if (holeheRes.status === 'fulfilled') findings.holehe_results = holeheRes.value;
+              if (gravRes.status === 'fulfilled' && gravRes.value?.found) {
+                const grav = gravRes.value;
+                findings.avatar_url = grav.avatarUrl;
+                findings.gravatar_data = grav;
+                if (grav.displayName && (!findings.contact_name || findings.contact_name === lead.business_name)) {
+                  findings.contact_name = grav.displayName;
+                  findings.email_type = 'decision_maker';
                 }
-              } catch {}
-
+              }
               break;
             }
           }
         }
-      }
       } catch (searchErr) {
-        console.warn(`[NoWebsiteOSINT Search Warning] Query failed for "${lead.business_name}": ${searchErr.message}`);
+        console.warn(`[NoWebsiteOSINT Search Warning] Snippet processing failed for "${lead.business_name}": ${searchErr.message}`);
       }
     }
 

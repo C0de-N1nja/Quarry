@@ -1,0 +1,288 @@
+const { BROWSER_HEADERS } = require('./http-reachability');
+
+const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12}/g;
+const MAILTO_REGEX = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12})/gi;
+const TEL_REGEX = /tel:([+\d().\-\s]{7,20})/gi;
+const WA_REGEX = /https?:\/\/(?:wa\.me|api\.whatsapp\.com\/send)[^"'\s<>)]*/gi;
+const SOCIAL_REGEX = {
+  instagram: /https?:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|explore\/|share)[a-zA-Z0-9._-]{2,40}\/?/i,
+  facebook: /https?:\/\/(?:www\.)?facebook\.com\/(?!sharer|share|dialog|plugins|groups\/feed)[a-zA-Z0-9._-]{2,60}\/?/i,
+  linkedin: /https?:\/\/(?:www\.)?linkedin\.com\/(?:company|in)\/[a-zA-Z0-9._%-]{2,80}\/?/i
+};
+const JUNK_EMAIL_RE = /\.(png|jpg|jpeg|gif|svg|webp|css|js|woff2?|ttf|ico)$|@(?:example\.com|sentry\.io|wixpress\.com|squarespace\.com|wordpress\.com|godaddy\.com|domain\.com|email\.com|test\.com|yoursite\.com|yourdomain\.com|ingest\.|cloudflare\.com)/i;
+
+function normalizeUrl(rawUrl) {
+  let u = String(rawUrl || '').trim();
+  if (!u) return null;
+  if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function cleanEmail(raw) {
+  const em = String(raw || '').trim().toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
+  if (!em || em.length < 6 || em.length > 100) return null;
+  if (JUNK_EMAIL_RE.test(em)) return null;
+  if (em.includes('..') || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)) return null;
+  return em;
+}
+
+function extractContactsFromHtml(html, sourceUrl) {
+  const emails = new Set();
+  const emailSources = {};
+  const phones = new Set();
+  const socials = {};
+  let whatsapp = null;
+
+  if (!html || typeof html !== 'string') {
+    return { emails: [], emailSources, phones: [], socials, whatsapp };
+  }
+
+  for (const m of html.matchAll(MAILTO_REGEX)) {
+    const em = cleanEmail(m[1]);
+    if (em) {
+      emails.add(em);
+      if (!emailSources[em]) emailSources[em] = sourceUrl;
+    }
+  }
+  for (const m of html.matchAll(EMAIL_REGEX)) {
+    const em = cleanEmail(m[0]);
+    if (em) {
+      emails.add(em);
+      if (!emailSources[em]) emailSources[em] = sourceUrl;
+    }
+  }
+  for (const m of html.matchAll(TEL_REGEX)) {
+    const digits = m[1].replace(/\D/g, '');
+    if (digits.length >= 7 && digits.length <= 15) {
+      phones.add(m[1].trim());
+    }
+  }
+  const waMatch = html.match(WA_REGEX);
+  if (waMatch && waMatch[0]) whatsapp = waMatch[0];
+
+  for (const [k, re] of Object.entries(SOCIAL_REGEX)) {
+    const sm = html.match(re);
+    if (sm && sm[0]) socials[k] = sm[0];
+  }
+
+  return {
+    emails: Array.from(emails),
+    emailSources,
+    phones: Array.from(phones).slice(0, 5),
+    socials,
+    whatsapp
+  };
+}
+
+function extractPreAuditSignals(html, finalUrl, loadMs, status) {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+  const hasViewport = /<meta[^>]+name=["']viewport["']/i.test(html);
+  const hasMetaDescription = /<meta[^>]+name=["']description["'][^>]+content=["'][^"']{10,}/i.test(html);
+  const https = String(finalUrl || '').startsWith('https://');
+  const weakSignals = [];
+  if (!https) weakSignals.push('no_https');
+  if (!hasViewport) weakSignals.push('no_mobile_viewport');
+  if (!title) weakSignals.push('missing_title');
+  if (!hasMetaDescription) weakSignals.push('missing_meta_description');
+  if (loadMs > 3000) weakSignals.push('slow_response');
+
+  return {
+    status,
+    https,
+    hasViewport,
+    hasMetaDescription,
+    title,
+    loadMs,
+    weakSignals,
+    isLikelyWeak: weakSignals.length >= 2 || !https || !hasViewport
+  };
+}
+
+function discoverContactLinks(html, baseUrl) {
+  const urls = [];
+  const seen = new Set();
+  const origin = baseUrl.origin;
+  const hrefRe = /href=["']([^"'#]+)["']/gi;
+  for (const m of html.matchAll(hrefRe)) {
+    const raw = m[1].trim();
+    if (!/contact|about|reach|quote|estimate|team/i.test(raw)) continue;
+    try {
+      const resolved = new URL(raw, origin);
+      if (resolved.origin !== origin) continue;
+      const key = resolved.href.split('?')[0].replace(/\/$/, '');
+      if (seen.has(key) || key === baseUrl.href.split('?')[0].replace(/\/$/, '')) continue;
+      seen.add(key);
+      urls.push(resolved.href);
+      if (urls.length >= 3) break;
+    } catch {}
+  }
+  const defaults = ['/contact', '/contact-us', '/about', '/about-us'];
+  for (const p of defaults) {
+    if (urls.length >= 4) break;
+    const candidate = `${origin}${p}`;
+    const key = candidate.replace(/\/$/, '');
+    if (!seen.has(key)) {
+      seen.add(key);
+      urls.push(candidate);
+    }
+  }
+  return urls;
+}
+
+async function fetchHtmlFast(url, timeoutMs = 4000) {
+  const t0 = Date.now();
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      headers: { ...BROWSER_HEADERS, 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const loadMs = Date.now() - t0;
+    const ct = res.headers.get('content-type') || '';
+    const isHtml = !ct || /text\/html|xhtml/i.test(ct);
+    const html = isHtml && res.ok ? await res.text() : '';
+    return { ok: res.ok, status: res.status, finalUrl: res.url || url, html, loadMs, error: null, code: null };
+  } catch (err) {
+    const code = err?.cause?.code || err?.code || err?.name || 'FETCH_ERR';
+    return { ok: false, status: 0, finalUrl: url, html: '', loadMs: Date.now() - t0, error: err.message, code };
+  }
+}
+
+/**
+ * Direct-HTTP-first fast pass for a single business website:
+ * - Dead-domain fast fail (skips /contact, /about, crawlee on DNS/conn errors or 404/410/502/503)
+ * - Extracts emails, phones, WhatsApp, socials, and pre-audit signals
+ * - Stops immediately as soon as an email is found
+ */
+async function fastProbeWebsite(rawUrl, options = {}) {
+  const parsed = normalizeUrl(rawUrl);
+  if (!parsed) {
+    return { ok: false, dead: true, blocked: false, reason: 'invalid_url', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null, preAudit: null };
+  }
+
+  const homeTimeout = Number(options.homeTimeoutMs) || 4000;
+  const pageTimeout = Number(options.pageTimeoutMs) || 3500;
+  const home = await fetchHtmlFast(parsed.href, homeTimeout);
+
+  // Blocked by WAF/rate-limit: flag honestly without marking dead
+  if (home.status === 403 || home.status === 429) {
+    return { ok: false, dead: false, blocked: true, status: home.status, reason: `HTTP ${home.status}`, emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null, preAudit: null };
+  }
+
+  // Dead-domain fast fail: DNS failure, refused connection, or hard server/not-found error
+  const deadCodes = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED']);
+  const deadStatuses = new Set([404, 410, 502, 503, 522, 523]);
+  if ((!home.ok && deadCodes.has(home.code)) || deadStatuses.has(home.status)) {
+    return {
+      ok: false,
+      dead: true,
+      blocked: false,
+      status: home.status,
+      reason: home.code || `HTTP ${home.status}`,
+      emails: [],
+      emailSources: {},
+      phones: [],
+      socials: {},
+      whatsapp: null,
+      preAudit: null
+    };
+  }
+
+  const allEmails = new Set();
+  const allEmailSources = {};
+  const allPhones = new Set();
+  const allSocials = {};
+  let whatsapp = null;
+  let preAudit = null;
+
+  const mergeContacts = (c) => {
+    for (const em of c.emails) {
+      allEmails.add(em);
+      if (!allEmailSources[em] && c.emailSources[em]) allEmailSources[em] = c.emailSources[em];
+    }
+    for (const ph of c.phones) allPhones.add(ph);
+    for (const [k, v] of Object.entries(c.socials)) {
+      if (v && !allSocials[k]) allSocials[k] = v;
+    }
+    if (c.whatsapp && !whatsapp) whatsapp = c.whatsapp;
+  };
+
+  if (home.ok && home.html) {
+    preAudit = extractPreAuditSignals(home.html, home.finalUrl, home.loadMs, home.status);
+    mergeContacts(extractContactsFromHtml(home.html, home.finalUrl));
+  }
+
+  // Early exit if homepage already gave us at least one email
+  if (allEmails.size === 0 && home.ok && home.html) {
+    const followUrls = discoverContactLinks(home.html, parsed);
+    // Polite: 1 request at a time per domain
+    for (const fUrl of followUrls) {
+      const page = await fetchHtmlFast(fUrl, pageTimeout);
+      if (page.status === 403 || page.status === 429) break;
+      if (!page.ok || !page.html) continue;
+      mergeContacts(extractContactsFromHtml(page.html, page.finalUrl));
+      if (allEmails.size > 0) break;
+    }
+  }
+
+  return {
+    ok: home.ok,
+    dead: false,
+    blocked: false,
+    status: home.status,
+    reason: home.error || null,
+    emails: Array.from(allEmails),
+    emailSources: allEmailSources,
+    phones: Array.from(allPhones),
+    socials: allSocials,
+    whatsapp,
+    preAudit
+  };
+}
+
+/**
+ * Fast ~300ms HTTP pre-audit (HTTPS, mobile viewport, title, meta description, loadMs).
+ */
+async function fastPreAudit(rawUrl, timeoutMs = 4000) {
+  const parsed = normalizeUrl(rawUrl);
+  if (!parsed) return { ok: false, reason: 'invalid_url' };
+  const res = await fetchHtmlFast(parsed.href, timeoutMs);
+  if (!res.ok || !res.html) {
+    return { ok: false, status: res.status, reason: res.code || `HTTP ${res.status}`, loadMs: res.loadMs };
+  }
+  return { ok: true, ...extractPreAuditSignals(res.html, res.finalUrl, res.loadMs, res.status) };
+}
+
+/**
+ * Bounded async worker pool for scanning distinct domains concurrently
+ * while each worker keeps 1 request at a time per domain.
+ */
+async function runDomainPool(items, workerFn, concurrency = 8) {
+  const list = Array.isArray(items) ? items : [];
+  const size = Math.max(1, Math.min(Number(concurrency) || 8, list.length || 1));
+  const results = new Array(list.length);
+  let nextIdx = 0;
+
+  const runners = Array.from({ length: size }, async () => {
+    while (nextIdx < list.length) {
+      const idx = nextIdx++;
+      results[idx] = await workerFn(list[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+module.exports = {
+  fastProbeWebsite,
+  fastPreAudit,
+  runDomainPool,
+  extractContactsFromHtml
+};

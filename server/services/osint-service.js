@@ -28,6 +28,8 @@ const phoneService = require('./phone-service');
 const stealthService = require('./stealth-service');
 const jevService = require('./jev-service');
 const crawleeContactService = require('./crawlee-contact-service');
+const { fastProbeWebsite } = require('./osint-fast-http');
+const holeheCache = new Map();
 const { BROWSER_HEADERS, classifyFetchResult, httpAgent, httpsAgent } = require('./http-reachability');
 const db = require('../db/database');
 
@@ -475,19 +477,36 @@ class OsintService {
    */
   async checkHolehe(email) {
     if (!email || !email.includes('@')) return [];
+    const key = email.trim().toLowerCase();
+    if (holeheCache.has(key)) return holeheCache.get(key);
     // Skip slow 20s Python subprocess by default during batch OSINT unless explicitly enabled
     if (process.env.OSINT_ENABLE_HOLEHE !== 'true') return [];
+    // Fast MX gate so we never cold-start Python for a dead domain
+    try {
+      const mx = await dns.resolveMx(key.split('@')[1]);
+      if (!mx || mx.length === 0) {
+        holeheCache.set(key, []);
+        return [];
+      }
+    } catch {
+      holeheCache.set(key, []);
+      return [];
+    }
     try {
       const scriptPath = path.join(__dirname, '../scripts/holehe_check.py');
-      const { stdout } = await spawnKill(`python3 "${scriptPath}" "${email.trim()}" 2>/dev/null`, 12000);
+      const { stdout } = await spawnKill(`python3 "${scriptPath}" "${key}" 2>/dev/null`, 12000);
       const jsonMatch = stdout && stdout.match(/\[[\s\S]*\]/);
       if (jsonMatch) {
         const parsed = JSON.parse(jsonMatch[0]);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          holeheCache.set(key, parsed);
+          return parsed;
+        }
       }
     } catch (err) {
       console.warn(`[OSINT Holehe] Check error for ${email}:`, err.message);
     }
+    holeheCache.set(key, []);
     return [];
   }
 
@@ -1812,31 +1831,63 @@ class OsintService {
         : 'Zero website or social profiles found in public place records';
     }
 
-    // Step 3.5: Direct Scrapling crawl on /, /contact, /contact-us, /about for verified websites
+    // Step 3.5: Direct-HTTP-first fast pass on /, /contact, /about before heavy Scrapling/Crawlee
     let siteOwnerName = null;
     const targetSiteForCrawl = verifiedWebsiteUrl || evidence.website_found;
     const skipDirectCrawl = evidence.site_fetch_status === 'blocked_firewall';
     if (targetSiteForCrawl && !skipDirectCrawl && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
-      safeOnStep('enriching_contacts', 'Crawling website /contact & /about pages for emails...');
+      safeOnStep('enriching_contacts', 'Fast-scanning website /contact & /about pages for emails...');
+      let skipHeavyFallback = false;
       try {
-        const siteContacts = await this.crawlWebsiteForContacts(targetSiteForCrawl);
-        if (siteContacts.siteStatus && siteContacts.siteStatus !== 'ok' && evidence.site_fetch_status === 'ok') {
-          evidence.site_fetch_status = siteContacts.siteStatus;
-          if (siteContacts.siteStatusReason) evidence.reason = siteContacts.siteStatusReason;
-        }
-        for (const em of siteContacts.emails) {
-          collectedEmails.add(em);
-          if (!emailSources[em] && siteContacts.emailSources[em]) {
-            emailSources[em] = siteContacts.emailSources[em];
+        const fastRes = await fastProbeWebsite(targetSiteForCrawl);
+        if (fastRes.preAudit) evidence.fast_pre_audit = fastRes.preAudit;
+        if (fastRes.blocked) {
+          evidence.site_fetch_status = 'blocked_firewall';
+          evidence.reason = fastRes.reason || 'Blocked by firewall';
+          skipHeavyFallback = true;
+        } else if (fastRes.dead) {
+          evidence.site_fetch_status = 'site_down';
+          evidence.reason = fastRes.reason || 'Website unreachable';
+          skipHeavyFallback = true;
+        } else {
+          for (const em of fastRes.emails) {
+            collectedEmails.add(em);
+            if (!emailSources[em] && fastRes.emailSources[em]) {
+              emailSources[em] = fastRes.emailSources[em];
+            }
           }
-        }
-        if (siteContacts.whatsapp && !socialProfiles.whatsapp) {
-          socialProfiles.whatsapp = siteContacts.whatsapp;
+          for (const ph of fastRes.phones) collectedPhones.add(ph);
+          if (fastRes.whatsapp && !socialProfiles.whatsapp) socialProfiles.whatsapp = fastRes.whatsapp;
+          if (fastRes.socials) {
+            for (const k of ['instagram', 'facebook', 'linkedin']) {
+              if (fastRes.socials[k] && !socialProfiles[k]) socialProfiles[k] = fastRes.socials[k];
+            }
+          }
+          if (fastRes.emails.length > 0) skipHeavyFallback = true;
         }
       } catch {}
 
-      // Step 3.6: Crawlee CheerioCrawler fallback when basic crawl misses email or owner
-      if (evidence.site_fetch_status !== 'blocked_firewall' && (collectedEmails.size === 0 || !siteOwnerName) && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
+      if (!skipHeavyFallback) {
+        try {
+          const siteContacts = await this.crawlWebsiteForContacts(targetSiteForCrawl);
+          if (siteContacts.siteStatus && siteContacts.siteStatus !== 'ok' && evidence.site_fetch_status === 'ok') {
+            evidence.site_fetch_status = siteContacts.siteStatus;
+            if (siteContacts.siteStatusReason) evidence.reason = siteContacts.siteStatusReason;
+          }
+          for (const em of siteContacts.emails) {
+            collectedEmails.add(em);
+            if (!emailSources[em] && siteContacts.emailSources[em]) {
+              emailSources[em] = siteContacts.emailSources[em];
+            }
+          }
+          if (siteContacts.whatsapp && !socialProfiles.whatsapp) {
+            socialProfiles.whatsapp = siteContacts.whatsapp;
+          }
+        } catch {}
+      }
+
+      // Step 3.6: Crawlee CheerioCrawler fallback only when fast HTTP + basic crawl missed email/owner
+      if (!skipHeavyFallback && evidence.site_fetch_status !== 'blocked_firewall' && evidence.site_fetch_status !== 'site_down' && (collectedEmails.size === 0 || !siteOwnerName) && !(options && typeof options.isCancelled === 'function' && options.isCancelled())) {
         try {
           const crawleeRes = await crawleeContactService.crawlContacts(targetSiteForCrawl);
           if (crawleeRes && crawleeRes.siteStatus && crawleeRes.siteStatus !== 'ok' && evidence.site_fetch_status === 'ok') {
