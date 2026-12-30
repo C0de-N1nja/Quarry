@@ -213,6 +213,8 @@ class SearchController {
         campaignId,
         wholeCity,
         resume,
+        fastMode,
+        extractEmails,
         deferComplete: false
       });
       res.json(result);

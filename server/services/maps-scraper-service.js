@@ -1230,6 +1230,8 @@ class MapsScraperService {
     const wholeCity = Boolean(options?.wholeCity) || resume;
     const deferComplete = Boolean(options?.deferComplete);
     const campaignId = options?.campaignId ?? null;
+    const fastMode = options?.fastMode;
+    const extractEmails = options?.extractEmails;
     const effectiveLimit = wholeCity
       ? 100000
       : Math.max(1, Math.min(10000, parseInt(limit, 10) || 100));
@@ -1307,7 +1309,7 @@ class MapsScraperService {
             targetCountry,
             wholeCity,
             cityGeo,
-            { resume, tilesOverride: resumeTilesOverride, campaignId }
+            { resume, tilesOverride: resumeTilesOverride, campaignId, fastMode, extractEmails }
           );
           if (Array.isArray(binLeads)) {
             allHarvestedLeads.push(...binLeads);
