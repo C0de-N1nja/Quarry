@@ -22,6 +22,7 @@ import {
   Loader2,
   Mail,
   MessageSquareReply,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -81,7 +82,7 @@ function cleanName(raw?: string | null): string {
 }
 
 export function RepliesInboxScreen({ onInspect, onOpenInOutreach }: RepliesInboxScreenProps) {
-  const { leads, campaigns, updateLeadStage, snoozeFollowUp, bulkSyncPreviews, realtimeRevision } = useQuarry();
+  const { leads, campaigns, updateLeadStage, snoozeFollowUp, bulkSyncPreviews, fetchQuarryLeads, realtimeRevision } = useQuarry();
 
   const [statusTab, setStatusTab] = useState<StatusTab>('waiting');
   const [campaignFilter, setCampaignFilter] = useState<string>('all');
@@ -91,6 +92,27 @@ export function RepliesInboxScreen({ onInspect, onOpenInOutreach }: RepliesInbox
 
   const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
+  const [syncingImap, setSyncingImap] = useState(false);
+
+  const handleSyncEmailReplies = async () => {
+    setSyncingImap(true);
+    try {
+      const res = await fetch('/api/settings/imap/sync', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) {
+        throw new Error(data.error || 'Could not sync email replies');
+      }
+      await fetchQuarryLeads();
+      if (selected?.id) {
+        await refreshActivities(selected.id);
+      }
+      toast.success(`Synced inbox: ${data.matched || 0} new ${data.matched === 1 ? 'reply' : 'replies'} (${data.checked || 0} checked)`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Configure IMAP in Settings -> Sending Email first');
+    } finally {
+      setSyncingImap(false);
+    }
+  };
 
   const [composerTab, setComposerTab] = useState<'reply' | 'note'>('reply');
   const [replyChannel, setReplyChannel] = useState<'whatsapp' | 'email' | 'instagram' | 'facebook' | 'linkedin'>('whatsapp');
@@ -404,7 +426,18 @@ export function RepliesInboxScreen({ onInspect, onOpenInOutreach }: RepliesInbox
           </p>
         </div>
 
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={syncingImap}
+            onClick={handleSyncEmailReplies}
+            title="Pull real email replies from your connected IMAP inbox"
+          >
+            <RefreshCw className={cn('w-3 h-3', syncingImap && 'animate-spin')} />
+            <span>{syncingImap ? 'Syncing...' : 'Sync email replies'}</span>
+          </Button>
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-[var(--q-surface)] border border-[var(--q-border)] gap-0.5">
           {([
             { id: 'waiting', label: `Waiting`, count: counts.waiting },
             { id: 'won', label: `Won`, count: counts.won },
@@ -427,6 +460,7 @@ export function RepliesInboxScreen({ onInspect, onOpenInOutreach }: RepliesInbox
               </Button>
             );
           })}
+          </div>
         </div>
       </div>
 

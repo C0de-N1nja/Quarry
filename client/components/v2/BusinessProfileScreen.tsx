@@ -764,11 +764,30 @@ export function BusinessProfileScreen({
                       <div className="text-xs font-semibold text-[var(--q-ink)]">
                         {act.title || 'Outreach event'}
                       </div>
-                      {act.details && (
-                        <div className="text-[11px] mt-0.5 leading-relaxed text-[var(--q-muted)]">
-                          {act.details}
-                        </div>
-                      )}
+                      {act.details && (() => {
+                        const splitIdx = act.details.indexOf('\n\n');
+                        if (splitIdx === -1) {
+                          return (
+                            <div className="text-[11px] mt-0.5 leading-relaxed text-[var(--q-muted)] whitespace-pre-wrap">
+                              {act.details}
+                            </div>
+                          );
+                        }
+                        const headerLine = act.details.slice(0, splitIdx);
+                        const bodyText = act.details.slice(splitIdx + 2);
+                        return (
+                          <details className="mt-1 group">
+                            <summary className="text-[11px] leading-relaxed text-[var(--q-muted)] cursor-pointer hover:text-[var(--q-ink)] list-none flex flex-wrap items-center gap-1.5">
+                              <span>{headerLine}</span>
+                              <span className="text-[10px] font-medium text-[var(--q-accent)] group-open:hidden">View message</span>
+                              <span className="text-[10px] font-medium text-[var(--q-muted)] hidden group-open:inline">Hide message</span>
+                            </summary>
+                            <div className="mt-2 p-2.5 rounded-lg border border-[var(--q-border)] bg-[var(--q-card)] text-[11px] leading-relaxed text-[var(--q-ink)] whitespace-pre-wrap">
+                              {bodyText}
+                            </div>
+                          </details>
+                        );
+                      })()}
                     </div>
                     <div className="text-[10px] font-mono shrink-0 text-right text-[var(--q-muted)]">
                       {act.created_at ? new Date(act.created_at.replace(' ', 'T') + (act.created_at.includes('Z') ? '' : 'Z')).toLocaleString() : ''}

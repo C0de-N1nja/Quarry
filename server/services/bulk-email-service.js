@@ -918,11 +918,27 @@ class BulkEmailService {
               `).run(nextStep, nextFollowUpDays, numericId);
             }
 
+            // Persist full sent email body in outbox and activity timeline
+            try {
+              db.prepare(`
+                INSERT INTO outbox (lead_id, recipient_email, recipient_name, subject, body, template_angle, status, sent_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'sent', CURRENT_TIMESTAMP)
+              `).run(
+                numericId,
+                email,
+                String(lead.business_name || ''),
+                subject,
+                body,
+                sendMode === 'followup' ? `followup_msg_${nextStep}` : `initial_msg_${nextStep}`
+              );
+            } catch (_) {}
+
+            const clippedBody = String(body || '').trim().slice(0, 3000);
             Lead.addActivity(numericId, {
               type: 'outreach',
               channel: 'email',
               title: `Msg ${nextStep}${sendMode === 'followup' ? ' follow-up' : ''} sent via email`,
-              details: `Sent to ${email} [via ${activeSender.providerId}] | Subject: ${subject}`
+              details: `Sent to ${email} [via ${activeSender.providerId}] | Subject: ${subject}${clippedBody ? `\n\n${clippedBody}` : ''}`
             });
 
             updatedLead = Lead.findById(numericId);

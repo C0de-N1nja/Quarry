@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const settingsController = require('../controllers/settingsController');
 const autopilotService = require('../services/autopilot-service');
+const imapReplySync = require('../services/imap-reply-sync');
 
 router.get('/', settingsController.getSettings);
 router.post('/', settingsController.updateSettings);
@@ -39,6 +40,32 @@ router.post('/autopilot/test-digest', async (req, res) => {
     res.json({ success: true, result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/imap', (req, res) => {
+  try {
+    res.json({ success: true, config: imapReplySync.getImapConfig() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/imap', (req, res) => {
+  try {
+    const config = imapReplySync.saveImapConfig(req.body || {});
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/imap/sync', async (req, res) => {
+  try {
+    const result = await imapReplySync.syncInboxReplies(req.body || {});
+    res.status(result.ok ? 200 : 400).json({ success: result.ok, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, ok: false, error: err.message });
   }
 });
 

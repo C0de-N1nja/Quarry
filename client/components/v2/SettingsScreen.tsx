@@ -209,6 +209,71 @@ export function SettingsScreen({
     mobileUrl: ''
   });
   const [autopilotLastRun, setAutopilotLastRun] = useState<any>(null);
+  const [imapHost, setImapHost] = useState('imap.gmail.com');
+  const [imapPort, setImapPort] = useState('993');
+  const [imapUser, setImapUser] = useState('');
+  const [imapPass, setImapPass] = useState('');
+  const [imapHasPass, setImapHasPass] = useState(false);
+  const [imapSaving, setImapSaving] = useState(false);
+  const [imapSyncing, setImapSyncing] = useState(false);
+  const [imapLastSync, setImapLastSync] = useState<any>(null);
+
+  useEffect(() => {
+    fetch('/api/settings/imap', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d?.success && d.config) {
+          setImapHost(d.config.host || 'imap.gmail.com');
+          setImapPort(String(d.config.port || 993));
+          setImapUser(d.config.user || '');
+          setImapHasPass(Boolean(d.config.hasPassword));
+          setImapLastSync(d.config.lastSync || null);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleSaveImap = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setImapSaving(true);
+    try {
+      const res = await fetch('/api/settings/imap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          host: imapHost.trim(),
+          port: Number(imapPort) || 993,
+          user: imapUser.trim(),
+          ...(imapPass.trim() ? { pass: imapPass.trim() } : {}),
+          enabled: true
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.error || 'Could not save IMAP settings');
+      setImapPass('');
+      setImapHasPass(Boolean(data.config?.hasPassword));
+      toast.success('Incoming email reply settings saved');
+    } catch (err: any) {
+      toast.error(err?.message || 'Could not save IMAP settings');
+    } finally {
+      setImapSaving(false);
+    }
+  };
+
+  const handleSyncImapNow = async () => {
+    setImapSyncing(true);
+    try {
+      const res = await fetch('/api/settings/imap/sync', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.success === false) throw new Error(data.error || 'IMAP sync failed');
+      setImapLastSync(data);
+      toast.success(`Synced inbox: ${data.matched || 0} new ${data.matched === 1 ? 'reply' : 'replies'} (${data.checked || 0} checked)`);
+    } catch (err: any) {
+      toast.error(err?.message || 'IMAP sync failed');
+    } finally {
+      setImapSyncing(false);
+    }
+  };
   const [savingAutopilot, setSavingAutopilot] = useState(false);
   const [runningAutopilot, setRunningAutopilot] = useState(false);
   const [sendingTestDigest, setSendingTestDigest] = useState(false);
@@ -1086,6 +1151,7 @@ export function SettingsScreen({
 
       {/* Sending Email Manager */}
       {activeTab === 'email' && (
+      <>
       <Card className="p-5 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
@@ -1365,6 +1431,55 @@ export function SettingsScreen({
           </form>
         )}
       </Card>
+
+      <Card className="overflow-hidden">
+        <div className="px-5 py-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--q-border)]">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--q-ink)]">Incoming Email Replies (IMAP)</h3>
+            <p className="text-xs mt-0.5 text-[var(--q-muted)]">
+              Connect Gmail (or any IMAP inbox) so real replies from your leads appear inside Messages -&gt; Replies.
+            </p>
+          </div>
+          <Button variant="outline" size="xs" disabled={imapSyncing} onClick={handleSyncImapNow}>
+            {imapSyncing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+            <span>{imapSyncing ? 'Syncing...' : 'Sync Now'}</span>
+          </Button>
+        </div>
+        <form onSubmit={handleSaveImap} className="p-5 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="text-[11px] font-medium block mb-1 text-[var(--q-muted)]">IMAP Host</label>
+              <Input value={imapHost} onChange={e => setImapHost(e.target.value)} placeholder="imap.gmail.com" className="h-8 font-mono" />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium block mb-1 text-[var(--q-muted)]">Port</label>
+              <Input value={imapPort} onChange={e => setImapPort(e.target.value)} placeholder="993" className="h-8 font-mono" />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium block mb-1 text-[var(--q-muted)]">Email Address</label>
+              <Input value={imapUser} onChange={e => setImapUser(e.target.value)} placeholder="you@gmail.com" className="h-8 font-mono" />
+            </div>
+            <div>
+              <label className="text-[11px] font-medium block mb-1 text-[var(--q-muted)]">
+                App Password {imapHasPass ? '(saved)' : ''}
+              </label>
+              <Input type="password" value={imapPass} onChange={e => setImapPass(e.target.value)} placeholder={imapHasPass ? 'Leave blank to keep saved password' : '16-char Gmail App Password'} className="h-8 font-mono" />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <span className="text-[11px] text-[var(--q-muted)]">
+              {imapLastSync?.at
+                ? `Last sync: ${imapLastSync.matched || 0} matched (${imapLastSync.checked || 0} checked)`
+                : 'Stored locally in SQLite and never sent back to the browser.'}
+            </span>
+            <Button type="submit" size="sm" disabled={imapSaving} className="font-semibold">
+              {imapSaving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Save IMAP</span>
+            </Button>
+          </div>
+        </form>
+      </Card>
+      </>
       )}
 
       {/* Adaptive Speed & Performance Mode */}
