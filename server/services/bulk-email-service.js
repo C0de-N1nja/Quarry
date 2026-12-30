@@ -861,11 +861,12 @@ class BulkEmailService {
 
       try {
         const subject = rendered.subject || `Quick website preview for ${lead.business_name}`;
+        const body = rendered.body || '';
         const info = await activeSender.transporter.sendMail({
           from: activeSender.from,
           to: email,
           subject,
-          text: rendered.body
+          text: body
         });
 
         sentCount++;
@@ -876,7 +877,9 @@ class BulkEmailService {
         if (activeSender.customAccountId) {
           try {
             db.prepare('UPDATE smtp_accounts SET last_sent_at = CURRENT_TIMESTAMP WHERE id = ?').run(activeSender.customAccountId);
-          } catch (_) {}
+          } catch (logErr) {
+            console.error(`[BulkEmail] Failed to persist sent email log for lead #${numericId}:`, logErr.message);
+          }
         }
         let updatedLead = null;
 
@@ -931,7 +934,9 @@ class BulkEmailService {
                 body,
                 sendMode === 'followup' ? `followup_msg_${nextStep}` : `initial_msg_${nextStep}`
               );
-            } catch (_) {}
+            } catch (logErr) {
+            console.error(`[BulkEmail] Failed to persist sent email log for lead #${numericId}:`, logErr.message);
+          }
 
             const clippedBody = String(body || '').trim().slice(0, 3000);
             Lead.addActivity(numericId, {
@@ -950,7 +955,9 @@ class BulkEmailService {
                 source: 'bulk_smtp'
               });
             }
-          } catch (_) {}
+          } catch (logErr) {
+            console.error(`[BulkEmail] Failed to persist sent email log for lead #${numericId}:`, logErr.message);
+          }
         }
 
         results.push({
