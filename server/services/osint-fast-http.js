@@ -200,7 +200,12 @@ async function fetchHtmlFast(url, timeoutMs = 4000) {
     const loadMs = Date.now() - t0;
     const ct = res.headers.get('content-type') || '';
     const isHtml = !ct || /text\/html|xhtml/i.test(ct);
-    const html = isHtml && res.ok ? await res.text() : '';
+    const lenHeader = Number(res.headers.get('content-length') || 0);
+    if (!isHtml || !res.ok || lenHeader > 2 * 1024 * 1024) {
+      return { ok: res.ok, status: res.status, finalUrl: res.url || url, html: '', loadMs, error: null, code: null };
+    }
+    const rawHtml = await res.text();
+    const html = rawHtml.length > 2 * 1024 * 1024 ? rawHtml.slice(0, 2 * 1024 * 1024) : rawHtml;
     return { ok: res.ok, status: res.status, finalUrl: res.url || url, html, loadMs, error: null, code: null };
   } catch (err) {
     const code = err?.cause?.code || err?.code || err?.name || 'FETCH_ERR';
