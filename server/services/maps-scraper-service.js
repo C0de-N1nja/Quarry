@@ -1787,7 +1787,10 @@ class MapsScraperService {
               tileArgs.push('-extra-reviews');
             }
           }
-          if (process.env.MAPS_EXTRACT_EMAILS === 'true') {
+          const wantEmails = runOptions.extractEmails !== undefined
+            ? Boolean(runOptions.extractEmails)
+            : (process.env.MAPS_EXTRACT_EMAILS !== 'false');
+          if (wantEmails) {
             tileArgs.push('-email');
           }
 

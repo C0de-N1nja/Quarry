@@ -3,7 +3,7 @@ const Lead = require('../models/Lead');
 const notificationService = require('../services/notification-service');
 const eventBus = require('../services/event-bus');
 
-async function runMapsSearchAndAssign({ keyword, location, parsedLimit, activeJobId, country = null, campaignId = null, wholeCity = false, resume = false, fastMode = false, deferComplete = false }) {
+async function runMapsSearchAndAssign({ keyword, location, parsedLimit, activeJobId, country = null, campaignId = null, wholeCity = false, resume = false, fastMode = false, extractEmails = true, deferComplete = false }) {
   const mapsScraperService = require('../services/maps-scraper-service');
   const result = await mapsScraperService.searchMapsLeads(
     keyword,
@@ -11,7 +11,7 @@ async function runMapsSearchAndAssign({ keyword, location, parsedLimit, activeJo
     parsedLimit,
     activeJobId,
     country,
-    { wholeCity: Boolean(wholeCity), resume: Boolean(resume), fastMode: Boolean(fastMode), deferComplete: Boolean(deferComplete), campaignId: campaignId || null }
+    { wholeCity: Boolean(wholeCity), resume: Boolean(resume), fastMode: Boolean(fastMode), extractEmails: extractEmails !== false, deferComplete: Boolean(deferComplete), campaignId: campaignId || null }
   );
   if (Array.isArray(result.leads) && result.leads.length > 0) {
     const Campaign = require('../models/Campaign');
@@ -139,7 +139,7 @@ class SearchController {
 
   async searchMaps(req, res) {
     try {
-      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false, fastMode = false } = req.body;
+      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false, fastMode = false, extractEmails = true } = req.body;
       const isAsync = req.body?.async === true;
       if (!keyword || !location) {
         return res.status(400).json({ success: false, error: 'Both keyword (niche) and location (city) are required' });
@@ -172,6 +172,7 @@ class SearchController {
               wholeCity,
               resume,
               fastMode,
+              extractEmails,
               deferComplete: true
             });
             telemetryService.updateStatus(activeJobId, 'completed', {

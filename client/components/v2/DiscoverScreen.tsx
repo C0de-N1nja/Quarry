@@ -105,6 +105,19 @@ export function DiscoverScreen({
     setSearchSourceState(next);
     try { window.localStorage.setItem('quarry_scan_source', next); } catch {}
   };
+  const [mapsExtractEmails, setMapsExtractEmailsState] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem('quarry_maps_extract_emails');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const setMapsExtractEmails = (next: boolean) => {
+    setMapsExtractEmailsState(next);
+    try { window.localStorage.setItem('quarry_maps_extract_emails', String(next)); } catch {}
+  };
   const [directoryProviders, setDirectoryProviders] = useState<Array<{ id: string; name: string; description: string; supportsSearch: boolean }>>([]);
   const [isCustomSourceModalOpen, setIsCustomSourceModalOpen] = useState(false);
   const [isDirectorySearching, setIsDirectorySearching] = useState(false);
@@ -356,7 +369,8 @@ export function DiscoverScreen({
     if (searchSource === 'google-maps' || searchSource === 'google-maps-fast') {
       runScan(regionInput, category, scanLimit, {
         wholeCity: wholeCityMode,
-        fastMode: searchSource === 'google-maps-fast'
+        fastMode: searchSource === 'google-maps-fast',
+        extractEmails: mapsExtractEmails
       });
       return;
     }
@@ -593,6 +607,17 @@ export function DiscoverScreen({
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
                   </Select>
+                  {(searchSource === 'google-maps' || searchSource === 'google-maps-fast') && (
+                    <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--q-ink)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={mapsExtractEmails}
+                        onChange={(e) => setMapsExtractEmails(e.target.checked)}
+                        className="rounded border-[var(--q-border)] accent-[var(--q-accent)]"
+                      />
+                      <span>Also extract emails during scan</span>
+                    </label>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
