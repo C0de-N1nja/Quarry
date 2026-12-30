@@ -1491,9 +1491,43 @@ class OsintService {
 
     checkCancelled();
 
-    // Step 1: Discover Social Profiles
-    safeOnStep('finding_profiles', 'Searching Facebook, Instagram, LinkedIn, X, TikTok, Linktree...');
-    const socialProfiles = await this.discoverSocialProfiles(lead, options);
+    // Step 0: Website-first fast HTTP pass when Google Maps already provided a standalone website.
+    // Skips slow Yahoo/DDG search & social scraping whenever the website directly gives us an email.
+    let preFastProbe = null;
+    let fastHitWebsite = false;
+    let preFastSiteNorm = null;
+    if (lead.website && String(lead.website).trim()) {
+      const { isSocialOrAggregator } = require('./social-domains');
+      if (!isSocialOrAggregator(lead.website)) {
+        preFastSiteNorm = this.normalizeUrl(lead.website);
+        if (preFastSiteNorm) {
+          safeOnStep('enriching_contacts', 'Fast-checking listed website for direct email...');
+          try {
+            preFastProbe = await fastProbeWebsite(preFastSiteNorm);
+            if (preFastProbe.preAudit) evidence.fast_pre_audit = preFastProbe.preAudit;
+            if (preFastProbe.emails && preFastProbe.emails.length > 0) {
+              fastHitWebsite = true;
+            }
+          } catch {}
+        }
+      }
+    }
+
+    // Step 1: Discover Social Profiles (skipped when listed website already yielded a direct email)
+    let socialProfiles;
+    if (fastHitWebsite) {
+      socialProfiles = {
+        instagram: preFastProbe.socials?.instagram || null,
+        facebook: preFastProbe.socials?.facebook || null,
+        linkedin: preFastProbe.socials?.linkedin || null,
+        whatsapp: preFastProbe.whatsapp || null,
+        _snippetEmails: preFastProbe.emails || [],
+        _emailSources: preFastProbe.emailSources || {}
+      };
+    } else {
+      safeOnStep('finding_profiles', 'Searching Facebook, Instagram, LinkedIn, X, TikTok, Linktree...');
+      socialProfiles = await this.discoverSocialProfiles(lead, options);
+    }
 
     checkCancelled();
 
@@ -1839,7 +1873,9 @@ class OsintService {
       safeOnStep('enriching_contacts', 'Fast-scanning website /contact & /about pages for emails...');
       let skipHeavyFallback = false;
       try {
-        const fastRes = await fastProbeWebsite(targetSiteForCrawl);
+        const fastRes = (preFastProbe && preFastSiteNorm && this.normalizeUrl(targetSiteForCrawl) === preFastSiteNorm)
+          ? preFastProbe
+          : await fastProbeWebsite(targetSiteForCrawl);
         if (fastRes.preAudit) evidence.fast_pre_audit = fastRes.preAudit;
         if (fastRes.blocked) {
           evidence.site_fetch_status = 'blocked_firewall';
