@@ -28,7 +28,7 @@ const phoneService = require('./phone-service');
 const stealthService = require('./stealth-service');
 const jevService = require('./jev-service');
 const crawleeContactService = require('./crawlee-contact-service');
-const { fastProbeWebsite } = require('./osint-fast-http');
+const { fastProbeWebsite, renderWithLightpanda, hasLightpanda } = require('./osint-fast-http');
 const holeheCache = new Map();
 const { BROWSER_HEADERS, classifyFetchResult, httpAgent, httpsAgent } = require('./http-reachability');
 const db = require('../db/database');
@@ -1922,6 +1922,30 @@ class OsintService {
           if (fastRes.emails.length > 0) skipHeavyFallback = true;
         }
       } catch {}
+
+      // Step 3.5b: Lightpanda JS-rendered HTML pass (only when plain HTTP missed email & binary is installed)
+      if (!skipHeavyFallback && hasLightpanda && collectedEmails.size === 0 && evidence.site_fetch_status !== 'blocked_firewall' && evidence.site_fetch_status !== 'site_down') {
+        safeOnStep('enriching_contacts', 'Rendering JavaScript with Lightpanda to check hidden emails...');
+        try {
+          const lpRes = await renderWithLightpanda(targetSiteForCrawl, 12000);
+          if (lpRes.blocked) {
+            evidence.site_fetch_status = 'blocked_firewall';
+            evidence.reason = lpRes.reason || 'Blocked by bot challenge';
+            skipHeavyFallback = true;
+          } else if (lpRes.ok) {
+            for (const em of lpRes.emails) {
+              collectedEmails.add(em);
+              if (!emailSources[em] && lpRes.emailSources[em]) emailSources[em] = lpRes.emailSources[em];
+            }
+            for (const ph of lpRes.phones) collectedPhones.add(ph);
+            if (lpRes.whatsapp && !socialProfiles.whatsapp) socialProfiles.whatsapp = lpRes.whatsapp;
+            for (const k of ['instagram', 'facebook', 'linkedin', 'tiktok', 'twitter', 'youtube']) {
+              if (lpRes.socials?.[k] && !socialProfiles[k]) socialProfiles[k] = lpRes.socials[k];
+            }
+            if (lpRes.emails.length > 0) skipHeavyFallback = true;
+          }
+        } catch {}
+      }
 
       if (!skipHeavyFallback) {
         try {

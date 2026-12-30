@@ -1,4 +1,14 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFile } = require('child_process');
 const { BROWSER_HEADERS } = require('./http-reachability');
+
+const LIGHTPANDA_BIN = [
+  process.env.LIGHTPANDA_BIN,
+  path.join(os.homedir(), '.local', 'bin', 'lightpanda'),
+  '/usr/local/bin/lightpanda'
+].find((p) => p && fs.existsSync(p)) || null;
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12}/g;
 const MAILTO_REGEX = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,12})/gi;
@@ -324,9 +334,36 @@ async function runDomainPool(items, workerFn, concurrency = 8) {
   return results;
 }
 
+/**
+ * Lightweight JS-rendered HTML fetch via Lightpanda (if installed).
+ * Falls back cleanly to { ok: false } when absent, blocked by captcha, or timed out.
+ */
+function renderWithLightpanda(rawUrl, timeoutMs = 12000) {
+  const parsed = normalizeUrl(rawUrl);
+  if (!LIGHTPANDA_BIN || !parsed) {
+    return Promise.resolve({ ok: false, available: Boolean(LIGHTPANDA_BIN), blocked: false, emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+  }
+  return new Promise((resolve) => {
+    const args = ['fetch', '--log-level', 'fatal', '--dump', 'html', '--wait-until', 'networkidle', '--wait-ms', String(Math.max(4000, timeoutMs - 2000)), parsed.href];
+    execFile(LIGHTPANDA_BIN, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      const html = typeof stdout === 'string' ? stdout : '';
+      if (!html) {
+        return resolve({ ok: false, available: true, blocked: false, reason: err?.message || 'empty', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+      }
+      if (/sgcaptcha|cf-challenge|verify you are human/i.test(html)) {
+        return resolve({ ok: false, available: true, blocked: true, reason: 'Bot challenge / CAPTCHA', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+      }
+      const contacts = extractContactsFromHtml(html, parsed.href);
+      resolve({ ok: true, available: true, blocked: false, ...contacts });
+    });
+  });
+}
+
 module.exports = {
   fastProbeWebsite,
   fastPreAudit,
+  renderWithLightpanda,
+  hasLightpanda: Boolean(LIGHTPANDA_BIN),
   runDomainPool,
   extractContactsFromHtml
 };
