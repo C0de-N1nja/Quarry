@@ -190,6 +190,16 @@ class SearchController {
               inserted: result.inserted,
               campaignId: result.campaignId || null
             });
+            try {
+              notificationService.sendScrapeComplete({
+                engine: 'Google Maps Radar',
+                keyword,
+                location,
+                found: result.found,
+                inserted: result.inserted,
+                upgraded: result.upgraded || 0
+              });
+            } catch (_) {}
           } catch (bgErr) {
             console.error(`[SearchController] Async Maps scan failed (${activeJobId}):`, bgErr.message);
             telemetryService.updateStatus(activeJobId, 'error', { error: bgErr.message });
