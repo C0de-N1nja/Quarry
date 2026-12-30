@@ -85,6 +85,9 @@ export function QuarryShell() {
     searchResult,
     leads,
     bulkSelectedIds,
+    selectAllBulk,
+    isOsinting,
+    closeResearchModal,
     runBatchOsint,
     previewSyncState,
     cancelPreviewSync,
@@ -214,6 +217,16 @@ export function QuarryShell() {
       );
     } catch {}
   }, [buildNavUrl]);
+
+  const openResearchForIds = React.useCallback((ids: Array<string | number>) => {
+    if (Array.isArray(ids) && ids.length > 0) {
+      selectAllBulk(ids);
+    }
+    if (!isOsinting) {
+      closeResearchModal();
+    }
+    navigateTo('research', null);
+  }, [selectAllBulk, isOsinting, closeResearchModal, navigateTo]);
 
   const canGoBack = navIndex > 0;
   const canGoForward = navIndex < navHistory.length - 1;
@@ -997,9 +1010,7 @@ export function QuarryShell() {
                   onInspectLead={(id) => navigateTo('campaigns', id, navCampaignId)}
                   onOpenLeadInOutreach={openOutreachLead}
                   onOpenDueInOutreach={() => openOutreachWithFilter('due')}
-                  onBulkResearch={() => {
-                    navigateTo('research', null);
-                  }}
+                  onBulkResearch={(ids) => openResearchForIds(ids)}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                 />
               )}
@@ -1007,9 +1018,7 @@ export function QuarryShell() {
                 <DiscoverScreen
                   onInspect={(b) => navigateTo('discover', b.id)}
                   onOpenAddLead={() => setIsAddModalOpen(true)}
-                  onBulkResearch={() => {
-                    navigateTo('research', null);
-                  }}
+                  onBulkResearch={(ids) => openResearchForIds(ids)}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                   onAddCustomSource={() => {
                     setSettingsTabRequest({ tab: 'lead-sources', nonce: Date.now(), openAddSource: true });
@@ -1021,9 +1030,7 @@ export function QuarryShell() {
                 <ProspectsScreen
                   onInspect={(b) => navigateTo('prospects', b.id)}
                   onGoToDiscover={() => navigateTo('discover', null)}
-                  onBulkResearch={() => {
-                    navigateTo('research', null);
-                  }}
+                  onBulkResearch={(ids) => openResearchForIds(ids)}
                   onBulkOutreach={() => navigateTo('outreach', null)}
                 />
               )}

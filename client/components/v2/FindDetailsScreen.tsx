@@ -93,8 +93,9 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
     if (researchState && researchState.items.length > 0) {
       return researchState.items;
     }
-    const base = bulkSelectedIds.size > 0
-      ? mergedLeads.filter(b => bulkSelectedIds.has(b.id))
+    const selectedKeySet = new Set(Array.from(bulkSelectedIds).map(String));
+    const base = selectedKeySet.size > 0
+      ? mergedLeads.filter(b => selectedKeySet.has(String(b.id)))
       : mergedLeads.slice(0, 12);
     return base.map(b => ({
       leadId: b.id,
