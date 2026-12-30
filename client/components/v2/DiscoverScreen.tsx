@@ -6,6 +6,7 @@ import Fuse from 'fuse.js';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem, CityCoverage } from '@/types/quarry';
 import { PRESET_CITIES, PRESET_NICHES } from '@/constants/presets';
+import { isWeakWebsite } from '@/constants/sendGuards';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -120,7 +121,7 @@ export function DiscoverScreen({
     return () => window.clearInterval(id);
   }, [isDirectorySearching]);
 
-  const [websiteFilter, setWebsiteFilter] = useState<'any' | 'no_website' | 'has_website'>('any');
+  const [websiteFilter, setWebsiteFilter] = useState<'any' | 'no_website' | 'has_website' | 'weak_site'>('any');
   const [reviewFilter, setReviewFilter] = useState<'any' | 'low'>('any');
   const [emailFilter, setEmailFilter] = useState<'any' | 'has_email' | 'needs_email'>('any');
   const [onlyNewInRun, setOnlyNewInRun] = useState<boolean>(false);
@@ -272,6 +273,7 @@ export function DiscoverScreen({
       const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
       if (websiteFilter === 'no_website' && !hasNoWeb) return false;
       if (websiteFilter === 'has_website' && hasNoWeb) return false;
+      if (websiteFilter === 'weak_site' && !isWeakWebsite(b)) return false;
       if (reviewFilter === 'low' && ((b.reviews_count || 0) <= 0 || (b.reviews_count || 0) >= 20)) return false;
       if (emailFilter === 'has_email' && !b.email) return false;
       if (emailFilter === 'needs_email' && b.email) return false;
@@ -292,6 +294,7 @@ export function DiscoverScreen({
 
   const noWebsiteCount = businesses.filter(b => b.has_no_website === true || b.has_no_website === 1 || !b.website).length;
   const hasWebsiteCount = businesses.length - noWebsiteCount;
+  const weakWebsiteCount = businesses.filter(b => isWeakWebsite(b)).length;
   const lowReviewsCount = businesses.filter(b => (b.reviews_count || 0) > 0 && (b.reviews_count || 0) < 20).length;
   const emailCount = businesses.filter(b => Boolean(b.email)).length;
   const needsEmailCount = businesses.length - emailCount;
@@ -897,6 +900,24 @@ export function DiscoverScreen({
               className="h-7 px-2.5 text-[11px] tabular-nums"
             >
               No Website ({noWebsiteCount})
+            </Button>
+
+            <Button
+              variant={websiteFilter === 'has_website' ? 'default' : 'outline'}
+              size="xs"
+              onClick={() => setWebsiteFilter(prev => (prev === 'has_website' ? 'any' : 'has_website'))}
+              className="h-7 px-2.5 text-[11px] tabular-nums"
+            >
+              Has Website ({hasWebsiteCount})
+            </Button>
+
+            <Button
+              variant={websiteFilter === 'weak_site' ? 'default' : 'outline'}
+              size="xs"
+              onClick={() => setWebsiteFilter(prev => (prev === 'weak_site' ? 'any' : 'weak_site'))}
+              className="h-7 px-2.5 text-[11px] tabular-nums"
+            >
+              Weak Website ({weakWebsiteCount})
             </Button>
 
             <Button

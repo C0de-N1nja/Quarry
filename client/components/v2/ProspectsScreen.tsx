@@ -1030,6 +1030,8 @@ export function ProspectsScreen({
             {[
               { id: 'all', label: `All (${allProspects.length})` },
               { id: 'no_website', label: `No Website (${noWebCount})` },
+              { id: 'has_website', label: `Has Website (${hasWebCount})` },
+              { id: 'weak_site', label: `Weak Website (${weakSiteCount})` },
               { id: 'has_email', label: `Has Email (${emailCount})` }
             ].map(ch => (
               <Button
