@@ -1946,7 +1946,7 @@ const buildProblemSummary = (lead: any) => {
                   { id: 'preview_live' as const, label: `Preview live (${filterCounts.previewLive})`, short: `Live (${filterCounts.previewLive})` },
                   { id: 'needs_sync' as const, label: `Unsynced links (${filterCounts.needsSync})`, short: 'Unsynced' },
                   { id: 'not_sent' as const, label: `Unsent only (${filterCounts.notSent})`, short: 'Unsent' },
-                  { id: 'starred' as const, label: `★ Starred (${filterCounts.starred})`, short: '★ Starred' },
+                  { id: 'starred' as const, label: `Starred (${filterCounts.starred})`, short: 'Starred' },
                   { id: 'flagged' as const, label: `Flagged (${flaggedCount})`, short: `Flagged (${flaggedCount})` }
                 ];
                 const activeSecondary = secondaryOptions.find(o => o.id === queueFilter) || null;

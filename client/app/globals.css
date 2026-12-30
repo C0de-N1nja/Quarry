@@ -238,29 +238,33 @@ html.light body,
 }
 
 /* =====================================================================
-   QUARRY v2 - OPENDESIGN TOKENS: VERCEL (LIGHT) + SUPABASE (DARK)
+   QUARRY v2 - DESIGN POLISH (LOCAL PREVIEW - NOT COMMITTED/PUSHED)
+   60-30-10 Semantic Tokens | 8pt Grid | 4-Step Type | Liquid Glass
    ===================================================================== */
 :root,
 html.dark {
-  --q-canvas: #0b0f17;
-  --q-surface: #0f1623;
-  --q-card: #131b2a;
-  --q-muted-bg: #1b2538;
-  --q-hover: #1d283d;
-  --q-border: rgba(148, 163, 184, 0.14);
-  --q-border-strong: rgba(148, 163, 184, 0.24);
+  /* Semantic 60-30-10 tokens */
+  --q-canvas: #0a0e14;
+  --q-surface: #11161f;
+  --q-card: #151c27;
+  --q-muted-bg: #1b2331;
+  --q-hover: #1f2939;
+  --q-border: rgba(148, 163, 184, 0.16);
+  --q-border-strong: rgba(148, 163, 184, 0.28);
   --q-ink: #f1f5f9;
   --q-body: #cbd5e1;
-  --q-muted: #8b9bb4;
+  --q-muted: #94a3b8; /* >= 5.5:1 AA on #0a0e14 and #151c27 */
+  --q-text-primary: var(--q-ink);
+  --q-text-secondary: var(--q-muted);
   --q-cta-bg: #2563eb;
   --q-cta-fg: #ffffff;
   --q-cta-hover: #1d4ed8;
   --q-accent: #60a5fa;
   --q-accent-soft: rgba(59, 130, 246, 0.16);
-  --q-accent-border: rgba(96, 165, 250, 0.38);
+  --q-accent-border: rgba(96, 165, 250, 0.36);
   --q-ok: #10b981;
   --q-ok-soft: rgba(16, 185, 129, 0.12);
-  --q-ok-border: rgba(16, 185, 129, 0.3);
+  --q-ok-border: rgba(16, 185, 129, 0.28);
   --q-warn: #f59e0b;
   --q-warn-soft: rgba(245, 158, 11, 0.12);
   --q-warn-border: rgba(245, 158, 11, 0.28);
@@ -269,58 +273,118 @@ html.dark {
   --q-danger-border: rgba(239, 68, 68, 0.28);
   --q-info: #60a5fa;
   --q-info-soft: rgba(59, 130, 246, 0.14);
-  --q-info-border: rgba(96, 165, 250, 0.3);
-  --q-card-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --q-info-border: rgba(96, 165, 250, 0.28);
+  --q-card-shadow: none;
+  --q-brand: #60a5fa;
+  --q-brand-soft: rgba(59, 130, 246, 0.14);
+
+  /* Liquid Glass (floating layer only: nav, search, filters, sheets, controls) */
+  --q-glass-bg: rgba(21, 28, 39, 0.72);
+  --q-glass-border: rgba(226, 232, 240, 0.14);
+  --q-glass-specular: rgba(255, 255, 255, 0.10);
+
+  /* 8-point spacing tokens */
+  --q-space-1: 8px;
+  --q-space-2: 16px;
+  --q-space-3: 24px;
+  --q-space-4: 32px;
+  --q-space-6: 48px;
 }
 
 html.light {
-  --q-canvas: #f1f4f9;
-  --q-surface: #f8fafd;
+  /* Semantic 60-30-10 tokens (WCAG AA >= 4.5:1) */
+  --q-canvas: #eef2f7;
+  --q-surface: #f8fafc;
   --q-card: #ffffff;
-  --q-muted-bg: #eff3f8;
-  --q-hover: #f1f5f9;
-  --q-border: #e4eaf3;
-  --q-border-strong: #cbd5e1;
+  --q-muted-bg: #eef2f6;
+  --q-hover: #e9eef5;
+  --q-border: rgba(15, 23, 42, 0.09);
+  --q-border-strong: rgba(15, 23, 42, 0.16);
   --q-ink: #0f172a;
   --q-body: #334155;
-  --q-muted: #64748b;
-  --q-cta-bg: #2563eb;
+  --q-muted: #475569; /* 7.5:1 AA on #ffffff */
+  --q-text-primary: var(--q-ink);
+  --q-text-secondary: var(--q-muted);
+  --q-cta-bg: #1d4ed8;
   --q-cta-fg: #ffffff;
-  --q-cta-hover: #1d4ed8;
-  --q-accent: #2563eb;
+  --q-cta-hover: #1e40af;
+  --q-accent: #1d4ed8;
   --q-accent-soft: #eff6ff;
   --q-accent-border: #bfdbfe;
-  --q-ok: #059669;
+  --q-ok: #047857;
   --q-ok-soft: #ecfdf5;
   --q-ok-border: #a7f3d0;
-  --q-warn: #d97706;
+  --q-warn: #b45309;
   --q-warn-soft: #fffbeb;
   --q-warn-border: #fde68a;
-  --q-danger: #dc2626;
+  --q-danger: #b91c1c;
   --q-danger-soft: #fef2f2;
   --q-danger-border: #fecaca;
-  --q-info: #2563eb;
+  --q-info: #1d4ed8;
   --q-info-soft: #eff6ff;
   --q-info-border: #bfdbfe;
-  --q-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px rgba(15, 23, 42, 0.05);
-  /* Mineral Slate Cobalt Core brand token */
-  --q-brand: #2563eb;
+  --q-card-shadow: none;
+  --q-brand: #1d4ed8;
   --q-brand-soft: #eff6ff;
-}
 
-html.dark {
-  --q-brand: #60a5fa;
-  --q-brand-soft: rgba(59, 130, 246, 0.14);
+  /* Liquid Glass (floating layer only) */
+  --q-glass-bg: rgba(255, 255, 255, 0.72);
+  --q-glass-border: rgba(15, 23, 42, 0.10);
+  --q-glass-specular: rgba(255, 255, 255, 0.85);
 }
 
 .q-app {
   background-color: var(--q-canvas);
   color: var(--q-ink);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
 }
 
+/* 4-step Type Scale: Title (24), Headline (16), Body (14), Caption (12) | Weights: 400 / 600 */
 .q-app h1,
-.q-app h2 {
-  letter-spacing: -0.025em;
+.q-type-title {
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--q-text-primary);
+}
+.q-app h2,
+.q-type-headline {
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--q-text-primary);
+}
+.q-type-body {
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  color: var(--q-text-primary);
+}
+.q-type-caption {
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 400;
+  color: var(--q-text-secondary);
+}
+
+/* Single outline icon family normalization (1.5px stroke, rounded caps, baseline aligned) */
+.q-app svg.lucide {
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Liquid Glass surface for floating UI layers only (zero drop shadows) */
+.q-glass {
+  background-color: var(--q-glass-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--q-glass-border);
+  box-shadow: inset 0 1px 0 var(--q-glass-specular);
 }
 
 @keyframes q-fade-up {
@@ -343,20 +407,21 @@ html.dark {
 .q-card {
   background-color: var(--q-card);
   border: 1px solid var(--q-border);
-  box-shadow: var(--q-card-shadow);
+  box-shadow: none;
 }
 html.dark .q-card {
-  box-shadow: var(--q-card-shadow);
+  box-shadow: none;
 }
 .q-border {
   border-color: var(--q-border);
 }
+/* Solid primary CTA (no blur, no drop shadow, WCAG AA contrast) */
 .q-cta {
   background-color: var(--q-cta-bg);
   color: var(--q-cta-fg);
   border: 1px solid var(--q-cta-bg);
-  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
 }
 .q-cta:hover:not(:disabled) {
   background-color: var(--q-cta-hover);
@@ -366,14 +431,16 @@ html.dark .q-card {
   transform: translateY(0.5px);
 }
 .q-cta:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--q-ok-soft), 0 1px 2px rgba(0, 0, 0, 0.12);
+  outline: 2px solid var(--q-accent);
+  outline-offset: 2px;
 }
 .q-btn {
-  background-color: var(--q-card);
+  background-color: var(--q-glass-bg);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
   color: var(--q-ink);
-  border: 1px solid var(--q-border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--q-glass-border);
+  box-shadow: inset 0 1px 0 var(--q-glass-specular);
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 .q-btn:hover:not(:disabled) {
@@ -381,21 +448,22 @@ html.dark .q-card {
   border-color: var(--q-border-strong);
 }
 .q-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--q-accent-soft);
-  border-color: var(--q-accent);
+  outline: 2px solid var(--q-accent);
+  outline-offset: 2px;
 }
 .q-input {
-  background-color: var(--q-surface);
+  background-color: var(--q-glass-bg);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
   color: var(--q-ink);
-  border: 1px solid var(--q-border);
-  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  border: 1px solid var(--q-glass-border);
+  box-shadow: inset 0 1px 0 var(--q-glass-specular);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 .q-input:focus {
   outline: none;
   border-color: var(--q-accent);
   background-color: var(--q-card);
-  box-shadow: 0 0 0 3px var(--q-accent-soft);
 }
 html.light .leaflet-tile-pane {
   filter: none !important;

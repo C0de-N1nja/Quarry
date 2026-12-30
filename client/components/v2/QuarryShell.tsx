@@ -425,7 +425,7 @@ export function QuarryShell() {
       {/* LEFT FLOATING DOCK ISLAND (62px icon dock / 224px expanded) */}
       <aside
         className={cn(
-          'shrink-0 flex flex-col justify-between py-3.5 overflow-visible transition-[width] duration-200 ease-out relative z-[1150] rounded-[18px] bg-[var(--q-card)] border border-[var(--q-border)] shadow-[var(--q-card-shadow)]',
+          'shrink-0 flex flex-col justify-between py-4 overflow-visible transition-[width] duration-200 ease-out relative z-[1150] rounded-[16px] q-glass',
           sidebarCollapsed ? 'w-[62px] px-2' : 'w-[224px] px-3'
         )}
       >
@@ -467,7 +467,7 @@ export function QuarryShell() {
             </button>
 
             {campaignMenuOpen && (
-              <Card className="absolute left-0 top-full mt-1.5 w-[256px] p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.14)] z-[1300] space-y-0.5 border-[var(--q-border-strong)]">
+              <Card className="absolute left-0 top-full mt-2 w-[256px] p-2 rounded-[16px] q-glass z-[1300] space-y-1 border-[var(--q-border-strong)]">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-muted)]">
                   Switch Campaign
                 </div>
@@ -755,9 +755,9 @@ export function QuarryShell() {
       </aside>
 
       {/* MAIN FLOATING ISLAND SHELL */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-[18px] bg-[var(--q-card)] border border-[var(--q-border)] shadow-[var(--q-card-shadow)]">
-        {/* CALM 52px BREADCRUMB TOPBAR */}
-        <header className="h-[52px] shrink-0 px-5 flex items-center justify-between gap-3 relative z-[1100] bg-[var(--q-card)] border-b border-[var(--q-border)]">
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-[16px] bg-[var(--q-card)] border border-[var(--q-border)]">
+        {/* CALM 56px LIQUID GLASS TOPBAR */}
+        <header className="h-[56px] shrink-0 px-6 flex items-center justify-between gap-4 relative z-[1100] q-glass rounded-t-[16px] border-x-0 border-t-0">
           <div className="flex items-center gap-1 text-xs">
             <Button
               variant="ghost"
@@ -1078,7 +1078,7 @@ export function QuarryShell() {
       {((isScanning && scanProgress && screen !== 'discover') || bulkEmailState?.active || previewSyncState?.active || siteAuditState?.active) && (
         <div className="fixed bottom-5 right-5 z-[1200] flex flex-col gap-2.5 w-[330px]">
           {isScanning && scanProgress && screen !== 'discover' && (
-            <Card className="p-3.5 shadow-lg space-y-2 border-[var(--q-ok-border)]">
+            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-ok-border)]">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1109,7 +1109,7 @@ export function QuarryShell() {
             </Card>
           )}
           {bulkEmailState?.active && (
-            <Card className="p-3.5 shadow-[0_12px_32px_rgba(0,0,0,0.12),0_2px_6px_rgba(0,0,0,0.06)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.55)] space-y-2.5 border-[var(--q-border)]">
+            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold truncate text-[var(--q-ink)]">
@@ -1147,7 +1147,7 @@ export function QuarryShell() {
           )}
 
           {siteAuditState?.active && (
-            <Card className="p-3.5 shadow-lg space-y-2 border-[var(--q-border-strong)]">
+            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border-strong)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate text-[var(--q-ink)]">
@@ -1178,7 +1178,7 @@ export function QuarryShell() {
           )}
 
           {previewSyncState?.active && (
-            <Card className="p-3.5 shadow-lg space-y-2 border-[var(--q-border-strong)]">
+            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border-strong)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate text-[var(--q-ink)]">
