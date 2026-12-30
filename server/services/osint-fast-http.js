@@ -144,7 +144,7 @@ function discoverContactLinks(html, baseUrl) {
   const hrefRe = /href=["']([^"'#]+)["']/gi;
   for (const m of html.matchAll(hrefRe)) {
     const raw = m[1].trim();
-    if (!/contact|about|reach|quote|estimate|team/i.test(raw)) continue;
+    if (!/contact|about|reach|quote|estimate|team|privacy/i.test(raw)) continue;
     try {
       const resolved = new URL(raw, origin);
       if (resolved.origin !== origin) continue;
@@ -199,8 +199,8 @@ async function fastProbeWebsite(rawUrl, options = {}) {
     return { ok: false, dead: true, blocked: false, reason: 'invalid_url', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null, preAudit: null };
   }
 
-  const homeTimeout = Number(options.homeTimeoutMs) || 4000;
-  const pageTimeout = Number(options.pageTimeoutMs) || 2500;
+  const homeTimeout = Number(options.homeTimeoutMs) || 9000;
+  const pageTimeout = Number(options.pageTimeoutMs) || 6000;
   const home = await fetchHtmlFast(parsed.href, homeTimeout);
 
   // Blocked by WAF/rate-limit: flag honestly without marking dead

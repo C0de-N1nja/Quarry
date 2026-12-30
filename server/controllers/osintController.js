@@ -226,14 +226,14 @@ class OsintController {
           }
         }
 
-        // Phase A: 24-domain concurrent pure-HTTP website fast sweep
-        const phaseAConcurrency = Math.min(24, Math.max(8, concurrency * 2));
+        // Phase A: balanced 10-domain concurrent pure-HTTP website fast sweep (avoids choking bandwidth & false timeouts)
+        const phaseAConcurrency = Math.min(10, Math.max(4, concurrency));
         await runDomainPool(phaseATargets, async (lead) => {
           if (osintTelemetryService.isCancelled(jobId)) return;
           osintTelemetryService.updateLeadStep(jobId, lead.id, 'enriching_contacts', 'Fast-scanning website (Phase 1)...');
           let fastRes = null;
           try {
-            fastRes = await fastProbeWebsite(lead.website, { homeTimeoutMs: 4000, pageTimeoutMs: 2500 });
+            fastRes = await fastProbeWebsite(lead.website, { homeTimeoutMs: 9000, pageTimeoutMs: 6000 });
           } catch {}
           if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
             await processOneLead(lead, fastRes);
