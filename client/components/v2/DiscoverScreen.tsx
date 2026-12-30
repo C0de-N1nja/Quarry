@@ -307,7 +307,8 @@ export function DiscoverScreen({
     (emailFilter === 'needs_email' ? 1 : 0) +
     (onlyNewInRun ? 1 : 0);
   const sourceShortLabel = useMemo(() => {
-    if (searchSource === 'google-maps') return 'Maps';
+    if (searchSource === 'google-maps') return 'Maps Deep';
+    if (searchSource === 'google-maps-fast') return 'Maps Fast';
     if (searchSource === 'all') return `All (${directoryProviders.length})`;
     const match = directoryProviders.find(p => p.id === searchSource);
     const label = (match?.name || searchSource).toLowerCase();
@@ -352,8 +353,11 @@ export function DiscoverScreen({
     setIsCityOpen(false);
     setIsNicheOpen(false);
     setIsLimitOpen(false);
-    if (searchSource === 'google-maps') {
-      runScan(regionInput, category, scanLimit, { wholeCity: wholeCityMode });
+    if (searchSource === 'google-maps' || searchSource === 'google-maps-fast') {
+      runScan(regionInput, category, scanLimit, {
+        wholeCity: wholeCityMode,
+        fastMode: searchSource === 'google-maps-fast'
+      });
       return;
     }
     if (!regionInput.trim() || !category.trim()) {
@@ -580,7 +584,8 @@ export function DiscoverScreen({
                     minMenuWidth={220}
                     className="h-8 w-full"
                   >
-                    <option value="google-maps">Google Maps</option>
+                    <option value="google-maps">Google Maps (Deep)</option>
+                    <option value="google-maps-fast">Google Maps (Fast, low RAM)</option>
                     {directoryProviders.length > 1 && (
                       <option value="all">All enabled sources ({directoryProviders.length})</option>
                     )}
@@ -708,7 +713,7 @@ export function DiscoverScreen({
         </p>
 
         {/* Compact City Coverage Bar (Google Maps sector grid only) */}
-        {searchSource === 'google-maps' && !isScanning && coverage && coverage.savedLeadsCount > 0 && coverage.totalTiles > 0 && (
+        {(searchSource === 'google-maps' || searchSource === 'google-maps-fast') && !isScanning && coverage && coverage.savedLeadsCount > 0 && coverage.totalTiles > 0 && (
           <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2 min-w-0">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] text-[11px] font-medium tabular-nums text-[var(--q-ink)]">
