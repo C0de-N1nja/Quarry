@@ -2039,14 +2039,15 @@ class OsintService {
           // Collision guard: check if email is already attached to a different lead
           const collision = this.checkEmailCollision(candidateEmail, lead.id);
           if (collision) {
-            if (!emailSources[candidateEmail]) {
+            if (!emailSources[candidateEmail] || typeof emailSources[candidateEmail] !== 'object') {
+              const prevSourceUrl = typeof emailSources[candidateEmail] === 'string' ? emailSources[candidateEmail] : null;
               emailSources[candidateEmail] = {
-                source: 'phone_anchored_snippet',
+                source: prevSourceUrl ? 'fast_http' : 'phone_anchored_snippet',
                 confidence: 'high',
                 query: null,
                 snippet: null,
                 found_at: new Date().toISOString(),
-                source_url: null
+                source_url: prevSourceUrl
               };
             }
             emailSources[candidateEmail].status = 'needs_review';
