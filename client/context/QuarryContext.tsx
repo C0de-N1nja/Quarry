@@ -1792,13 +1792,14 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     }
 
     siteAuditCancelledRef.current = false;
-    const CHUNK_SIZE = 24;
-    const AUDIT_CONCURRENCY = 16;
+    // 6 workers matches the browser HTTP/1.1 per-origin pool so UI requests never block and progress ticks 1, 2, 3...
+    const AUDIT_CONCURRENCY = 6;
     let completed = 0;
     let auditedCount = 0;
     let weakCount = 0;
     let healthyCount = 0;
     let failedCount = 0;
+    let nextIdx = 0;
 
     setSiteAuditState({
       active: true,
@@ -1813,76 +1814,60 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     });
 
     try {
-      for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
-        if (siteAuditCancelledRef.current) break;
-        const chunk = targets.slice(i, i + CHUNK_SIZE);
-        setSiteAuditState(prev => prev ? {
-          ...prev,
-          currentBusiness: chunk[0]?.business_name || prev.currentBusiness
-        } : prev);
+      const worker = async () => {
+        while (nextIdx < targets.length) {
+          if (siteAuditCancelledRef.current) break;
+          const idx = nextIdx++;
+          const lead = targets[idx];
+          if (!lead) break;
 
-        const res = await fetch('/api/leads/audit-bulk', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            leadIds: chunk.map(b => b.id),
-            force: Boolean(options?.force),
-            concurrency: AUDIT_CONCURRENCY
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data?.success) {
-          setSiteAuditState(null);
-          return {
+          try {
+            const res = await fetch('/api/leads/audit-bulk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                leadIds: [lead.id],
+                force: Boolean(options?.force),
+                concurrency: 1
+              })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data?.success) {
+              const hit = Array.isArray(data.results) ? data.results[0] : null;
+              if (hit && hit.leadId !== undefined && !hit.error) {
+                setLeads(prev => prev.map(l => String(l.id) === String(hit.leadId)
+                  ? { ...l, audit_overall_score: hit.overallScore, audit_problems_count: hit.problemsCount }
+                  : l));
+              }
+              auditedCount += Number(data.auditedCount || 0);
+              weakCount += Number(data.weakCount || 0);
+              healthyCount += Number(data.healthyCount || 0);
+              failedCount += Number(data.failedCount || 0);
+            } else {
+              failedCount++;
+            }
+          } catch {
+            failedCount++;
+          }
+
+          completed++;
+          setSiteAuditState({
+            active: true,
+            label: options?.label || 'Auditing websites',
             total: targets.length,
-            auditedCount,
+            completed: Math.min(completed, targets.length),
             weakCount,
             healthyCount,
-            skippedCount,
             failedCount,
-            error: data?.error || `HTTP ${res.status}`
-          };
+            skippedCount,
+            currentBusiness: lead.business_name || ''
+          });
         }
+      };
 
-        const chunkResults: any[] = Array.isArray(data.results) ? data.results : [];
-        const byId = new Map<string, any>();
-        for (const r of chunkResults) {
-          if (r && r.leadId !== undefined && !r.error) {
-            byId.set(String(r.leadId), r);
-          }
-        }
-
-        // Update leads in memory immediately so Site Health badges appear live
-        if (byId.size > 0) {
-          setLeads(prev => prev.map(l => {
-            const hit = byId.get(String(l.id));
-            if (!hit) return l;
-            return {
-              ...l,
-              audit_overall_score: hit.overallScore,
-              audit_problems_count: hit.problemsCount
-            };
-          }));
-        }
-
-        completed += chunk.length;
-        auditedCount += Number(data.auditedCount || 0);
-        weakCount += Number(data.weakCount || 0);
-        healthyCount += Number(data.healthyCount || 0);
-        failedCount += Number(data.failedCount || 0);
-
-        setSiteAuditState({
-          active: true,
-          label: options?.label || 'Auditing websites',
-          total: targets.length,
-          completed: Math.min(completed, targets.length),
-          weakCount,
-          healthyCount,
-          failedCount,
-          skippedCount,
-          currentBusiness: targets[i + CHUNK_SIZE]?.business_name || chunk[chunk.length - 1]?.business_name || ''
-        });
-      }
+      await Promise.all(
+        Array.from({ length: Math.min(AUDIT_CONCURRENCY, targets.length) }, () => worker())
+      );
 
       const wasCancelled = siteAuditCancelledRef.current;
       setSiteAuditState(null);
