@@ -674,9 +674,19 @@ class LeadController {
         while (cursor < queue.length) {
           const lead = queue[cursor++];
           try {
-            const audit = await websiteAuditService.auditWebsite(lead.website, lead.id, {
+            const auditPromise = websiteAuditService.auditWebsite(lead.website, lead.id, {
               fast: true,
               timeoutMs: 5000
+            });
+            auditPromise.catch(() => {});
+            let auditTimer = null;
+            const audit = await Promise.race([
+              auditPromise,
+              new Promise((_, reject) => {
+                auditTimer = setTimeout(() => reject(new Error('Audit timed out after 10s')), 10000);
+              })
+            ]).finally(() => {
+              if (auditTimer) clearTimeout(auditTimer);
             });
             auditedCount++;
             const overallScore = Number(audit?.overall_score ?? 0);
