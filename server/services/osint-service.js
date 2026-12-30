@@ -887,7 +887,7 @@ class OsintService {
 
     await Promise.allSettled(queries.map(async (q) => {
       if (options && typeof options.isCancelled === 'function' && options.isCancelled()) return;
-      const res = await this.searchEngineQuery(q, 'yahoo', 7000);
+      const res = await this.searchEngineQuery(q, 'yahoo', 4500);
       if (!res.success) {
         console.warn(`[OSINT Search Warning] All search engines failed for query: ${q}`);
         searchErrors.push({
@@ -1748,7 +1748,7 @@ class OsintService {
       for (const pq of phoneQueries) {
         if (options && typeof options.isCancelled === 'function' && options.isCancelled()) break;
         try {
-          const pRes = await this.searchEngineQuery(pq, 'yahoo', 6000);
+          const pRes = await this.searchEngineQuery(pq, 'yahoo', 4500);
           if (pRes && pRes.snippets && pRes.snippets.length > 0) {
             for (const snip of pRes.snippets) {
               if (!this.snippetMatchesPhone(snip, phoneRaw)) continue;
@@ -1775,7 +1775,7 @@ class OsintService {
     if (collectedEmails.size === 0 && !isDiscoveryBlocked) {
       const cleanName = (lead.business_name || '').replace(/&/g, 'and').trim();
       const emailQ = `"${cleanName}" ${lead.city || ''} email OR contact`;
-      const emailRes = await this.searchEngineQuery(emailQ, 'yahoo', 6000);
+      const emailRes = await this.searchEngineQuery(emailQ, 'yahoo', 4500);
       if (emailRes.snippets && emailRes.snippets.length > 0) {
         const cleanTokens = cleanName.toLowerCase().split(/[\s,.-]+/).filter(w => w.length > 3 && !['roofing', 'dental', 'clinic', 'contractor', 'services', 'inc', 'llc', 'company'].includes(w));
         for (const snip of emailRes.snippets) {
@@ -1903,9 +1903,9 @@ class OsintService {
           ? preFastProbe
           : await fastProbeWebsite(targetSiteForCrawl);
         if (fastRes.preAudit) evidence.fast_pre_audit = fastRes.preAudit;
-        if (fastRes.blocked) {
+        if (fastRes.blocked || fastRes.status === 202) {
           evidence.site_fetch_status = 'blocked_firewall';
-          evidence.reason = fastRes.reason || 'Blocked by firewall';
+          evidence.reason = fastRes.reason || (fastRes.status === 202 ? 'Bot challenge (HTTP 202)' : 'Blocked by firewall');
           skipHeavyFallback = true;
         } else if (fastRes.dead) {
           evidence.site_fetch_status = 'site_down';
@@ -1933,7 +1933,7 @@ class OsintService {
       if (!skipHeavyFallback && hasLightpanda && collectedEmails.size === 0 && evidence.site_fetch_status !== 'blocked_firewall' && evidence.site_fetch_status !== 'site_down') {
         safeOnStep('enriching_contacts', 'Rendering JavaScript with Lightpanda to check hidden emails...');
         try {
-          const lpRes = await renderWithLightpanda(targetSiteForCrawl, 12000);
+          const lpRes = await renderWithLightpanda(targetSiteForCrawl, 6000);
           if (lpRes.blocked) {
             evidence.site_fetch_status = 'blocked_firewall';
             evidence.reason = lpRes.reason || 'Blocked by bot challenge';

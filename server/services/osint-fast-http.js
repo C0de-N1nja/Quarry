@@ -338,13 +338,13 @@ async function runDomainPool(items, workerFn, concurrency = 8) {
  * Lightweight JS-rendered HTML fetch via Lightpanda (if installed).
  * Falls back cleanly to { ok: false } when absent, blocked by captcha, or timed out.
  */
-function renderWithLightpanda(rawUrl, timeoutMs = 12000) {
+function renderWithLightpanda(rawUrl, timeoutMs = 6000) {
   const parsed = normalizeUrl(rawUrl);
   if (!LIGHTPANDA_BIN || !parsed) {
     return Promise.resolve({ ok: false, available: Boolean(LIGHTPANDA_BIN), blocked: false, emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
   }
   return new Promise((resolve) => {
-    const args = ['fetch', '--log-level', 'fatal', '--dump', 'html', '--wait-until', 'networkidle', '--wait-ms', String(Math.max(4000, timeoutMs - 2000)), parsed.href];
+    const args = ['fetch', '--log-level', 'fatal', '--dump', 'html', '--wait-until', 'networkidle', '--wait-ms', String(Math.max(2500, timeoutMs - 1500)), parsed.href];
     execFile(LIGHTPANDA_BIN, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       const html = typeof stdout === 'string' ? stdout : '';
       if (!html) {
