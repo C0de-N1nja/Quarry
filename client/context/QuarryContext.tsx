@@ -1637,7 +1637,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     let totalSynced = 0;
     let totalGenerated = 0;
     let completed = 0;
-    const CHUNK_SIZE = 3;
+    const CHUNK_SIZE = 50;
 
     setPreviewSyncState({
       active: true,
@@ -1679,7 +1679,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           headers,
           body: JSON.stringify({
             leads: chunk,
-            nicheOverride
+            nicheOverride,
+            background: true
           })
         });
         const data = await res.json().catch(() => ({}));

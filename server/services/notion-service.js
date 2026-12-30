@@ -636,31 +636,25 @@ class NotionService {
 
     const properties = this.buildAdaptiveProperties(lead, businessId, preview.url, schema.properties);
 
-    // Query existing page by Business ID for idempotent upsert
-    const existingQuery = await this.notionRequest(`/databases/${databaseId}/query`, {
-      method: 'POST',
-      token,
-      body: {
-        filter: {
-          property: bidColumnName,
-          rich_text: { equals: businessId }
-        },
-        page_size: 1
+    // Fast path: skip the redundant Notion /query call whenever we already know the page ID
+    // or the lead is brand-new (never synced before). Cuts Notion API calls from 2 -> 1 per lead.
+    let page = null;
+    let action = null;
+
+    if (lead.notion_page_id) {
+      try {
+        page = await this.notionRequest(`/pages/${lead.notion_page_id}`, {
+          method: 'PATCH',
+          token,
+          body: { properties }
+        });
+        action = 'updated';
+      } catch {
+        page = null;
       }
-    });
+    }
 
-    const existingPage = Array.isArray(existingQuery.results) && existingQuery.results[0] ? existingQuery.results[0] : null;
-
-    let page;
-    let action;
-    if (existingPage) {
-      action = 'updated';
-      page = await this.notionRequest(`/pages/${existingPage.id}`, {
-        method: 'PATCH',
-        token,
-        body: { properties }
-      });
-    } else {
+    if (!page && !lead.notion_page_id && !options.forceQueryCheck && !lead.preview_url) {
       action = 'created';
       page = await this.notionRequest('/pages', {
         method: 'POST',
@@ -671,6 +665,42 @@ class NotionService {
           children: this.buildLeadPageBlocks(lead, businessId, preview.url)
         }
       });
+    }
+
+    if (!page) {
+      // Idempotent query fallback when lead already has a preview_url or PATCH failed
+      const existingQuery = await this.notionRequest(`/databases/${databaseId}/query`, {
+        method: 'POST',
+        token,
+        body: {
+          filter: {
+            property: bidColumnName,
+            rich_text: { equals: businessId }
+          },
+          page_size: 1
+        }
+      });
+
+      const existingPage = Array.isArray(existingQuery.results) && existingQuery.results[0] ? existingQuery.results[0] : null;
+      if (existingPage) {
+        action = 'updated';
+        page = await this.notionRequest(`/pages/${existingPage.id}`, {
+          method: 'PATCH',
+          token,
+          body: { properties }
+        });
+      } else {
+        action = 'created';
+        page = await this.notionRequest('/pages', {
+          method: 'POST',
+          token,
+          body: {
+            parent: { database_id: databaseId },
+            properties,
+            children: this.buildLeadPageBlocks(lead, businessId, preview.url)
+          }
+        });
+      }
     }
 
     this.mirrorToSqlite(lead.id, {

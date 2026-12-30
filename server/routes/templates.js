@@ -46,12 +46,98 @@ router.put('/message/:channel', (req, res) => {
 // POST /api/templates/bulk-sync-preview - Bulk push selected leads to Notion & generate unique niche preview links
 router.post('/bulk-sync-preview', async (req, res) => {
   try {
-    const { leads, nicheOverride, previewBaseUrl, allowFallbackTemplate = false } = req.body || {};
+    const { leads, nicheOverride, previewBaseUrl, allowFallbackTemplate = false, background = false } = req.body || {};
     if (!Array.isArray(leads) || leads.length === 0) {
       return res.status(400).json({ success: false, error: 'leads array is required' });
     }
 
     const token = getRequestNotionKey(req);
+    const previewLinkService = require('../services/preview-link-service');
+    const sourceHeader = req.headers['x-quarry-source'] || 'app';
+
+    // Instant path: persist deterministic preview links to SQLite immediately and sync Notion in background
+    if (background) {
+      const instantResults = [];
+      const toSync = [];
+      for (const lead of leads) {
+        const matchedTpl = templateRegistry.matchTemplateForLead(lead, nicheOverride);
+        if (!matchedTpl.matched && !previewBaseUrl && !allowFallbackTemplate) {
+          instantResults.push({
+            id: lead.id,
+            business_name: lead.business_name,
+            success: false,
+            error: `No preview template configured for "${lead.category || 'this niche'}". Add one in Preview pages first.`
+          });
+          continue;
+        }
+        const baseUrl = previewBaseUrl || matchedTpl.liveUrl;
+        const preview = previewLinkService.buildPreviewLink(lead, {
+          baseUrl,
+          includeBusinessSlug: matchedTpl.niche !== 'default'
+        });
+        notionService.mirrorToSqlite(lead.id, {
+          businessId: preview.businessId,
+          notionPageId: lead.notion_page_id || null,
+          notionPageUrl: lead.notion_page_url || null,
+          previewUrl: preview.url
+        });
+        instantResults.push({
+          id: lead.id,
+          business_name: lead.business_name,
+          matchedNiche: matchedTpl.niche,
+          success: true,
+          synced: false,
+          queued: true,
+          businessId: preview.businessId,
+          previewUrl: preview.url,
+          notionPageId: lead.notion_page_id || null,
+          notionPageUrl: lead.notion_page_url || null
+        });
+        toSync.push({ lead, baseUrl });
+      }
+
+      // Sync to Notion quietly at 3 req/sec in background
+      if (toSync.length > 0 && notionService.resolveToken(token)) {
+        (async () => {
+          const CONCURRENCY = 3;
+          for (let i = 0; i < toSync.length; i += CONCURRENCY) {
+            const chunk = toSync.slice(i, i + CONCURRENCY);
+            await Promise.allSettled(chunk.map(async ({ lead, baseUrl }) => {
+              try {
+                const pushRes = await notionService.pushLead(lead, { token, previewBaseUrl: baseUrl });
+                if (pushRes?.previewUrl && lead.id && /^\d+$/.test(String(lead.id))) {
+                  const fresh = Lead.findById(lead.id);
+                  if (fresh) {
+                    eventBus.broadcast('lead:updated', {
+                      lead: fresh,
+                      action: 'preview_generated',
+                      source: sourceHeader
+                    });
+                  }
+                }
+              } catch (bgErr) {
+                console.warn(`[Templates] Background Notion sync failed for "${lead.business_name}": ${bgErr.message}`);
+              }
+            }));
+            if (i + CONCURRENCY < toSync.length) {
+              await new Promise(r => setTimeout(r, 120));
+            }
+          }
+        })();
+      }
+
+      const failedResults = instantResults.filter(r => !r.success);
+      return res.json({
+        success: true,
+        queued: true,
+        total: leads.length,
+        syncedCount: 0,
+        generatedCount: instantResults.filter(r => r.success).length,
+        failedCount: failedResults.length,
+        results: instantResults
+      });
+    }
+
     const results = [];
     const CONCURRENCY = 3; // Matches Notion's 3 req/sec API limit
 
