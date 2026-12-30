@@ -7,6 +7,7 @@ router.get('/', leadController.getLeads);
 router.get('/stats', leadController.getStats);
 router.get('/activities/all', leadController.getAllActivities);
 router.get('/outreach-history', leadController.getOutreachHistory);
+router.get('/search-fast', leadController.searchFast);
 router.get('/lookup', leadController.lookupLeads);
 router.post('/lookup-batch', leadController.lookupBatch);
 router.get('/whatsapp-queue', leadController.getWhatsAppQueue);

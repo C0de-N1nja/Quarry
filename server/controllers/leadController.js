@@ -737,6 +737,20 @@ class LeadController {
     }
   }
 
+  async searchFast(req, res) {
+    try {
+      const q = String(req.query.q || '').trim();
+      const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 25));
+      if (!q) {
+        return res.json({ success: true, count: 0, leads: [] });
+      }
+      const leads = Lead.searchFts(q, limit);
+      res.json({ success: true, count: leads.length, leads });
+    } catch (err) {
+      res.status(500).json({ success: false, error: err.message });
+    }
+  }
+
   async lookupLeads(req, res) {
     try {
       const q = String(req.query.q || '').trim();

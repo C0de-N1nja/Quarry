@@ -139,9 +139,16 @@ Quarry is built around one simple loop any beginner can follow:
 ### Smart Reachability & Polite Crawling
 - Sends standard desktop browser headers (`User-Agent`, `Accept`, `Accept-Language`) instead of bot user-agents so legitimate sites do not return false `403` errors.
 - Crawls politely (`maxConcurrency: 1`, `250-500ms` pause between same-domain pages) and stops immediately on HTTP `403`, `429`, or `503`.
+- Uses **smart DOM link discovery** (follows real same-host contact/about/team/impressum/legal/privacy/quote links before falling back to `/about`, `/team`, `/contact`) and **early exit** once both a clean email and an owner/founder name are found.
 - Surfaces honest status badges on **`Find Emails`** and **Business Profile**:
   - **`Blocked by firewall`** (amber): site may still be live for local customers, but blocked direct access.
   - **`Site down`** (red): listed domain failed to resolve or timed out.
+
+### Speed & Reliability Upgrades (Phase 1 & Phase 2)
+- **Fast Scraping & Fetching:** Pooled Scrapling `FetcherSession` in `server/scripts/stealth_fetcher.py`, optional Google Maps `-fast-mode` (`MAPS_FAST_MODE=true`), and smart `crawlee` link discovery with early exit.
+- **SQLite Performance & FTS5 Search:** WAL mode with tuned pragmas (`synchronous = NORMAL`, `temp_store = MEMORY`, `cache_size = -64000`, `mmap_size`, `busy_timeout`), 7-day persistent `mx_cache` table for DNS MX lookups, and a trigger-synced `leads_fts` FTS5 index powering `GET /api/leads/search-fast?q=...` (with automatic `LIKE` fallback).
+- **Crash-Safe Job Queue:** Persistent SQLite `jobs` table and `server/services/job-queue-service.js` that automatically recovers stuck `running` jobs on server startup.
+- **Virtualized Lead Lists:** `@tanstack/react-virtual` row virtualization in `BulkLeadTableView.tsx` and `BusinessListSidebar.tsx` for smooth scrolling on large lead databases.
 
 ### Email Sending, Quotas & Circuit Breaker
 - Add providers in `.env` or directly in **`Settings -> Sending Email`** (Resend, Mailjet, Gmail, Brevo, Zoho, Outlook, SendGrid, or any custom SMTP).
@@ -235,7 +242,8 @@ Quarry/
 │   └── services/
 │       ├── providers/               # Auto-discovered providers + custom-provider-service.js
 │       ├── http-reachability.js     # Shared Chrome BROWSER_HEADERS + status classifier
-│       ├── crawlee-contact-service.js # Polite in-memory CheerioCrawler contact fallback
+│       ├── crawlee-contact-service.js # Polite in-memory CheerioCrawler + smart link discovery
+│       ├── job-queue-service.js     # Crash-safe SQLite jobs queue + startup recovery
 │       ├── lighthouse-audit-service.js # Lazy ESM Lighthouse runner w/ cleanup
 │       ├── website-audit-service.js # 26-signal auditor + tech stack detection
 │       ├── osint-service.js         # Contact/email/social discovery pipeline
@@ -253,6 +261,7 @@ Quarry/
 
 ### Key API Endpoints (Default: `http://localhost:5000`)
 - `GET /api/leads?limit=all` - Returns full leads list (no 10,000 cap).
+- `GET /api/leads/search-fast?q=...` - Fast SQLite `FTS5` full-text lead search (falls back to `LIKE`).
 - `GET /api/search/providers` - Lists built-in + active custom search/lookup providers.
 - `POST /api/search/directory` - Run single provider or combined parallel search (`providerId: "all"`).
 - `POST /api/search/providers/discover` - Probe a public URL for JSON / `JSON-LD` / `__NEXT_DATA__` recipes (SSRF-guarded).

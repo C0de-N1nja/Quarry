@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   useReactTable,
   getCoreRowModel,
@@ -9,6 +9,7 @@ import {
   createColumnHelper,
   SortingState
 } from '@tanstack/react-table';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import Fuse from 'fuse.js';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
@@ -225,6 +226,19 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
     getSortedRowModel: getSortedRowModel()
   });
 
+  const tableContainerRef = useRef<HTMLDivElement>(null);
+  const { rows } = table.getRowModel();
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => tableContainerRef.current,
+    estimateSize: () => 60,
+    overscan: 8
+  });
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const totalSize = rowVirtualizer.getTotalSize();
+  const paddingTop = virtualRows.length > 0 ? virtualRows[0].start : 0;
+  const paddingBottom = virtualRows.length > 0 ? totalSize - virtualRows[virtualRows.length - 1].end : 0;
+
   return (
     <div className="bg-[#0c0c0c] border border-[#171717] rounded-3xl overflow-hidden shadow-xl">
       {/* Toolbar */}
@@ -289,9 +303,9 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto">
+      <div ref={tableContainerRef} className="overflow-auto max-h-[640px]">
         <table className="w-full text-left border-collapse">
-          <thead>
+          <thead className="sticky top-0 z-10">
             {table.getHeaderGroups().map(headerGroup => (
               <tr key={headerGroup.id} className="border-b border-[#141414] bg-[#0b0b0b]">
                 {headerGroup.headers.map(header => (
@@ -311,17 +325,37 @@ export function BulkLeadTableView({ onInspectLead }: BulkLeadTableViewProps) {
               </tr>
             ))}
           </thead>
-          <tbody className="divide-y divide-[#141414] text-xs">
-            {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map(row => (
-                <tr key={row.id} className="hover:bg-[#111111] transition-colors">
-                  {row.getVisibleCells().map(cell => (
-                    <td key={cell.id} className="px-4 py-3">
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                    </td>
-                  ))}
-                </tr>
-              ))
+          <tbody className="text-xs">
+            {rows.length > 0 ? (
+              <>
+                {paddingTop > 0 && (
+                  <tr>
+                    <td colSpan={columns.length} style={{ height: paddingTop, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {virtualRows.map(virtualRow => {
+                  const row = rows[virtualRow.index];
+                  return (
+                    <tr
+                      key={row.id}
+                      data-index={virtualRow.index}
+                      ref={rowVirtualizer.measureElement}
+                      className="border-b border-[#141414] hover:bg-[#111111] transition-colors"
+                    >
+                      {row.getVisibleCells().map(cell => (
+                        <td key={cell.id} className="px-4 py-3">
+                          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+                {paddingBottom > 0 && (
+                  <tr>
+                    <td colSpan={columns.length} style={{ height: paddingBottom, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+              </>
             ) : (
               <tr>
                 <td colSpan={columns.length} className="p-8 text-center text-[#7e7e7e]">

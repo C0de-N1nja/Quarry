@@ -1459,6 +1459,57 @@ class Lead {
   }
 
   /**
+   * Build a safe FTS5 prefix MATCH expression from arbitrary user input.
+   * Wraps every alphanumeric token in double quotes so punctuation or FTS operators never throw.
+   */
+  static buildFtsMatchQuery(rawQuery) {
+    const tokens = String(rawQuery || '')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t.length >= 1)
+      .slice(0, 8);
+    if (tokens.length === 0) return null;
+    return tokens.map((t) => `"${t}"*`).join(' AND ');
+  }
+
+  /**
+   * Fast full-text lead search powered by SQLite FTS5 with safe fallback to LIKE lookup().
+   */
+  static searchFts(rawQuery, limit = 25) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return [];
+    const cappedLimit = Math.max(1, Math.min(100, parseInt(limit, 10) || 25));
+    const matchExpr = this.buildFtsMatchQuery(q);
+    if (!matchExpr) return [];
+
+    try {
+      return db.prepare(`
+        SELECT
+          l.id, l.business_name, l.category, l.city, l.address,
+          l.phone, l.phone_e164, l.website, l.has_no_website,
+          l.rating, l.reviews_count, l.status, l.sequence_step,
+          l.contacted_at, l.follow_up_at, l.last_contact_channel,
+          l.preview_url, l.preview_opens, l.last_opened_at, l.business_id,
+          l.campaign_id, l.tags, l.notes, l.is_interested,
+          l.instagram_url, l.facebook_url, l.whatsapp_alias,
+          camp.name AS campaign_name,
+          (SELECT email FROM contacts WHERE lead_id = l.id AND email IS NOT NULL AND email != '' ORDER BY id ASC LIMIT 1) AS email,
+          (SELECT whatsapp FROM contacts WHERE lead_id = l.id AND whatsapp IS NOT NULL AND whatsapp != '' ORDER BY id ASC LIMIT 1) AS whatsapp
+        FROM leads_fts
+        JOIN leads l ON l.id = leads_fts.rowid
+        LEFT JOIN campaigns camp ON camp.id = l.campaign_id
+        WHERE leads_fts MATCH ?
+          AND COALESCE(l.is_test, 0) = 0
+        ORDER BY bm25(leads_fts), l.id DESC
+        LIMIT ?
+      `).all(matchExpr, cappedLimit);
+    } catch (_) {
+      return this.lookup(q, Math.min(25, cappedLimit));
+    }
+  }
+
+  /**
    * Smart Reply Lookup: finds leads by normalized phone digits (any format or last 6-10 digits),
    * email, social handle/URL, or business name across all campaigns.
    */

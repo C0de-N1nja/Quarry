@@ -2,10 +2,57 @@ const { CheerioCrawler, MemoryStorageBackend, Log, LogLevel } = require('crawlee
 const { extractSocialProfilesFromCheerio } = require('./social-domains');
 const { BROWSER_HEADERS, BLOCKED_STATUS_CODES, classifyFetchResult } = require('./http-reachability');
 
-const DEFAULT_PATHS = ['/', '/about', '/team', '/contact', '/privacy'];
+const FALLBACK_PATHS = ['/about', '/team', '/contact'];
 const MAX_REQUESTS_PER_CRAWL = 5;
 const REQUEST_HANDLER_TIMEOUT_SECS = 10;
 const OUTDATED_COPYRIGHT_MAX_YEAR = 2021;
+const CONTACT_LINK_RE = /contact|about|team|staff|leadership|impressum|legal|privacy|quote|estimate/i;
+const PRIORITY_LINK_RE = /contact|reach|quote|estimate|impressum/i;
+const ASSET_EXT_RE = /\.(png|jpe?g|gif|svg|webp|ico|css|js|woff2?|pdf|zip|mp4|mp3|xml|json)$/i;
+
+function normalizeHost(hostname) {
+  return String(hostname || '').toLowerCase().replace(/^www\./, '');
+}
+
+function discoverSubpageLinks($, pageUrl, baseHostname, limit) {
+  if (!$ || limit <= 0) return [];
+  const normalizedStart = pageUrl.split('#')[0].replace(/\/$/, '');
+  const primary = [];
+  const secondary = [];
+  const seen = new Set([normalizedStart]);
+
+  $('a[href]').each((_, el) => {
+    const rawHref = ($(el).attr('href') || '').trim();
+    if (!rawHref || rawHref.startsWith('#') || /^(mailto:|tel:|javascript:|data:)/i.test(rawHref)) return;
+    let resolved;
+    try {
+      resolved = new URL(rawHref, pageUrl);
+    } catch {
+      return;
+    }
+    if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return;
+    if (normalizeHost(resolved.hostname) !== baseHostname) return;
+    if (ASSET_EXT_RE.test(resolved.pathname)) return;
+
+    resolved.hash = '';
+    const href = resolved.href;
+    const dedupKey = href.replace(/\/$/, '');
+    if (seen.has(dedupKey)) return;
+
+    const pathTarget = `${resolved.pathname}${resolved.search}`;
+    const linkText = $(el).text().replace(/\s+/g, ' ').trim();
+    if (!CONTACT_LINK_RE.test(pathTarget) && !CONTACT_LINK_RE.test(linkText)) return;
+
+    seen.add(dedupKey);
+    if (PRIORITY_LINK_RE.test(pathTarget) || PRIORITY_LINK_RE.test(linkText)) {
+      primary.push(href);
+    } else {
+      secondary.push(href);
+    }
+  });
+
+  return [...primary, ...secondary].slice(0, limit);
+}
 
 const BLOCKED_EMAIL_DOMAINS = [
   'sentry.io', 'wixpress.com', 'schema.org', 'w3.org',
@@ -287,8 +334,11 @@ class CrawleeContactService {
     }
 
     let origin;
+    let baseHostname;
     try {
-      origin = new URL(startUrl).origin;
+      const parsedStart = new URL(startUrl);
+      origin = parsedStart.origin;
+      baseHostname = normalizeHost(parsedStart.hostname);
     } catch {
       return {
         ok: false,
@@ -308,11 +358,10 @@ class CrawleeContactService {
     }
 
     const maxPages = Math.max(1, Math.min(10, Number(options.maxRequestsPerCrawl) || MAX_REQUESTS_PER_CRAWL));
-    const paths = Array.isArray(options.paths) && options.paths.length > 0 ? options.paths : DEFAULT_PATHS;
-    const seedUrls = Array.from(new Set([
-      startUrl,
-      ...paths.map((p) => new URL(p, origin).href)
-    ])).slice(0, maxPages);
+    const hasCustomPaths = Array.isArray(options.paths) && options.paths.length > 0;
+    const seedUrls = hasCustomPaths
+      ? Array.from(new Set([startUrl, ...options.paths.map((p) => new URL(p, origin).href)])).slice(0, maxPages)
+      : [startUrl];
 
     const emails = new Set();
     const emailSources = {};
@@ -324,6 +373,8 @@ class CrawleeContactService {
     let pagesCrawled = 0;
     let requestCount = 0;
     let blockedByFirewall = false;
+    let earlyExit = false;
+    let subpagesQueued = hasCustomPaths;
     let siteStatus = 'ok';
     let siteStatusReason = null;
     let lastFetchError = null;
@@ -341,7 +392,7 @@ class CrawleeContactService {
       navigationTimeoutSecs: Number(options.navigationTimeoutSecs) || REQUEST_HANDLER_TIMEOUT_SECS,
       preNavigationHooks: [
         async (ctx) => {
-          if (blockedByFirewall) {
+          if (blockedByFirewall || earlyExit) {
             if (typeof ctx.skipRequest === 'function') ctx.skipRequest();
             return;
           }
@@ -378,7 +429,7 @@ class CrawleeContactService {
           lastFetchError = error || new Error('Request failed');
         }
       },
-      async requestHandler({ request, $, response }) {
+      async requestHandler({ request, $, response, enqueueLinks }) {
         const statusCode = response?.statusCode || null;
         if (pagesCrawled === 0 && statusCode && BLOCKED_STATUS_CODES.has(statusCode)) {
           const cls = classifyFetchResult({
@@ -456,6 +507,30 @@ class CrawleeContactService {
         const yearHit = extractCopyrightYear($, visibleText);
         if (yearHit !== null && (copyrightYear === null || yearHit > copyrightYear)) {
           copyrightYear = yearHit;
+        }
+
+        // 7. Early exit once we have both a valid email and an owner/founder name
+        if (emails.size > 0 && ownerName) {
+          earlyExit = true;
+          if (typeof crawler.stop === 'function') await crawler.stop();
+          return;
+        }
+
+        // 8. Smart DOM link discovery from homepage, falling back to /about, /team, /contact
+        if (!subpagesQueued && maxPages > 1) {
+          subpagesQueued = true;
+          const remaining = maxPages - pagesCrawled;
+          if (remaining > 0) {
+            const discovered = discoverSubpageLinks($, pageUrl, baseHostname, remaining);
+            const nextUrls = discovered.length > 0
+              ? discovered
+              : FALLBACK_PATHS.map((p) => new URL(p, origin).href).slice(0, remaining);
+            if (typeof crawler.addRequests === 'function') {
+              await crawler.addRequests(nextUrls);
+            } else if (typeof enqueueLinks === 'function') {
+              await enqueueLinks({ urls: nextUrls });
+            }
+          }
         }
       }
     });

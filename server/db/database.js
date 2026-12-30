@@ -320,6 +320,52 @@ db.exec(`
   );
 `);
 
+// Crash-safe persistent background job queue
+db.exec(`
+  CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    type TEXT NOT NULL,
+    payload_json TEXT DEFAULT '{}',
+    status TEXT DEFAULT 'pending',
+    attempts INTEGER DEFAULT 0,
+    max_attempts INTEGER DEFAULT 3,
+    result_json TEXT DEFAULT NULL,
+    error_message TEXT DEFAULT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs (status, id);
+`);
+
+// Lightweight FTS5 full-text search index synced via triggers
+try {
+  db.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS leads_fts USING fts5(
+      business_name, city, category, website, phone, address,
+      content='leads', content_rowid='id'
+    );
+    CREATE TRIGGER IF NOT EXISTS leads_fts_ai AFTER INSERT ON leads BEGIN
+      INSERT INTO leads_fts(rowid, business_name, city, category, website, phone, address)
+      VALUES (new.id, new.business_name, new.city, new.category, new.website, new.phone, new.address);
+    END;
+    CREATE TRIGGER IF NOT EXISTS leads_fts_ad AFTER DELETE ON leads BEGIN
+      INSERT INTO leads_fts(leads_fts, rowid, business_name, city, category, website, phone, address)
+      VALUES ('delete', old.id, old.business_name, old.city, old.category, old.website, old.phone, old.address);
+    END;
+    CREATE TRIGGER IF NOT EXISTS leads_fts_au AFTER UPDATE OF business_name, city, category, website, phone, address ON leads BEGIN
+      INSERT INTO leads_fts(leads_fts, rowid, business_name, city, category, website, phone, address)
+      VALUES ('delete', old.id, old.business_name, old.city, old.category, old.website, old.phone, old.address);
+      INSERT INTO leads_fts(rowid, business_name, city, category, website, phone, address)
+      VALUES (new.id, new.business_name, new.city, new.category, new.website, new.phone, new.address);
+    END;
+  `);
+  const docCount = db.prepare('SELECT COUNT(*) as count FROM leads_fts_docsize').get()?.count || 0;
+  const leadsCount = db.prepare('SELECT COUNT(*) as count FROM leads').get()?.count || 0;
+  if (docCount === 0 && leadsCount > 0) {
+    db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild')");
+  }
+} catch (_) {}
+
 // Seed default sales templates if empty
 const countTemplates = db.prepare('SELECT COUNT(*) as count FROM templates').get();
 if (countTemplates.count === 0) {

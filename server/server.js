@@ -114,6 +114,11 @@ if (require.main === module) {
     try {
       require('./services/autopilot-service').start();
     } catch (_) {}
+    // Recover any background jobs left in 'running' state by a prior crash/restart
+    try {
+      const recovered = require('./services/job-queue-service').recoverStuckJobs();
+      if (recovered > 0) console.log(`[Job Queue] Recovered ${recovered} stuck job(s)`);
+    } catch (_) {}
     // Clean any orphaned Quarry headless browsers and stale scan temp dirs left by a prior crash/OOM
     try {
       const mapsScraperService = require('./services/maps-scraper-service');
