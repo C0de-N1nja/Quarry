@@ -17,7 +17,47 @@ import logging
 import argparse
 import urllib.parse
 import re
+import threading
 from typing import Dict, Any, List
+
+_thread_local = threading.local()
+
+def _get_pooled_session():
+    session = getattr(_thread_local, "session", None)
+    if session is not None:
+        return session
+    if getattr(_thread_local, "session_unavailable", False):
+        return None
+    try:
+        from scrapling.fetchers import FetcherSession
+        wrapper = FetcherSession(impersonate="chrome", stealthy_headers=True)
+        client = wrapper.__enter__()
+        _thread_local.session_wrapper = wrapper
+        _thread_local.session = client
+        return client
+    except Exception:
+        _thread_local.session_unavailable = True
+        return None
+
+def _reset_pooled_session():
+    wrapper = getattr(_thread_local, "session_wrapper", None)
+    _thread_local.session = None
+    _thread_local.session_wrapper = None
+    if wrapper is not None:
+        try:
+            wrapper.__exit__(None, None, None)
+        except Exception:
+            pass
+
+def _http_get(url: str, timeout: int = 8, follow_redirects: bool = True):
+    session = _get_pooled_session()
+    if session is not None:
+        try:
+            return session.get(url, timeout=timeout, follow_redirects=follow_redirects)
+        except Exception:
+            _reset_pooled_session()
+    from scrapling.fetchers import Fetcher
+    return Fetcher.get(url, timeout=timeout, follow_redirects=follow_redirects)
 
 # Silence Scrapling's internal logger to ensure clean JSON stdout output
 try:
@@ -74,8 +114,6 @@ def extract_body_text(response) -> str:
     return ""
 
 def fetch_url(url: str, force_browser: bool = False, timeout_ms: int = 8000) -> dict:
-    from scrapling.fetchers import Fetcher
-
     html = ""
     status = 0
     engine_used = "fast_http"
@@ -83,9 +121,9 @@ def fetch_url(url: str, force_browser: bool = False, timeout_ms: int = 8000) -> 
     # Step 1: Attempt ultra-fast HTTP/3 request with Chrome TLS fingerprint spoofing (unless forced)
     if not force_browser:
         try:
-            res = Fetcher.get(
+            res = _http_get(
                 url,
-                timeout=int(timeout_ms / 1000),
+                timeout=max(1, int(timeout_ms / 1000)),
                 follow_redirects=True
             )
             status = res.status
@@ -136,7 +174,6 @@ def fetch_url(url: str, force_browser: bool = False, timeout_ms: int = 8000) -> 
 def search_query(query: str, engine: str = "yahoo", timeout_ms: int = 7000) -> dict:
     """Execute stealth search query across Yahoo or Bing using Scrapling's Fetcher"""
     import base64
-    from scrapling.fetchers import Fetcher
 
     clean_q = query.strip()
     links: List[str] = []
@@ -153,7 +190,7 @@ def search_query(query: str, engine: str = "yahoo", timeout_ms: int = 7000) -> d
 
     try:
         timeout_sec = max(3, int(timeout_ms / 1000))
-        res = Fetcher.get(url, timeout=timeout_sec, follow_redirects=True)
+        res = _http_get(url, timeout=timeout_sec, follow_redirects=True)
         html = extract_body_text(res)
 
         if engine_name == "yahoo":
@@ -239,7 +276,6 @@ def search_query(query: str, engine: str = "yahoo", timeout_ms: int = 7000) -> d
 
 def scrape_social_profile(profile_url: str, timeout_ms: int = 8000) -> dict:
     """Scrape data directly from a social media profile using pure Scrapling without third-party proxies"""
-    from scrapling.fetchers import Fetcher
 
     if not profile_url:
         return {"success": False, "error": "No URL provided"}
@@ -293,7 +329,7 @@ def scrape_social_profile(profile_url: str, timeout_ms: int = 8000) -> dict:
 
     try:
         timeout_sec = max(4, int(timeout_ms / 1000))
-        res = Fetcher.get(clean_url, timeout=timeout_sec, follow_redirects=True)
+        res = _http_get(clean_url, timeout=timeout_sec, follow_redirects=True)
         html = extract_body_text(res)
         result["http_status"] = res.status
         final_url = str(getattr(res, "url", clean_url))
@@ -588,7 +624,7 @@ def run_daemon(workers: int = 12):
 
     # Pre-import Scrapling once so every request executes with zero cold-start overhead
     try:
-        from scrapling.fetchers import Fetcher  # noqa: F401
+        from scrapling.fetchers import Fetcher, FetcherSession  # noqa: F401
     except Exception:
         pass
 

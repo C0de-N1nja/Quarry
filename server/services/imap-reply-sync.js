@@ -4,6 +4,12 @@ const db = require('../db/database');
 const Lead = require('../models/Lead');
 const eventBus = require('./event-bus');
 
+let EmailReplyParser = null;
+try {
+  const mod = require('email-reply-parser');
+  EmailReplyParser = mod.default || mod;
+} catch (_) {}
+
 function readSetting(key, fallback = '') {
   try {
     const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
@@ -79,7 +85,19 @@ function isAutoReplyOrBounce(parsed) {
 }
 
 function stripQuotedReply(rawText) {
-  const lines = String(rawText || '').replace(/\r\n/g, '\n').split('\n');
+  const normalized = String(rawText || '').replace(/\r\n/g, '\n');
+  if (!normalized.trim()) return '';
+
+  if (EmailReplyParser) {
+    try {
+      const visible = new EmailReplyParser().read(normalized).getVisibleText();
+      if (typeof visible === 'string' && visible.trim()) {
+        return visible.trim().slice(0, 3000);
+      }
+    } catch (_) {}
+  }
+
+  const lines = normalized.split('\n');
   const out = [];
   for (const line of lines) {
     const trimmed = line.trim();

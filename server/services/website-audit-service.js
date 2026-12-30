@@ -5,7 +5,7 @@ const WebsiteAudit = require('../models/WebsiteAudit');
 const Lead = require('../models/Lead');
 const { extractSocialProfilesFromCheerio } = require('./social-domains');
 const lighthouseAuditService = require('./lighthouse-audit-service');
-const { BROWSER_HEADERS, classifyFetchResult } = require('./http-reachability');
+const { BROWSER_HEADERS, classifyFetchResult, httpAgent, httpsAgent } = require('./http-reachability');
 
 let pa11y = null;
 try {
@@ -84,6 +84,8 @@ class WebsiteAuditService {
       response = await axios.get(clean, {
         timeout: Number(options.timeoutMs) || 10000,
         headers: { ...BROWSER_HEADERS },
+        httpAgent,
+        httpsAgent,
         maxRedirects: 5,
         validateStatus: () => true // Allow non-200 responses for audit
       });
@@ -460,6 +462,8 @@ ${senderName}`
           axios.get(url, {
             timeout,
             maxRedirects: 3,
+            httpAgent,
+            httpsAgent,
             validateStatus: () => true,
             headers: { ...BROWSER_HEADERS }
           }).catch(() => null);

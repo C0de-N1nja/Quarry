@@ -1484,6 +1484,8 @@ class MapsScraperService {
     try {
       const resolvedGeo = cityGeo || await resolveCityBoundary(city);
       const isResume = Boolean(runOptions?.resume);
+      const useFastMode = runOptions?.fastMode === true
+        || (runOptions?.fastMode !== false && process.env.MAPS_FAST_MODE === 'true');
       const tilesOverride = Array.isArray(runOptions?.tilesOverride) ? runOptions.tilesOverride : null;
       const gridTiles = tilesOverride && tilesOverride.length > 0
         ? tilesOverride
@@ -1773,13 +1775,17 @@ class MapsScraperService {
             '-json',
             '-depth', String(tileDepth),
             '-c', String(perTileWorkers),
-            '-browser-pool-size', String(perTileWorkers),
             '-geo', `${tile.lat},${tile.lng}`,
             '-radius', String(tile.radiusMeters),
             '-zoom', String(tile.zoom)
           ];
-          if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
-            tileArgs.push('-extra-reviews');
+          if (useFastMode) {
+            tileArgs.push('-fast-mode');
+          } else {
+            tileArgs.push('-browser-pool-size', String(perTileWorkers));
+            if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
+              tileArgs.push('-extra-reviews');
+            }
           }
           if (process.env.MAPS_EXTRACT_EMAILS === 'true') {
             tileArgs.push('-email');
@@ -2020,9 +2026,13 @@ class MapsScraperService {
           '-results', tempResultsFile,
           '-json',
           '-depth', String(depth),
-          '-c', String(workerConcurrency),
-          '-browser-pool-size', String(workerConcurrency)
+          '-c', String(workerConcurrency)
         ];
+        if (useFastMode) {
+          args.push('-fast-mode');
+        } else {
+          args.push('-browser-pool-size', String(workerConcurrency));
+        }
 
         // Universal GPS viewport lock: pins Google Maps onto any city in any country worldwide
         if (resolvedGeo && Number.isFinite(resolvedGeo.lat) && Number.isFinite(resolvedGeo.lng)) {
@@ -2033,7 +2043,7 @@ class MapsScraperService {
         }
 
         // Enable authentic Google Maps reviews extraction when enabled (used to hydrate personalized previews)
-        if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
+        if (!useFastMode && process.env.MAPS_EXTRA_REVIEWS === 'true') {
           args.push('-extra-reviews');
         }
 

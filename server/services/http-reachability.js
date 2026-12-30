@@ -1,3 +1,9 @@
+const http = require('http');
+const https = require('https');
+
+const httpAgent = new http.Agent({ keepAlive: true, maxSockets: 32, maxFreeSockets: 16 });
+const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 32, maxFreeSockets: 16 });
+
 const BROWSER_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
@@ -79,5 +85,7 @@ function classifyFetchResult({ status = null, headers = {}, html = '', error = n
 module.exports = {
   BROWSER_HEADERS,
   BLOCKED_STATUS_CODES,
-  classifyFetchResult
+  classifyFetchResult,
+  httpAgent,
+  httpsAgent
 };

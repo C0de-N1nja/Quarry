@@ -5,6 +5,7 @@ const path = require('path');
 const db = require('../db/database');
 const Contact = require('../models/Contact');
 const { isSocialOrAggregator } = require('./social-domains');
+const { httpAgent, httpsAgent } = require('./http-reachability');
 
 class HarvesterService {
   constructor() {
@@ -68,6 +69,8 @@ class HarvesterService {
     try {
       const res = await axios.get(`https://api.hackertarget.com/hostsearch/?q=${encodeURIComponent(domain)}`, {
         timeout: 4500,
+        httpAgent,
+        httpsAgent,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuarryOSINT/1.0' },
         validateStatus: s => s === 200
       });
@@ -88,6 +91,8 @@ class HarvesterService {
     try {
       const res = await axios.get(`https://crt.sh/?q=%25.${encodeURIComponent(domain)}&exclude=expired&deduplicate=Y&output=json`, {
         timeout: 5000,
+        httpAgent,
+        httpsAgent,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuarryOSINT/1.0' },
         validateStatus: s => s === 200
       });

@@ -28,7 +28,7 @@ const phoneService = require('./phone-service');
 const stealthService = require('./stealth-service');
 const jevService = require('./jev-service');
 const crawleeContactService = require('./crawlee-contact-service');
-const { BROWSER_HEADERS, classifyFetchResult } = require('./http-reachability');
+const { BROWSER_HEADERS, classifyFetchResult, httpAgent, httpsAgent } = require('./http-reachability');
 const db = require('../db/database');
 
 const BLOCKED_EMAIL_DOMAINS = [
@@ -218,6 +218,8 @@ class OsintService {
       // 1. Try Gravatar JSON profile
       const jsonRes = await axios.get(`https://www.gravatar.com/${md5Hash}.json`, {
         timeout: 4000,
+        httpAgent,
+        httpsAgent,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
         validateStatus: s => s === 200 || s === 404
       });
@@ -247,6 +249,8 @@ class OsintService {
       // 2. Fallback: Check if avatar image exists (d=404 returns 404 if no avatar registered)
       const avatarRes = await axios.head(`https://www.gravatar.com/avatar/${md5Hash}?d=404`, {
         timeout: 3000,
+        httpAgent,
+        httpsAgent,
         headers: { 'User-Agent': 'Mozilla/5.0' },
         validateStatus: s => s === 200 || s === 404
       });
@@ -656,6 +660,8 @@ class OsintService {
         if (engine === 'yahoo') {
           const res = await axios.get(`https://search.yahoo.com/search?p=${encodeURIComponent(cleanQuery)}`, {
             headers: { 'User-Agent': ua, 'Accept': 'text/html', 'Referer': 'https://search.yahoo.com/' },
+            httpAgent,
+            httpsAgent,
             timeout,
             validateStatus: s => s < 400
           });
@@ -663,6 +669,8 @@ class OsintService {
         } else if (engine === 'bing') {
           const res = await axios.get(`https://www.bing.com/search?q=${encodeURIComponent(cleanQuery)}`, {
             headers: { 'User-Agent': ua, 'Accept': 'text/html', 'Referer': 'https://www.bing.com/' },
+            httpAgent,
+            httpsAgent,
             timeout,
             validateStatus: s => s < 400
           });
@@ -670,6 +678,8 @@ class OsintService {
         } else if (engine === 'duckduckgo') {
           const res = await axios.post('https://lite.duckduckgo.com/lite/', new URLSearchParams({ q: cleanQuery }).toString(), {
             headers: { 'User-Agent': ua, 'Content-Type': 'application/x-www-form-urlencoded' },
+            httpAgent,
+            httpsAgent,
             timeout: 3000,
             validateStatus: s => s < 400
           });
@@ -1033,6 +1043,8 @@ class OsintService {
         const response = await axios.get(profileUrl, {
           timeout: 6000,
           headers: { ...BROWSER_HEADERS },
+          httpAgent,
+          httpsAgent,
           maxRedirects: 3,
           validateStatus: (s) => s < 400
         });
@@ -1177,6 +1189,8 @@ class OsintService {
           const resp = await axios.get(pageUrl, {
             timeout: 5000,
             headers: { ...BROWSER_HEADERS },
+            httpAgent,
+            httpsAgent,
             maxRedirects: 3,
             validateStatus: () => true
           });
@@ -1341,6 +1355,8 @@ class OsintService {
         const response = await axios.get(url, {
           timeout: 6000,
           headers: { ...BROWSER_HEADERS },
+          httpAgent,
+          httpsAgent,
           maxRedirects: 4,
           validateStatus: () => true
         });

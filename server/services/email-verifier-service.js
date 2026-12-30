@@ -2,7 +2,12 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns').promises;
+const db = require('../db/database');
 const Contact = require('../models/Contact');
+
+const MX_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SMTP_TIMEOUT_THRESHOLD = 5;
+const SMTP_CIRCUIT_COOLDOWN_MS = 15 * 60 * 1000;
 
 /**
  * EmailVerifierService: Bundled standalone Rust engine (reacherhq/check-if-email-exists)
@@ -12,6 +17,8 @@ const Contact = require('../models/Contact');
 class EmailVerifierService {
   constructor() {
     this.binaryPath = this.resolveBinary();
+    this.consecutiveSmtpTimeouts = 0;
+    this.smtpCircuitOpenUntil = 0;
   }
 
   resolveBinary() {
@@ -38,19 +45,67 @@ class EmailVerifierService {
     return fs.existsSync(this.binaryPath);
   }
 
+  getCachedMx(domain) {
+    if (!domain) return null;
+    try {
+      const row = db.prepare('SELECT has_mx, mx_records_json, checked_at FROM mx_cache WHERE domain = ?').get(domain.toLowerCase());
+      if (!row || !row.checked_at) return null;
+      const checkedMs = Date.parse(String(row.checked_at).replace(' ', 'T') + (String(row.checked_at).includes('Z') ? '' : 'Z'));
+      if (!Number.isFinite(checkedMs) || Date.now() - checkedMs > MX_CACHE_TTL_MS) {
+        return null;
+      }
+      let records = [];
+      try {
+        const parsed = JSON.parse(row.mx_records_json || '[]');
+        records = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {}
+      return { accepts_mail: row.has_mx === 1, records };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  setCachedMx(domain, acceptsMail, records = []) {
+    if (!domain) return;
+    try {
+      db.prepare(`
+        INSERT INTO mx_cache (domain, has_mx, mx_records_json, checked_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(domain) DO UPDATE SET
+          has_mx = excluded.has_mx,
+          mx_records_json = excluded.mx_records_json,
+          checked_at = CURRENT_TIMESTAMP
+      `).run(domain.toLowerCase(), acceptsMail ? 1 : 0, JSON.stringify(Array.isArray(records) ? records : []));
+    } catch (_) {}
+  }
+
+  isSmtpCircuitOpen() {
+    if (this.smtpCircuitOpenUntil > Date.now()) return true;
+    if (this.smtpCircuitOpenUntil !== 0) {
+      this.smtpCircuitOpenUntil = 0;
+      this.consecutiveSmtpTimeouts = 0;
+    }
+    return false;
+  }
+
   /**
-   * Fast Node.js native DNS MX fallback if SMTP port 25 times out on restricted ISPs
+   * Fast Node.js native DNS MX fallback (with 7-day SQLite mx_cache) if SMTP port 25 times out on restricted ISPs
    */
   async checkMxFallback(domain) {
+    const cached = this.getCachedMx(domain);
+    if (cached) return cached;
     try {
       const records = await dns.resolveMx(domain);
       if (records && records.length > 0) {
         records.sort((a, b) => a.priority - b.priority);
+        const exchanges = records.map(r => r.exchange);
+        this.setCachedMx(domain, true, exchanges);
         return {
           accepts_mail: true,
-          records: records.map(r => r.exchange)
+          records: exchanges
         };
       }
+      this.setCachedMx(domain, false, []);
       return { accepts_mail: false, records: [] };
     } catch (_) {
       return { accepts_mail: false, records: [] };
@@ -61,7 +116,7 @@ class EmailVerifierService {
    * Verify an email address via bundled check-if-email-exists binary
    * @param {string} email Target email address
    * @param {number|string|null} leadId Associated lead ID for SQLite persistence
-   * @param {object} options Optional flags (timeout, proxy, etc.)
+   * @param {object} options Optional flags (timeout, proxy, checkGravatar, etc.)
    */
   async verifyEmail(email, leadId = null, options = {}) {
     if (!email || typeof email !== 'string' || !email.includes('@')) {
@@ -76,8 +131,10 @@ class EmailVerifierService {
     const cleanEmail = email.trim().toLowerCase();
     const domain = cleanEmail.split('@')[1];
     const bin = this.resolveBinary();
+    const binExists = fs.existsSync(bin);
 
-    const args = ['--check-gravatar', 'true'];
+    const checkGravatar = options.checkGravatar === true ? 'true' : 'false';
+    const args = ['--check-gravatar', checkGravatar];
 
     // Proxy support (useful when running on residential networks with blocked port 25)
     const proxyHost = options.proxyHost || process.env.REACHER_PROXY_HOST;
@@ -93,8 +150,9 @@ class EmailVerifierService {
 
     let rawOutput = null;
     let execTimedOut = false;
+    const circuitOpen = !proxyHost && this.isSmtpCircuitOpen();
 
-    if (fs.existsSync(bin)) {
+    if (binExists && !circuitOpen) {
       try {
         rawOutput = await new Promise((resolve, reject) => {
           const timeoutMs = options.timeoutMs || 7000; // 7s timeout
@@ -114,6 +172,14 @@ class EmailVerifierService {
         });
       } catch (err) {
         // Continue to fallback
+      }
+      if (execTimedOut) {
+        this.consecutiveSmtpTimeouts++;
+        if (this.consecutiveSmtpTimeouts >= SMTP_TIMEOUT_THRESHOLD) {
+          this.smtpCircuitOpenUntil = Date.now() + SMTP_CIRCUIT_COOLDOWN_MS;
+        }
+      } else if (rawOutput) {
+        this.consecutiveSmtpTimeouts = 0;
       }
     }
 
@@ -143,14 +209,16 @@ class EmailVerifierService {
       mxAcceptsMail = parsed.mx?.accepts_mail === true;
       mxRecords = Array.isArray(parsed.mx?.records) ? parsed.mx.records : [];
       gravatarUrl = parsed.misc?.gravatar_url || null;
+      this.setCachedMx(domain, mxAcceptsMail, mxRecords);
 
       // Refine unknown if MX is valid and syntax is clean
       if (reachability === 'unknown' && mxAcceptsMail && !isDisposable) {
         reachability = 'risky'; // Mail server exists, but port 25 was blocked/filtered
       }
     } else {
-      // Fallback: Node native DNS check
-      const mx = await this.checkMxFallback(domain);
+      // Fallback: cached Node native DNS MX check + basic syntax check
+      const syntaxValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail);
+      const mx = syntaxValid ? await this.checkMxFallback(domain) : { accepts_mail: false, records: [] };
       mxAcceptsMail = mx.accepts_mail;
       mxRecords = mx.records;
       reachability = mxAcceptsMail ? 'risky' : 'invalid';
@@ -168,7 +236,7 @@ class EmailVerifierService {
       mx_accepts_mail: mxAcceptsMail,
       mx_records: mxRecords,
       gravatar_url: gravatarUrl,
-      verified_via: fs.existsSync(bin) ? 'reacher-cli-rust' : 'dns-fallback',
+      verified_via: parsed ? 'reacher-cli-rust' : (circuitOpen ? 'mx-circuit-breaker' : 'dns-fallback'),
       checked_at: new Date().toISOString()
     };
 

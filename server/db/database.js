@@ -9,7 +9,12 @@ const SCHEMA_PATH = path.join(__dirname, 'schema.sql');
 const db = new Database(DB_PATH);
 if (DB_PATH !== ':memory:') {
   db.pragma('journal_mode = WAL');
+  db.pragma('synchronous = NORMAL');
+  db.pragma('temp_store = MEMORY');
+  db.pragma('cache_size = -64000');
+  db.pragma('mmap_size = 268435456');
 }
+db.pragma('busy_timeout = 5000');
 db.pragma('foreign_keys = ON');
 
 // Execute base schema to create all tables
@@ -205,6 +210,13 @@ db.exec(`
     expires_at DATETIME NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_osint_cache_expires ON osint_cache (expires_at);
+
+  CREATE TABLE IF NOT EXISTS mx_cache (
+    domain TEXT PRIMARY KEY,
+    has_mx INTEGER,
+    mx_records_json TEXT,
+    checked_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 
   CREATE TABLE IF NOT EXISTS website_audits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
