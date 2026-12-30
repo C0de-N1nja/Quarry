@@ -1786,7 +1786,46 @@ class MapsScraperService {
             '-zoom', String(tile.zoom)
           ];
           if (useFastMode) {
-            tileArgs.push('-fast-mode');
+            const { scrapeTileFast } = require('./maps-fast-http');
+            tilesAttempted++;
+            return scrapeTileFast({
+              queries: tileQueries,
+              outFile: tileOutFile,
+              tile,
+              depth: tileDepth,
+              shouldStop: () => stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled)
+            }).then((fastRes) => {
+              if (fs.existsSync(tileOutFile)) {
+                const raw = fs.readFileSync(tileOutFile);
+                if (raw.length > 0) fs.appendFileSync(tempResultsFile, raw);
+              }
+              const abortedByUser = stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled);
+              const checkpoint = (!abortedByUser && fastRes.totalWritten > 0)
+                ? checkpointTileToDb(tileOutFile)
+                : { savedCount: 0, ok: true };
+              if (fastRes.rateLimited) {
+                tilesFailedNonZero++;
+                lastTileError = 'Google rate-limited Fast HTTP scan';
+                stopAllActiveTiles('rate limited in fast HTTP mode');
+              } else if (!abortedByUser && checkpoint.ok) {
+                recordCompletedTile(keywordKey, cityKey, tile, fastRes.totalWritten);
+              }
+              completedTiles++;
+              if (jobId && !stopRequested) {
+                telemetryService.setTileProgress(
+                  jobId,
+                  `${city} (${tile.label} ${completedTiles}/${gridTiles.length}${modeTag})`,
+                  completedTiles,
+                  gridTiles.length
+                );
+              }
+              resolve();
+            }).catch((fastErr) => {
+              tilesFailedNonZero++;
+              lastTileError = fastErr.message;
+              completedTiles++;
+              resolve();
+            });
           } else {
             tileArgs.push('-browser-pool-size', String(perTileWorkers));
             if (process.env.MAPS_EXTRA_REVIEWS === 'true') {
