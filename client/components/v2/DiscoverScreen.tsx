@@ -869,7 +869,7 @@ export function DiscoverScreen({
                     : (scanProgress.wholeCity ? 'Whole City Sweep' : 'Searching Google Maps')} for &ldquo;{scanProgress.keyword}&rdquo; in {scanProgress.city}
                 </div>
                 <div className="text-xs text-[var(--q-muted)] tabular-nums">
-                  {(scanProgress.status === 'deduplicating' || scanProgress.status === 'saving') ? 'Finalizing & saving leads...' : `Area: ${scanProgress.currentSubRegion}`} · Found <span className="font-mono font-semibold text-[var(--q-ink)]">{scanProgress.uniqueBusinesses || scanProgress.placesHarvested}{scanProgress.wholeCity ? ' unique' : ` / ${scanProgress.targetLimit}`}</span> · No website: <span className={cn('font-mono font-semibold', scanProgress.noWebsiteCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--q-ink)]')}>{scanProgress.noWebsiteCount}</span> · {scanProgress.elapsedSeconds}s
+                  {(scanProgress.status === 'deduplicating' || scanProgress.status === 'saving') ? 'Finalizing & saving leads...' : `Area: ${scanProgress.currentSubRegion}`} · <span className="font-mono font-semibold text-[var(--q-ink)]">{scanProgress.uniqueBusinesses || scanProgress.placesHarvested}{scanProgress.wholeCity ? ' raw found' : ` / ${scanProgress.targetLimit}`}</span> · No website: <span className={cn('font-mono font-semibold', scanProgress.noWebsiteCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[var(--q-ink)]')}>{scanProgress.noWebsiteCount}</span> · {scanProgress.elapsedSeconds}s
                 </div>
               </div>
             </div>

@@ -1096,7 +1096,7 @@ export function QuarryShell() {
                     {scanProgress.wholeCity ? 'Whole City Sweep' : 'Scanning Maps'}: {scanProgress.keyword} in {scanProgress.city}
                   </div>
                   <div className="text-[11px] truncate text-[var(--q-muted)]">
-                    <span className="text-[var(--q-ok)]">{scanProgress.uniqueBusinesses || scanProgress.placesHarvested} found</span>
+                    <span className="text-[var(--q-ok)]">{scanProgress.uniqueBusinesses || scanProgress.placesHarvested} raw found</span>
                     {' · '}
                     {scanProgress.elapsedSeconds}s
                     {' · '}
