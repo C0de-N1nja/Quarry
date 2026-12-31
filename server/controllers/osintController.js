@@ -168,12 +168,12 @@ class OsintController {
         const { isSocialOrAggregator } = require('../services/social-domains');
         let emailsFoundCount = 0;
 
-        const processOneLead = async (lead, prefetchedFastProbe = null) => {
+        const processOneLead = async (lead, prefetchedFastProbe = null, timeoutMs = 60000) => {
           try {
             if (osintTelemetryService.isCancelled(jobId)) return;
             let timerId = null;
             const timeoutPromise = new Promise((_, reject) => {
-              timerId = setTimeout(() => reject(new Error('Lead processing timed out after 180s')), 180000);
+              timerId = setTimeout(() => reject(new Error(`Lead processing timed out after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
             });
 
             const resultPromise = osintService.enrichLead(lead, (step, message) => {
@@ -232,11 +232,21 @@ class OsintController {
           if (osintTelemetryService.isCancelled(jobId)) return;
           osintTelemetryService.updateLeadStep(jobId, lead.id, 'enriching_contacts', 'Fast-scanning website (Phase 1)...');
           let fastRes = null;
+          let probeTimer = null;
           try {
-            fastRes = await fastProbeWebsite(lead.website, { homeTimeoutMs: 9000, pageTimeoutMs: 6000 });
-          } catch {}
+            const probePromise = fastProbeWebsite(lead.website, { homeTimeoutMs: 9000, pageTimeoutMs: 6000 });
+            probePromise.catch(() => {});
+            fastRes = await Promise.race([
+              probePromise,
+              new Promise((_, reject) => {
+                probeTimer = setTimeout(() => reject(new Error('Fast probe timed out after 15s')), 15000);
+              })
+            ]);
+          } catch {} finally {
+            if (probeTimer) clearTimeout(probeTimer);
+          }
           if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
-            await processOneLead(lead, fastRes);
+            await processOneLead(lead, fastRes, 25000);
           } else if (runMode === 'fast') {
             // Leave DB untouched so Deep Scan can pick these up later
             osintTelemetryService.completeLead(jobId, lead.id, {
