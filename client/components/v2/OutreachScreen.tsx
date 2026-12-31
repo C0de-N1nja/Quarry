@@ -1101,14 +1101,14 @@ const buildProblemSummary = (lead: any) => {
             : 'Custom SMTP';
       const res = await bulkSendEmails(finalTargets, {
         dryRun: !smtpReady,
-        skipAlreadyEmailed: !isFollowUpsMode,
+        skipAlreadyEmailed: !isFollowUpStepActive,
         allowMissingPreview: options.allowMissingPreview,
         delayMs: options.delayMs,
         provider: options.provider,
-        mode: isFollowUpsMode ? 'followup' : 'initial',
+        mode: isFollowUpStepActive ? 'followup' : 'initial',
         label: smtpReady
-          ? `Sending ${finalTargets.length} ${isFollowUpsMode ? 'follow-up ' : ''}email${finalTargets.length === 1 ? '' : 's'} via ${providerTag}`
-          : `Previewing ${finalTargets.length} ${isFollowUpsMode ? 'follow-up ' : ''}email${finalTargets.length === 1 ? '' : 's'}`
+          ? `Sending ${finalTargets.length} ${isFollowUpStepActive ? 'follow-up ' : ''}email${finalTargets.length === 1 ? '' : 's'} via ${providerTag}`
+          : `Previewing ${finalTargets.length} ${isFollowUpStepActive ? 'follow-up ' : ''}email${finalTargets.length === 1 ? '' : 's'}`
       });
       if (options.mode === 'selected' && !res.error) {
         setSelectedEmailIds(new Set());
@@ -1326,9 +1326,9 @@ const buildProblemSummary = (lead: any) => {
           body: prepared.body,
           delayMs: 0,
           dryRun: false,
-          skipAlreadyEmailed: !(isFollowUpsMode || touchStep !== 'initial'),
+          skipAlreadyEmailed: !(isFollowUpStepActive || touchStep !== 'initial'),
           allowMissingPreview: false,
-          mode: isFollowUpsMode ? 'followup' : 'initial'
+          mode: isFollowUpStepActive ? 'followup' : 'initial'
         })
       });
       const data = await res.json();
@@ -2817,7 +2817,7 @@ const buildProblemSummary = (lead: any) => {
         queueLeads={queueLeads}
         selectedLeads={selectedEmailLeads}
         smtpReady={smtpReady}
-        sendMode={isFollowUpsMode ? 'followup' : 'initial'}
+        sendMode={isFollowUpStepActive ? 'followup' : 'initial'}
         onConfirmSend={handleConfirmBulkEmail}
         onGenerateMissingLinks={handleSyncMissingLinks}
         isGeneratingLinks={isSyncing}
