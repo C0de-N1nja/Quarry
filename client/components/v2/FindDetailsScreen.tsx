@@ -96,7 +96,9 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
     const selectedKeySet = new Set(Array.from(bulkSelectedIds).map(String));
     const base = selectedKeySet.size > 0
       ? mergedLeads.filter(b => selectedKeySet.has(String(b.id)))
-      : mergedLeads.slice(0, 12);
+      : (activeCampaignId !== null
+        ? mergedLeads.filter(b => Number(b.campaign_id) === Number(activeCampaignId))
+        : (searchResult?.businesses?.length ? searchResult.businesses : mergedLeads));
     return base.map(b => ({
       leadId: b.id,
       businessName: b.business_name,

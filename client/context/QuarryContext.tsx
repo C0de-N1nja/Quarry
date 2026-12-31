@@ -2086,7 +2086,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   }, [notionApiKey]);
 
   const closeResearchModal = useCallback(() => {
-    setResearchState(prev => (prev ? { ...prev, isOpen: false } : null));
+    setResearchState(prev => (prev && prev.status === 'running' ? { ...prev, isOpen: false } : null));
   }, []);
 
   const cancelResearchJob = useCallback(async () => {

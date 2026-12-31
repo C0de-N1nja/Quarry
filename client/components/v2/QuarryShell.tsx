@@ -855,7 +855,7 @@ export function QuarryShell() {
               business={inspectedLead}
               backLabel={SCREEN_LABELS[screen]}
               onBack={() => (canGoBack ? goBack() : navigateTo(screen, null))}
-              onGoToResearch={() => navigateTo('research', null)}
+              onGoToResearch={() => openResearchForIds([inspectedLead.id])}
               onGoToOutreach={() => navigateTo('outreach', null)}
             />
           ) : (
