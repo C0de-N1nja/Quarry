@@ -1403,22 +1403,6 @@ class MapsScraperService {
         db.prepare('UPDATE runs SET new_qualified_count = ? WHERE id = (SELECT MAX(id) FROM runs)').run(newQualifiedCount);
       } catch (e) {}
 
-      // Trigger Linux Desktop Notification only when caller didn't defer completion (async scans notify after status=completed)
-      if (!deferComplete) {
-        try {
-          notificationService.sendScrapeComplete({
-            engine: 'Google Maps Radar',
-            keyword,
-            location: city,
-            found: dedupedLeads.length,
-            inserted: batchResult.count,
-            upgraded: batchResult.upgraded || 0
-          });
-        } catch (notifErr) {
-          console.warn(`[MapsScraperService] Notification: ${notifErr.message}`);
-        }
-      }
-
       if (deferComplete) {
         telemetryService.updateStatus(activeJobId, 'saving', {
           percent: 99,
@@ -1434,6 +1418,19 @@ class MapsScraperService {
           inserted: batchResult.count,
           upgraded: batchResult.upgraded || 0
         });
+        // Trigger Linux Desktop Notification only after telemetry reaches completed (100%)
+        try {
+          notificationService.sendScrapeComplete({
+            engine: 'Google Maps Radar',
+            keyword,
+            location: city,
+            found: dedupedLeads.length,
+            inserted: batchResult.count,
+            upgraded: batchResult.upgraded || 0
+          });
+        } catch (notifErr) {
+          console.warn(`[MapsScraperService] Notification: ${notifErr.message}`);
+        }
       }
 
       const postCoverage = cityGeo ? await getCityCoverage(keyword, city, targetCountry) : null;
