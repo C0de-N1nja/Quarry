@@ -50,12 +50,55 @@ function parseMapPlace(raw) {
   };
 }
 
+async function fetchPageWithRetry(url, { retries = 2, timeoutMs = 15000 } = {}) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { ...BROWSER_HEADERS, 'Accept': '*/*' },
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+
+      if (res.ok) {
+        const text = await res.text();
+        const data = JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
+        return { ok: true, data };
+      }
+
+      if (res.status === 429 || res.status === 503) {
+        if (attempt < retries) {
+          await sleep(1500 * (attempt + 1));
+          continue;
+        }
+        return { ok: false, rateLimited: true, status: res.status };
+      }
+
+      if (res.status === 403) {
+        return { ok: false, rateLimited: true, status: res.status };
+      }
+
+      if (res.status >= 500 && attempt < retries) {
+        await sleep(400 * (attempt + 1));
+        continue;
+      }
+
+      return { ok: false, rateLimited: false, status: res.status };
+    } catch {
+      if (attempt < retries) {
+        await sleep(400 * (attempt + 1));
+        continue;
+      }
+      return { ok: false, rateLimited: false, status: 0 };
+    }
+  }
+  return { ok: false, rateLimited: false, status: 0 };
+}
+
 /**
  * Fetches all paginated tbm=map results (not just the first 20) over plain HTTP
  * and writes NDJSON lines to outFile so existing Quarry pipelines work unchanged.
  */
 async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, depth = 10, shouldStop = () => false }) {
-  const maxPages = Math.max(1, Math.min(10, parseInt(depth, 10) || 6));
+  const maxPages = Math.max(1, Math.min(20, parseInt(depth, 10) || 10));
   const seenKeys = new Set();
   let totalWritten = 0;
   let failedRequests = 0;
@@ -76,43 +119,22 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
       });
       const url = `https://www.google.com/search?tbm=map&authuser=0&hl=en&q=${encodeURIComponent(query)}&pb=${encodeURIComponent(pb)}`;
 
-      let res;
-      try {
-        res = await fetch(url, {
-          headers: { ...BROWSER_HEADERS, 'Accept': '*/*' },
-          signal: AbortSignal.timeout(12000)
-        });
-      } catch {
+      const result = await fetchPageWithRetry(url);
+      if (!result.ok) {
         failedRequests++;
-        break;
-      }
-
-      if (!res.ok) {
-        failedRequests++;
-        // Back off on rate limit / block instead of hammering
-        if (res.status === 429 || res.status === 403 || res.status === 503) {
+        if (result.rateLimited) {
           return { totalWritten, failedRequests, rateLimited: true };
         }
         break;
       }
 
-      let data;
-      try {
-        const text = await res.text();
-        data = JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
-      } catch {
-        break;
-      }
-
-      const rows = data?.[0]?.[1];
+      const rows = result.data?.[0]?.[1];
       if (!Array.isArray(rows) || rows.length === 0) break;
 
       const linesToAppend = [];
-      let rawCountOnPage = 0;
       for (const row of rows) {
         const place = parseMapPlace(row);
         if (!place) continue;
-        rawCountOnPage++;
         const dedupeKey = place.place_id || place.data_id || `${place.title.toLowerCase()}|${String(place.phone).replace(/\D/g, '').slice(-10)}`;
         if (seenKeys.has(dedupeKey)) continue;
         seenKeys.add(dedupeKey);
@@ -129,8 +151,8 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
         consecutiveEmpty++;
       }
 
-      // Stop if Google returned a short page or two consecutive all-duplicate pages
-      if (rawCountOnPage < 15 || consecutiveEmpty >= 2) break;
+      // Only stop on a genuinely short Google response (<10 raw rows) or 3 consecutive all-duplicate pages
+      if (rows.length < 10 || consecutiveEmpty >= 3) break;
       offset += 20;
       await sleep(120 + Math.floor(Math.random() * 140));
     }
@@ -139,4 +161,4 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
   return { totalWritten, failedRequests, rateLimited: false };
 }
 
-module.exports = { scrapeTileFast, parseMapPlace, buildPbParam };
+module.exports = { scrapeTileFast, parseMapPlace, buildPbParam, fetchPageWithRetry };
