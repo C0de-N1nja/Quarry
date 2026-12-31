@@ -1488,8 +1488,7 @@ class MapsScraperService {
     try {
       const resolvedGeo = cityGeo || await resolveCityBoundary(city);
       const isResume = Boolean(runOptions?.resume);
-      const useFastMode = runOptions?.fastMode === true
-        || (runOptions?.fastMode !== false && process.env.MAPS_FAST_MODE === 'true');
+      const useFastMode = runOptions?.fastMode !== false;
       const tilesOverride = Array.isArray(runOptions?.tilesOverride) ? runOptions.tilesOverride : null;
       const gridTiles = tilesOverride && tilesOverride.length > 0
         ? tilesOverride

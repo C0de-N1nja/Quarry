@@ -96,7 +96,12 @@ export function DiscoverScreen({
   const [searchSource, setSearchSourceState] = useState<string>(() => {
     if (typeof window === 'undefined') return 'google-maps';
     try {
-      return window.localStorage.getItem('quarry_scan_source') || 'google-maps';
+      const saved = window.localStorage.getItem('quarry_scan_source') || 'google-maps';
+      if (saved === 'google-maps-fast' || saved === 'osm-nominatim' || saved === 'photon-poi') {
+        window.localStorage.setItem('quarry_scan_source', 'google-maps');
+        return 'google-maps';
+      }
+      return saved;
     } catch {
       return 'google-maps';
     }
@@ -319,15 +324,16 @@ export function DiscoverScreen({
     (reviewFilter === 'low' ? 1 : 0) +
     (emailFilter === 'needs_email' ? 1 : 0) +
     (onlyNewInRun ? 1 : 0);
+  const visibleDirectoryProviders = useMemo(
+    () => directoryProviders.filter(p => !/osm|openstreetmap|photon/i.test(`${p.id} ${p.name}`)),
+    [directoryProviders]
+  );
   const sourceShortLabel = useMemo(() => {
-    if (searchSource === 'google-maps') return 'Maps Deep';
-    if (searchSource === 'google-maps-fast') return 'Maps Fast';
-    if (searchSource === 'all') return `All (${directoryProviders.length})`;
-    const match = directoryProviders.find(p => p.id === searchSource);
-    const label = (match?.name || searchSource).toLowerCase();
-    if (label.includes('openstreetmap') || label.includes('osm')) return 'OSM';
-    return (match?.name || searchSource).split(/\s+/)[0];
-  }, [searchSource, directoryProviders]);
+    if (searchSource === 'google-maps' || searchSource === 'google-maps-fast') return 'Google Maps';
+    if (searchSource === 'all') return `All (${visibleDirectoryProviders.length})`;
+    const match = visibleDirectoryProviders.find(p => p.id === searchSource);
+    return (match?.name || 'Google Maps').split(/\s+/)[0];
+  }, [searchSource, visibleDirectoryProviders]);
   const allFilteredSelected = filtered.length > 0 && filtered.every(b => bulkSelectedIds.has(b.id));
 
   const targetIdsForAction = bulkSelectedIds.size > 0
@@ -369,8 +375,8 @@ export function DiscoverScreen({
     if (searchSource === 'google-maps' || searchSource === 'google-maps-fast') {
       runScan(regionInput, category, scanLimit, {
         wholeCity: wholeCityMode,
-        fastMode: searchSource === 'google-maps-fast',
-        extractEmails: mapsExtractEmails
+        fastMode: true,
+        extractEmails: false
       });
       return;
     }
@@ -598,26 +604,14 @@ export function DiscoverScreen({
                     minMenuWidth={220}
                     className="h-8 w-full"
                   >
-                    <option value="google-maps">Google Maps (Deep)</option>
-                    <option value="google-maps-fast">Google Maps (Fast, low RAM)</option>
-                    {directoryProviders.length > 1 && (
-                      <option value="all">All enabled sources ({directoryProviders.length})</option>
+                    <option value="google-maps">Google Maps</option>
+                    {visibleDirectoryProviders.length > 1 && (
+                      <option value="all">All custom sources ({visibleDirectoryProviders.length})</option>
                     )}
-                    {directoryProviders.map(p => (
+                    {visibleDirectoryProviders.map(p => (
                       <option key={p.id} value={p.id}>{p.name}</option>
                     ))}
                   </Select>
-                  {(searchSource === 'google-maps' || searchSource === 'google-maps-fast') && (
-                    <label className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--q-ink)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={mapsExtractEmails}
-                        onChange={(e) => setMapsExtractEmails(e.target.checked)}
-                        className="rounded border-[var(--q-border)] accent-[var(--q-accent)]"
-                      />
-                      <span>Also extract emails during scan</span>
-                    </label>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -769,8 +763,8 @@ export function DiscoverScreen({
                       runScan(regionInput, category, scanLimit, {
                         wholeCity: true,
                         resume: true,
-                        fastMode: searchSource === 'google-maps-fast',
-                        extractEmails: mapsExtractEmails
+                        fastMode: true,
+                        extractEmails: false
                       });
                     }}
                     title="Skip already-covered areas and sweep only the remaining uncovered sectors (keeps all saved leads)"
@@ -786,8 +780,8 @@ export function DiscoverScreen({
                       runScan(regionInput, category, scanLimit, {
                         wholeCity: wholeCityMode,
                         resume: false,
-                        fastMode: searchSource === 'google-maps-fast',
-                        extractEmails: mapsExtractEmails
+                        fastMode: true,
+                        extractEmails: false
                       });
                     }}
                     title="Sweep all sectors fresh without deleting any existing saved leads"
@@ -805,8 +799,8 @@ export function DiscoverScreen({
                     runScan(regionInput, category, scanLimit, {
                       wholeCity: true,
                       resume: false,
-                      fastMode: searchSource === 'google-maps-fast',
-                      extractEmails: mapsExtractEmails
+                      fastMode: true,
+                      extractEmails: false
                     });
                   }}
                   title="Re-sweep all sectors to catch newly opened businesses (keeps all existing data)"
