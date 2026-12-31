@@ -1686,7 +1686,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           })
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.success) {
+        if (!res.ok || !data.success || (data.generatedCount === 0 && data.error)) {
           setPreviewSyncState(null);
           return {
             total: targets.length,
