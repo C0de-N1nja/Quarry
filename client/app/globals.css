@@ -399,7 +399,65 @@ html.light {
 }
 
 .q-app main > * {
-  animation: q-fade-up 180ms ease-out;
+  animation: q-fade-up 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Open UI (21ar/open-ui) interaction primitives:
+   1. Sheet / Quick Actions settle (ref: Linear 1379141033)
+   2. Expand / Shrink toast reveal (ref: Cobot 1714813952)
+   3. Tactile segmented tabs (ref: Airbnb 1382587954 / Perplexity 1188853640)
+   4. Live completion row settle (ref: Remy 1959035330 / Easlo 1687038366) */
+@keyframes q-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes q-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.q-sheet-enter {
+  animation: q-sheet-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top left;
+}
+.q-toast-enter {
+  animation: q-toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom right;
+}
+.q-tab-pill {
+  transition: background-color 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out, transform 100ms ease-out;
+}
+.q-tab-pill:active {
+  transform: scale(0.97);
+}
+.q-row-settle {
+  transition: background-color 180ms ease-out, border-color 180ms ease-out, opacity 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-app main > *,
+  .q-sheet-enter,
+  .q-toast-enter {
+    animation: none !important;
+  }
+  .q-tab-pill,
+  .q-row-settle,
+  .q-cta,
+  .q-btn,
+  .q-input {
+    transition: none !important;
+  }
 }
 .q-surface {
   background-color: var(--q-surface);

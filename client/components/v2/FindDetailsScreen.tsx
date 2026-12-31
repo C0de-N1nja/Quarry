@@ -491,7 +491,7 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
         </div>
         <div className="h-[3px] w-full bg-[var(--q-surface)]">
           <div
-            className="h-full bg-[var(--q-accent)] transition-all duration-300"
+            className="h-full bg-[var(--q-accent)] transition-[width] duration-300 ease-out"
             style={{ width: `${Math.max(isRunning ? 8 : 0, pct)}%` }}
           />
         </div>

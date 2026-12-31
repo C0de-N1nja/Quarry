@@ -480,7 +480,7 @@ export function QuarryShell() {
             </button>
 
             {campaignMenuOpen && (
-              <Card className="absolute left-0 top-full mt-2 w-[256px] p-2 rounded-[16px] q-glass z-[1300] space-y-1 border-[var(--q-border-strong)]">
+              <Card className="absolute left-0 top-full mt-2 w-[256px] p-2 rounded-[16px] q-glass q-sheet-enter z-[1300] space-y-1 border-[var(--q-border-strong)]">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--q-muted)]">
                   Switch Campaign
                 </div>
@@ -1083,9 +1083,9 @@ export function QuarryShell() {
 
       {/* NON-BLOCKING BACKGROUND JOB PROGRESS STACK (Map Scan, Bulk Email, Preview Sync & Website Audits) */}
       {((isScanning && scanProgress && screen !== 'discover') || bulkEmailState?.active || previewSyncState?.active || siteAuditState?.active) && (
-        <div className="fixed bottom-5 right-5 z-[1200] flex flex-col gap-2.5 w-[330px]">
+        <div className="fixed bottom-5 right-5 z-[1200] flex flex-col gap-2.5 w-[330px] pointer-events-none">
           {isScanning && scanProgress && screen !== 'discover' && (
-            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-ok-border)]">
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-ok-border)]">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1116,7 +1116,7 @@ export function QuarryShell() {
             </Card>
           )}
           {bulkEmailState?.active && (
-            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border)]">
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border)]">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold truncate text-[var(--q-ink)]">
@@ -1154,7 +1154,7 @@ export function QuarryShell() {
           )}
 
           {siteAuditState?.active && (
-            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border-strong)]">
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border-strong)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate text-[var(--q-ink)]">
@@ -1185,7 +1185,7 @@ export function QuarryShell() {
           )}
 
           {previewSyncState?.active && (
-            <Card className="p-4 rounded-[16px] q-glass space-y-2 border-[var(--q-border-strong)]">
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border-strong)]">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate text-[var(--q-ink)]">
