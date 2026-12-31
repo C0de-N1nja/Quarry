@@ -371,6 +371,7 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
     };
   }, [moreFiltersOpen, moreChannelsOpen, actionsMenuOpen]);
   const [touchStep, setTouchStep] = useState<'initial' | 'send_link' | 'followup' | 'followup_3' | 'followup_4' | 'opened'>('initial');
+  const [manualStepOverride, setManualStepOverride] = useState(false);
   const [tone, setTone] = useState<'elevator' | 'template' | 'short' | 'problem' | 'friendly'>('elevator');
   const [autoOpenOnApprove, setAutoOpenOnApprove] = useState(false);
   const [flagMenuOpen, setFlagMenuOpen] = useState(false);
@@ -853,6 +854,7 @@ const buildProblemSummary = (lead: any) => {
   useEffect(() => {
     if (!activeLead) return;
     setVariationOffset(0);
+    setManualStepOverride(false);
     const touches = getTouchCount(activeLead);
     if ((Number(activeLead.preview_opens) || 0) > 0) {
       setTouchStep('opened');
@@ -934,9 +936,11 @@ const buildProblemSummary = (lead: any) => {
 
   const isFollowUpStepActive = isFollowUpsMode
     || queueFilter === 'due'
-    || touchStep === 'followup'
-    || touchStep === 'followup_3'
-    || touchStep === 'followup_4';
+    || (manualStepOverride && (
+      touchStep === 'followup'
+      || touchStep === 'followup_3'
+      || touchStep === 'followup_4'
+    ));
 
   const isEligibleForChannelSelect = (b: any, ch: ChannelId = channel) => {
     if (ch === 'email' && getEmailDefectReason(b.email)) return false;
@@ -984,7 +988,7 @@ const buildProblemSummary = (lead: any) => {
 
   const selectedEmailLeads = useMemo(
     () => queueLeads.filter(b => selectedEmailIds.has(b.id) && isEligibleForChannelSelect(b, channel)),
-    [queueLeads, selectedEmailIds, channel]
+    [queueLeads, selectedEmailIds, channel, isFollowUpStepActive]
   );
 
   const selectedMissingPreviewLeads = useMemo(
@@ -2451,7 +2455,10 @@ const buildProblemSummary = (lead: any) => {
                       key={step.id}
                       variant={touchStep === step.id ? 'default' : 'outline'}
                       size="xs"
-                      onClick={() => setTouchStep(step.id as any)}
+                      onClick={() => {
+                        setManualStepOverride(true);
+                        setTouchStep(step.id as any);
+                      }}
                       className="h-6 px-2.5 text-[11px]"
                     >
                       {step.label}
