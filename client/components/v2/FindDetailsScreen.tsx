@@ -336,7 +336,17 @@ export function FindDetailsScreen({ onGoToOutreach }: FindDetailsScreenProps) {
   }, [queueItems, leads]);
   const emailsFound = Math.max(researchState?.emailsFoundCount ?? 0, liveEmailsFromItems);
   const noWebCount = researchState?.noWebsiteCount ?? queueItems.filter(i => i.decision === 'no_website').length;
-  const elapsed = researchState?.elapsedSeconds ?? 0;
+  const serverElapsed = researchState?.elapsedSeconds ?? 0;
+  const [liveTickSec, setLiveTickSec] = useState(serverElapsed);
+  useEffect(() => {
+    setLiveTickSec(serverElapsed);
+  }, [serverElapsed]);
+  useEffect(() => {
+    if (!isRunning) return;
+    const t = setInterval(() => setLiveTickSec(s => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [isRunning]);
+  const elapsed = isRunning ? Math.max(liveTickSec, serverElapsed) : serverElapsed;
 
   const targetIds = queueItems.map(i => i.leadId);
 
