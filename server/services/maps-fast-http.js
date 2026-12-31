@@ -10,11 +10,30 @@ function buildPbParam({ lat, lng, radiusMeters, zoom, offset }) {
   return `!4m12!1m3!1d${d}!2d${lng}!3d${lat}!2m3!1f0!2f0!3f0!3m2!1i600!2i800!4f${z}.0!7i20!8i${offset}!10b1!12m22!1m3!18b1!30b1!34e1!2m3!5m1!6e2!20e3!4b0!10b1!12b1!13b1!16b1!17m1!3e1!20m3!5e2!6b1!14b1!46m1!1b0!96b1!19m4!2m3!1i360!2i120!4i8`;
 }
 
-function parseMapPlace(raw) {
+function splitTileIntoQuadrants(tile) {
+  const lat = Number(tile.lat);
+  const lng = Number(tile.lng);
+  const radiusMeters = Math.max(250, Number(tile.radiusMeters) || 10000);
+  const halfRadius = Math.max(250, Math.round(radiusMeters * 0.5));
+  const latOffset = (halfRadius / 111320);
+  const cosLat = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
+  const lngOffset = halfRadius / (111320 * cosLat);
+  const nextZoom = Math.min(17, (Number.isFinite(Number(tile.zoom)) ? Number(tile.zoom) : 13) + 1);
+  const baseLabel = tile.label || 'tile';
+
+  return [
+    { ...tile, lat: lat + latOffset, lng: lng - lngOffset, radiusMeters: halfRadius, zoom: nextZoom, label: `${baseLabel}-NW` },
+    { ...tile, lat: lat + latOffset, lng: lng + lngOffset, radiusMeters: halfRadius, zoom: nextZoom, label: `${baseLabel}-NE` },
+    { ...tile, lat: lat - latOffset, lng: lng - lngOffset, radiusMeters: halfRadius, zoom: nextZoom, label: `${baseLabel}-SW` },
+    { ...tile, lat: lat - latOffset, lng: lng + lngOffset, radiusMeters: halfRadius, zoom: nextZoom, label: `${baseLabel}-SE` }
+  ];
+}
+
+function parseMapPlace(raw, { rawMode = false } = {}) {
   const p = raw?.[14];
   if (!p || typeof p !== 'object') return null;
   const title = typeof p[11] === 'string' ? p[11].trim() : '';
-  if (!title || title.length < 2) return null;
+  if (!title || (!rawMode && title.length < 2)) return null;
 
   const categories = Array.isArray(p[13]) ? p[13].filter((c) => typeof c === 'string') : [];
   const addrParts = Array.isArray(p[183]?.[1]) ? p[183][1] : [];
@@ -95,13 +114,27 @@ async function fetchPageWithRetry(url, { retries = 2, timeoutMs = 15000 } = {}) 
 
 /**
  * Fetches all paginated tbm=map results (not just the first 20) over plain HTTP
- * and writes NDJSON lines to outFile so existing Quarry pipelines work unchanged.
+ * with optional adaptive quad-tree splitting for saturated tiles and writes NDJSON lines to outFile.
  */
-async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, depth = 10, shouldStop = () => false }) {
+async function scrapeTileFast({
+  queries,
+  outFile,
+  liveOutFile = null,
+  tile,
+  depth = 10,
+  shouldStop = () => false,
+  adaptiveQuadTree = true,
+  maxSplitDepth = 2,
+  rawMode = false,
+  _seenKeys = null,
+  _splitDepth = 0
+}) {
   const maxPages = Math.max(1, Math.min(20, parseInt(depth, 10) || 10));
-  const seenKeys = new Set();
+  const seenKeys = _seenKeys || new Set();
   let totalWritten = 0;
   let failedRequests = 0;
+  let splits = 0;
+  let anyQueryHitCap = false;
 
   for (const query of queries) {
     if (shouldStop()) break;
@@ -123,7 +156,7 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
       if (!result.ok) {
         failedRequests++;
         if (result.rateLimited) {
-          return { totalWritten, failedRequests, rateLimited: true };
+          return { totalWritten, failedRequests, rateLimited: true, splits, rawMode };
         }
         break;
       }
@@ -133,7 +166,7 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
 
       const linesToAppend = [];
       for (const row of rows) {
-        const place = parseMapPlace(row);
+        const place = parseMapPlace(row, { rawMode });
         if (!place) continue;
         const dedupeKey = place.place_id || place.data_id || `${place.title.toLowerCase()}|${String(place.phone).replace(/\D/g, '').slice(-10)}`;
         if (seenKeys.has(dedupeKey)) continue;
@@ -153,12 +186,49 @@ async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, dept
 
       // Only stop on a genuinely short Google response (<10 raw rows) or 3 consecutive all-duplicate pages
       if (rows.length < 10 || consecutiveEmpty >= 3) break;
+      if (page === maxPages - 1 && consecutiveEmpty === 0) {
+        anyQueryHitCap = true;
+      }
       offset += 20;
       await sleep(120 + Math.floor(Math.random() * 140));
     }
   }
 
-  return { totalWritten, failedRequests, rateLimited: false };
+  // Adaptive quad-tree split: only zoom into 4 sub-tiles when this tile actually saturated Google's cap
+  if (
+    adaptiveQuadTree
+    && anyQueryHitCap
+    && _splitDepth < maxSplitDepth
+    && (Number(tile.radiusMeters) || 10000) > 600
+    && !shouldStop()
+  ) {
+    const subTiles = splitTileIntoQuadrants(tile);
+    splits++;
+    for (const subTile of subTiles) {
+      if (shouldStop()) break;
+      const subRes = await scrapeTileFast({
+        queries,
+        outFile,
+        liveOutFile,
+        tile: subTile,
+        depth: maxPages,
+        shouldStop,
+        adaptiveQuadTree,
+        maxSplitDepth,
+        rawMode,
+        _seenKeys: seenKeys,
+        _splitDepth: _splitDepth + 1
+      });
+      totalWritten += subRes.totalWritten;
+      failedRequests += subRes.failedRequests;
+      splits += subRes.splits;
+      if (subRes.rateLimited) {
+        return { totalWritten, failedRequests, rateLimited: true, splits, rawMode };
+      }
+    }
+  }
+
+  return { totalWritten, failedRequests, rateLimited: false, splits, rawMode };
 }
 
-module.exports = { scrapeTileFast, parseMapPlace, buildPbParam, fetchPageWithRetry };
+module.exports = { scrapeTileFast, parseMapPlace, buildPbParam, fetchPageWithRetry, splitTileIntoQuadrants };

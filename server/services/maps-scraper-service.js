@@ -1792,6 +1792,7 @@ class MapsScraperService {
               liveOutFile: tempResultsFile,
               tile,
               depth: tileDepth,
+              rawMode: Boolean(runOptions?.rawMode),
               shouldStop: () => stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled)
             }).then((fastRes) => {
               const abortedByUser = stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled);
