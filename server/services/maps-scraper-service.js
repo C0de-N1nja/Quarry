@@ -1793,14 +1793,11 @@ class MapsScraperService {
             return scrapeTileFast({
               queries: tileQueries,
               outFile: tileOutFile,
+              liveOutFile: tempResultsFile,
               tile,
               depth: tileDepth,
               shouldStop: () => stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled)
             }).then((fastRes) => {
-              if (fs.existsSync(tileOutFile)) {
-                const raw = fs.readFileSync(tileOutFile);
-                if (raw.length > 0) fs.appendFileSync(tempResultsFile, raw);
-              }
               const abortedByUser = stopRequested || Boolean(jobId && telemetryService.getJob(jobId)?.isCancelled);
               const checkpoint = (!abortedByUser && fastRes.totalWritten > 0)
                 ? checkpointTileToDb(tileOutFile)

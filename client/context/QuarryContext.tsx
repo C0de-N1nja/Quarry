@@ -1140,7 +1140,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
     void pollOnce();
     scanPollTimerRef.current = setInterval(() => {
       void pollOnce();
-    }, 1200);
+    }, 600);
   }, [radiusKm, mapDbLead, fetchQuarryLeads, refreshCampaigns, extractCityToken]);
 
   // Run real Google Maps lead scan asynchronously via POST /api/search/maps (async: true) with resilient polling

@@ -54,7 +54,7 @@ function parseMapPlace(raw) {
  * Fetches all paginated tbm=map results (not just the first 20) over plain HTTP
  * and writes NDJSON lines to outFile so existing Quarry pipelines work unchanged.
  */
-async function scrapeTileFast({ queries, outFile, tile, depth = 10, shouldStop = () => false }) {
+async function scrapeTileFast({ queries, outFile, liveOutFile = null, tile, depth = 10, shouldStop = () => false }) {
   const maxPages = Math.max(1, Math.min(10, parseInt(depth, 10) || 6));
   const seenKeys = new Set();
   let totalWritten = 0;
@@ -120,7 +120,9 @@ async function scrapeTileFast({ queries, outFile, tile, depth = 10, shouldStop =
       }
 
       if (linesToAppend.length > 0) {
-        fs.appendFileSync(outFile, linesToAppend.join('\n') + '\n', 'utf8');
+        const chunk = linesToAppend.join('\n') + '\n';
+        fs.appendFileSync(outFile, chunk, 'utf8');
+        if (liveOutFile) fs.appendFileSync(liveOutFile, chunk, 'utf8');
         totalWritten += linesToAppend.length;
         consecutiveEmpty = 0;
       } else {
