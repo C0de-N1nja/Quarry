@@ -4,6 +4,12 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { BROWSER_HEADERS } = require('./http-reachability');
 
+const BLOOD_BROWSER_BIN = [
+  process.env.BLOOD_BROWSER_BIN,
+  path.join(os.homedir(), '.local', 'bin', 'blood-browser'),
+  '/usr/local/bin/blood-browser'
+].find((p) => p && fs.existsSync(p)) || null;
+
 const LIGHTPANDA_BIN = [
   process.env.LIGHTPANDA_BIN,
   path.join(os.homedir(), '.local', 'bin', 'lightpanda'),
@@ -340,26 +346,31 @@ async function runDomainPool(items, workerFn, concurrency = 8) {
 }
 
 /**
- * Lightweight JS-rendered HTML fetch via Lightpanda (if installed).
- * Falls back cleanly to { ok: false } when absent, blocked by captcha, or timed out.
+ * Lightweight JS-rendered HTML fetch: prefers Blood Browser (26 MB, MIT, faster domcontentloaded)
+ * and falls back automatically to Lightpanda if Blood Browser is not installed.
  */
-function renderWithLightpanda(rawUrl, timeoutMs = 6000) {
+function renderWithJsEngine(rawUrl, timeoutMs = 6000) {
   const parsed = normalizeUrl(rawUrl);
-  if (!LIGHTPANDA_BIN || !parsed) {
-    return Promise.resolve({ ok: false, available: Boolean(LIGHTPANDA_BIN), blocked: false, emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+  const bin = BLOOD_BROWSER_BIN || LIGHTPANDA_BIN;
+  const engine = BLOOD_BROWSER_BIN ? 'blood-browser' : (LIGHTPANDA_BIN ? 'lightpanda' : null);
+  if (!bin || !parsed) {
+    return Promise.resolve({ ok: false, available: false, engine: null, blocked: false, emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
   }
+  const args = BLOOD_BROWSER_BIN
+    ? ['html', '--wait-until', 'domcontentloaded', parsed.href]
+    : ['fetch', '--log-level', 'fatal', '--dump', 'html', '--wait-until', 'domcontentloaded', '--wait-ms', String(Math.max(2500, timeoutMs - 1500)), parsed.href];
+
   return new Promise((resolve) => {
-    const args = ['fetch', '--log-level', 'fatal', '--dump', 'html', '--wait-until', 'networkidle', '--wait-ms', String(Math.max(2500, timeoutMs - 1500)), parsed.href];
-    execFile(LIGHTPANDA_BIN, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+    execFile(bin, args, { encoding: 'utf8', timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
       const html = typeof stdout === 'string' ? stdout : '';
       if (!html) {
-        return resolve({ ok: false, available: true, blocked: false, reason: err?.message || 'empty', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+        return resolve({ ok: false, available: true, engine, blocked: false, reason: err?.message || 'empty', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
       }
       if (/sgcaptcha|cf-challenge|verify you are human/i.test(html)) {
-        return resolve({ ok: false, available: true, blocked: true, reason: 'Bot challenge / CAPTCHA', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
+        return resolve({ ok: false, available: true, engine, blocked: true, reason: 'Bot challenge / CAPTCHA', emails: [], emailSources: {}, phones: [], socials: {}, whatsapp: null });
       }
       const contacts = extractContactsFromHtml(html, parsed.href);
-      resolve({ ok: true, available: true, blocked: false, ...contacts });
+      resolve({ ok: true, available: true, engine, blocked: false, ...contacts });
     });
   });
 }
@@ -367,8 +378,11 @@ function renderWithLightpanda(rawUrl, timeoutMs = 6000) {
 module.exports = {
   fastProbeWebsite,
   fastPreAudit,
-  renderWithLightpanda,
-  hasLightpanda: Boolean(LIGHTPANDA_BIN),
+  renderWithJsEngine,
+  renderWithLightpanda: renderWithJsEngine,
+  hasJsEngine: Boolean(BLOOD_BROWSER_BIN || LIGHTPANDA_BIN),
+  hasLightpanda: Boolean(BLOOD_BROWSER_BIN || LIGHTPANDA_BIN),
+  jsEngineName: BLOOD_BROWSER_BIN ? 'blood-browser' : (LIGHTPANDA_BIN ? 'lightpanda' : null),
   runDomainPool,
   extractContactsFromHtml
 };

@@ -1931,7 +1931,7 @@ class OsintService {
 
       // Step 3.5b: Lightpanda JS-rendered HTML pass (only when plain HTTP missed email & binary is installed)
       if (!skipHeavyFallback && hasLightpanda && collectedEmails.size === 0 && evidence.site_fetch_status !== 'blocked_firewall' && evidence.site_fetch_status !== 'site_down') {
-        safeOnStep('enriching_contacts', 'Rendering JavaScript with Lightpanda to check hidden emails...');
+        safeOnStep('enriching_contacts', 'Rendering JavaScript (Blood Browser / Lightpanda) for hidden emails...');
         try {
           const lpRes = await renderWithLightpanda(targetSiteForCrawl, 6000);
           if (lpRes.blocked) {
