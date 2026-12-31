@@ -930,10 +930,16 @@ const buildProblemSummary = (lead: any) => {
 
   const isAlreadyEmailed = (b: any) => isAlreadySentOnChannel(b, 'email');
 
+  const isFollowUpStepActive = isFollowUpsMode
+    || queueFilter === 'due'
+    || touchStep === 'followup'
+    || touchStep === 'followup_3'
+    || touchStep === 'followup_4';
+
   const isEligibleForChannelSelect = (b: any, ch: ChannelId = channel) => {
     if (ch === 'email' && getEmailDefectReason(b.email)) return false;
-    return isFollowUpsMode
-      ? isChannelReady(b, ch) && isFollowUpDue(b) && getTouchCount(b) < 3
+    return isFollowUpStepActive
+      ? isChannelReady(b, ch) && isFollowUpDue(b) && getTouchCount(b) < 4
       : isChannelReady(b, ch) && !isAlreadySentOnChannel(b, ch);
   };
 
@@ -941,7 +947,7 @@ const buildProblemSummary = (lead: any) => {
 
   const eligibleEmailIds = useMemo(
     () => queueLeads.filter(b => isEligibleForChannelSelect(b, channel)).map(b => b.id),
-    [queueLeads, channel]
+    [queueLeads, channel, isFollowUpStepActive]
   );
 
   const alreadyEmailedInQueueCount = useMemo(
@@ -1833,7 +1839,7 @@ const buildProblemSummary = (lead: any) => {
                       title="Select all leads that have NOT been emailed yet (auto-deselects already-emailed leads)"
                     />
                     <span className="truncate">
-                      {isFollowUpsMode
+                      {isFollowUpStepActive
                         ? (selectedEmailLeads.length > 0
                           ? `${selectedEmailLeads.length} due selected`
                           : `Select all (${eligibleEmailIds.length} due)`)
@@ -1850,7 +1856,7 @@ const buildProblemSummary = (lead: any) => {
                     >
                       Clear
                     </button>
-                  ) : !isFollowUpsMode && alreadyEmailedInQueueCount > 0 ? (
+                  ) : !isFollowUpStepActive && alreadyEmailedInQueueCount > 0 ? (
                     <span className="shrink-0 text-[9px] text-[var(--q-muted)] tabular-nums">
                       {alreadyEmailedInQueueCount} sent
                     </span>
