@@ -1116,39 +1116,37 @@ export function QuarryShell() {
             </Card>
           )}
           {bulkEmailState?.active && (
-            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border)]">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold truncate text-[var(--q-ink)]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--q-ok)] animate-pulse shrink-0" />
-                    <span className="truncate">{bulkEmailState.label}</span>
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border-strong)]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate text-[var(--q-ink)]">
+                    {bulkEmailState.label}
                   </div>
-                  <div className="text-[11px] font-mono tabular-nums truncate text-[var(--q-muted)]">
-                    {bulkEmailState.completed}/{bulkEmailState.total} ({Math.round((bulkEmailState.completed / Math.max(1, bulkEmailState.total)) * 100)}%)
+                  <div className="text-[11px] truncate text-[var(--q-muted)]">
+                    {bulkEmailState.completed} / {bulkEmailState.total} ({Math.round((bulkEmailState.completed / Math.max(1, bulkEmailState.total)) * 100)}%)
                     {' · '}
-                    <span className="text-[var(--q-ink)] font-medium">{bulkEmailState.sentCount} sent</span>
+                    <span className="text-[var(--q-ok)]">{bulkEmailState.sentCount} sent</span>
                     {bulkEmailState.skippedCount > 0 ? ` · ${bulkEmailState.skippedCount} skipped` : ''}
-                    {bulkEmailState.failedCount > 0 ? ` · ${bulkEmailState.failedCount} failed` : ''}
+                    {bulkEmailState.failedCount > 0 ? (
+                      <>
+                        {' · '}
+                        <span className="text-[var(--q-danger)]">{bulkEmailState.failedCount} failed</span>
+                      </>
+                    ) : ''}
                   </div>
                   {bulkEmailState.currentBusiness && (
-                    <div className="text-[10.5px] truncate text-[var(--q-muted)]">
+                    <div className="text-[10px] truncate mt-0.5 text-[var(--q-muted)]">
                       {bulkEmailState.currentBusiness}
                     </div>
                   )}
                 </div>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={cancelBulkEmail}
-                  className="shrink-0 text-[var(--q-muted)] hover:text-rose-600 hover:border-rose-500/35"
-                >
+                <Button variant="destructive" size="xs" onClick={cancelBulkEmail} className="shrink-0">
                   Stop
                 </Button>
               </div>
               <Progress
                 value={Math.max(4, Math.round((bulkEmailState.completed / Math.max(1, bulkEmailState.total)) * 100))}
-                className="h-1"
-                indicatorClassName="bg-[var(--q-ink)]"
+                indicatorClassName="bg-[var(--q-ok)]"
               />
             </Card>
           )}
