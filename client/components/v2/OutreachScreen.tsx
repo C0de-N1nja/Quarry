@@ -900,6 +900,8 @@ const buildProblemSummary = (lead: any) => {
     setIsSyncing(false);
     if (res.error) {
       toast.error(res.error, { id: tid });
+    } else if (res.queued) {
+      toast.success(`Generated ${res.generatedCount} preview link${res.generatedCount === 1 ? '' : 's'} (syncing to Notion in background)`, { id: tid });
     } else if (res.generatedCount > 0 && res.syncedCount === 0) {
       toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so live preview links load client details.', { id: tid });
     } else {
@@ -1051,6 +1053,8 @@ const buildProblemSummary = (lead: any) => {
     setIsSyncing(false);
     if (res.error) {
       toast.error(res.error);
+    } else if (res.queued) {
+      toast.success(`Generated ${res.generatedCount} preview link${res.generatedCount === 1 ? '' : 's'} (syncing to Notion in background)`);
     } else if (res.generatedCount > 0 && res.syncedCount === 0) {
       toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so live preview links load client details.');
     } else {

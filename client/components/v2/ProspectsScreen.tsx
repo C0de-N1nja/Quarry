@@ -442,6 +442,8 @@ export function ProspectsScreen({
     if (res.error) toast.error(res.error);
     else if (res.generatedCount === 0 && (res.skippedCount || 0) > 0) {
       toast.success(`All ${res.skippedCount} selected leads are already synced to Notion.`);
+    } else if (res.queued) {
+      toast.success(`Generated ${res.generatedCount} preview link${res.generatedCount === 1 ? '' : 's'} (syncing to Notion in background)`);
     } else if (res.generatedCount > 0 && res.syncedCount === 0) {
       toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so preview links load real client details.');
     } else if (res.cancelled) {

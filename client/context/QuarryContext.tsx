@@ -215,6 +215,7 @@ interface QuarryContextType {
     syncedCount: number;
     generatedCount: number;
     skippedCount?: number;
+    queued?: boolean;
     updatedLeads?: BusinessItem[];
     cancelled?: boolean;
     error?: string;
@@ -1636,6 +1637,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
     let totalSynced = 0;
     let totalGenerated = 0;
+    let anyQueued = false;
     let completed = 0;
     const CHUNK_SIZE = 50;
 
@@ -1730,6 +1732,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
         totalSynced += Number(data.syncedCount) || 0;
         totalGenerated += Number(data.generatedCount) || 0;
+        if (data.queued) anyQueued = true;
         completed += chunk.length;
 
         setPreviewSyncState({
@@ -1753,6 +1756,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
         syncedCount: totalSynced,
         generatedCount: totalGenerated,
         skippedCount,
+        queued: anyQueued,
         updatedLeads: businesses.map(b => updatedById.get(String(b.id)) || b),
         cancelled: wasCancelled
       };

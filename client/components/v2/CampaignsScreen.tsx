@@ -964,6 +964,8 @@ export function CampaignsScreen({
         toast.error(res.error);
       } else if (res.cancelled) {
         toast.info(`Stopped: generated ${res.generatedCount} preview links (${res.syncedCount} synced to Notion).`);
+      } else if (res.queued) {
+        toast.success(`Generated ${res.generatedCount} preview link${res.generatedCount === 1 ? '' : 's'} (syncing to Notion in background)`);
       } else if (res.generatedCount > 0 && res.syncedCount === 0) {
         toast.error('0 leads synced to Notion! Add your Notion API key in Settings (or .env) so preview links load real client details.');
       } else {
