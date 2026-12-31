@@ -127,15 +127,17 @@ router.post('/bulk-sync-preview', async (req, res) => {
       }
 
       const failedResults = instantResults.filter(r => !r.success);
+      const generatedCount = instantResults.filter(r => r.success).length;
       const hasNotionToken = Boolean(notionService.resolveToken(token));
       return res.json({
         success: true,
-        queued: hasNotionToken,
+        queued: hasNotionToken && toSync.length > 0,
         notionConfigured: hasNotionToken,
         total: leads.length,
         syncedCount: 0,
-        generatedCount: instantResults.filter(r => r.success).length,
+        generatedCount,
         failedCount: failedResults.length,
+        ...(generatedCount === 0 && failedResults.length > 0 ? { error: failedResults[0].error } : {}),
         results: instantResults
       });
     }
