@@ -934,13 +934,30 @@ const buildProblemSummary = (lead: any) => {
 
   const isAlreadyEmailed = (b: any) => isAlreadySentOnChannel(b, 'email');
 
+  const hasUnsentInQueue = useMemo(
+    () => queueLeads.some(b => {
+      if (channel === 'email' && getEmailDefectReason(b.email)) return false;
+      return isChannelReady(b, channel) && !isAlreadySentOnChannel(b, channel);
+    }),
+    [queueLeads, channel]
+  );
+
+  const hasDueInQueue = useMemo(
+    () => queueLeads.some(b => {
+      if (channel === 'email' && getEmailDefectReason(b.email)) return false;
+      return isChannelReady(b, channel) && isFollowUpDue(b) && getTouchCount(b) < 4;
+    }),
+    [queueLeads, channel]
+  );
+
   const isFollowUpStepActive = isFollowUpsMode
     || queueFilter === 'due'
     || (manualStepOverride && (
       touchStep === 'followup'
       || touchStep === 'followup_3'
       || touchStep === 'followup_4'
-    ));
+    ))
+    || (!hasUnsentInQueue && hasDueInQueue);
 
   const isEligibleForChannelSelect = (b: any, ch: ChannelId = channel) => {
     if (ch === 'email' && getEmailDefectReason(b.email)) return false;
