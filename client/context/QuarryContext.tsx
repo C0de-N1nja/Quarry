@@ -560,7 +560,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
               const next = prev.map(l => {
                 if (String(l.id) !== incomingId) return l;
                 found = true;
-                return { ...l, ...incoming };
+                return { ...l, ...incoming, email: incoming.email || l.email };
               });
               return found ? next : [incoming, ...prev];
             });
@@ -568,7 +568,9 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
               if (!prev?.businesses) return prev;
               return {
                 ...prev,
-                businesses: prev.businesses.map(b => (String(b.id) === incomingId ? { ...b, ...incoming } : b))
+                businesses: prev.businesses.map(b => (
+                  String(b.id) === incomingId ? { ...b, ...incoming, email: incoming.email || b.email } : b
+                ))
               };
             });
           }

@@ -321,7 +321,20 @@ class Lead {
   }
 
   static findById(id) {
-    return db.prepare('SELECT * FROM leads WHERE id = ?').get(id);
+    return db.prepare(`
+      SELECT
+        l.*,
+        c.email AS email,
+        c.email_type AS email_type,
+        c.contact_name AS contact_name,
+        c.contact_title AS contact_title,
+        c.social_links AS contact_social_links
+      FROM leads l
+      LEFT JOIN contacts c ON c.lead_id = l.id
+      WHERE l.id = ?
+      ORDER BY c.id DESC
+      LIMIT 1
+    `).get(id);
   }
 
   static findByWebsiteOrName(website, business_name) {
