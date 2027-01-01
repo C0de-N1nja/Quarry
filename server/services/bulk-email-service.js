@@ -553,8 +553,7 @@ class BulkEmailService {
       for (const pid of rotationOrder) {
         if (!trippedProviders.has(pid) && pool[pid] && runtimeRemaining[pid] > 0) return pool[pid];
       }
-      const fallbackPid = rotationOrder.find(pid => !trippedProviders.has(pid) && pool[pid]);
-      return fallbackPid ? pool[fallbackPid] : null;
+      return null;
     };
 
     if (!dryRun && Object.keys(pool).length === 0) {
@@ -855,9 +854,9 @@ class BulkEmailService {
           status: 'failed',
           reason: trippedProviders.size > 0
             ? 'All active SMTP providers paused by circuit breaker (account/quota error)'
-            : 'No configured SMTP provider available'
+            : 'All active SMTP providers have reached their daily sending quota'
         });
-        if (trippedProviders.size > 0) break;
+        if (trippedProviders.size > 0 || requestedProvider === 'auto') break;
         continue;
       }
 
