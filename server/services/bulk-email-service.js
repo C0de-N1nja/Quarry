@@ -339,12 +339,14 @@ class BulkEmailService {
     const combinedLimit = configuredProviders.reduce((s, p) => s + p.limit, 0);
     const combinedUsed = configuredProviders.reduce((s, p) => s + p.used, 0);
 
+    const combinedRemaining = configuredProviders.reduce((s, p) => s + Math.max(0, Number(p.remaining) || 0), 0);
+
     return {
       providers,
       combined: {
         used: combinedUsed,
         limit: combinedLimit,
-        remaining: Math.max(0, combinedLimit - combinedUsed),
+        remaining: combinedRemaining,
         resetAtUtc: nextReset.toISOString(),
         minutesUntilReset
       }
