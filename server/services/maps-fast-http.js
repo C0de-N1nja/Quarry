@@ -124,12 +124,12 @@ async function scrapeTileFast({
   depth = 10,
   shouldStop = () => false,
   adaptiveQuadTree = true,
-  maxSplitDepth = 2,
+  maxSplitDepth = 1,
   rawMode = false,
   _seenKeys = null,
   _splitDepth = 0
 }) {
-  const maxPages = Math.max(1, Math.min(20, parseInt(depth, 10) || 10));
+  const maxPages = Math.max(1, Math.min(12, parseInt(depth, 10) || 10));
   const seenKeys = _seenKeys || new Set();
   let totalWritten = 0;
   let failedRequests = 0;
@@ -184,8 +184,8 @@ async function scrapeTileFast({
         consecutiveEmpty++;
       }
 
-      // Only stop on a genuinely short Google response (<10 raw rows) or 3 consecutive all-duplicate pages
-      if (rows.length < 10 || consecutiveEmpty >= 3) break;
+      // Only stop on a genuinely short Google response (<10 raw rows) or 2 consecutive all-duplicate pages
+      if (rows.length < 10 || consecutiveEmpty >= 2) break;
       if (page === maxPages - 1 && consecutiveEmpty === 0) {
         anyQueryHitCap = true;
       }
@@ -211,7 +211,7 @@ async function scrapeTileFast({
         outFile,
         liveOutFile,
         tile: subTile,
-        depth: maxPages,
+        depth: Math.min(maxPages, 6),
         shouldStop,
         adaptiveQuadTree,
         maxSplitDepth,
