@@ -844,8 +844,50 @@ class BulkEmailService {
         }
       }
 
-      const activeSender = pickProvider();
-      if (!activeSender) {
+      const subject = rendered.subject || `Quick website preview for ${lead.business_name}`;
+      const body = rendered.body || '';
+      let activeSender = null;
+      let info = null;
+      let sendErr = null;
+      let sendErrMsg = '';
+      let exhaustedProviders = false;
+
+      // In Auto mode, immediately fail over to the next provider with remaining quota when a provider trips
+      for (let attempt = 0; attempt < Math.max(1, rotationOrder.length); attempt++) {
+        activeSender = pickProvider();
+        if (!activeSender) {
+          exhaustedProviders = true;
+          break;
+        }
+        try {
+          info = await activeSender.transporter.sendMail({
+            from: activeSender.from,
+            to: email,
+            subject,
+            text: body
+          });
+          sendErr = null;
+          break;
+        } catch (err) {
+          sendErr = err;
+          sendErrMsg = String(err.response || err.message || 'SMTP send failed');
+          const pid = activeSender.providerId;
+          providerFailStreak[pid] = (providerFailStreak[pid] || 0) + 1;
+          const isHardAccountErr = err.responseCode === 502 || err.responseCode === 535 || /not yet activated|suspended|blocked|quota|limit exceeded|daily sending limit|retry in|authentication failed/i.test(sendErrMsg);
+          if (isHardAccountErr || providerFailStreak[pid] >= 3) {
+            trippedProviders.add(pid);
+            runtimeRemaining[pid] = 0;
+            console.warn(`[BulkEmail] Circuit breaker tripped for ${pid}: ${sendErrMsg}`);
+            if (requestedProvider === 'auto' && pickProvider()) {
+              console.warn(`[BulkEmail] Auto-failing over "${email}" to next provider with remaining quota...`);
+              continue;
+            }
+          }
+          break;
+        }
+      }
+
+      if (exhaustedProviders || !activeSender) {
         failedCount++;
         results.push({
           leadId: lead.id,
@@ -860,15 +902,19 @@ class BulkEmailService {
         continue;
       }
 
-      try {
-        const subject = rendered.subject || `Quick website preview for ${lead.business_name}`;
-        const body = rendered.body || '';
-        const info = await activeSender.transporter.sendMail({
-          from: activeSender.from,
-          to: email,
-          subject,
-          text: body
+      if (sendErr || !info) {
+        failedCount++;
+        results.push({
+          leadId: lead.id,
+          businessName: lead.business_name,
+          email,
+          status: 'failed',
+          reason: sendErrMsg || 'SMTP send failed'
         });
+        continue;
+      }
+
+      try {
 
         sentCount++;
         providerFailStreak[activeSender.providerId] = 0;
@@ -975,23 +1021,7 @@ class BulkEmailService {
           await new Promise(resolve => setTimeout(resolve, delayMs));
         }
       } catch (err) {
-        failedCount++;
-        const msg = String(err.response || err.message || 'SMTP send failed');
-        const pid = activeSender.providerId;
-        providerFailStreak[pid] = (providerFailStreak[pid] || 0) + 1;
-        const isHardAccountErr = err.responseCode === 502 || err.responseCode === 535 || /not yet activated|suspended|blocked|quota|limit exceeded|daily sending limit|retry in|authentication failed/i.test(msg);
-        if (isHardAccountErr || providerFailStreak[pid] >= 3) {
-          trippedProviders.add(pid);
-          runtimeRemaining[pid] = 0;
-          console.warn(`[BulkEmail] Circuit breaker tripped for ${pid}: ${msg}`);
-        }
-        results.push({
-          leadId: lead.id,
-          businessName: lead.business_name,
-          email,
-          status: 'failed',
-          reason: msg
-        });
+        console.error(`[BulkEmail] Post-send logging failed for ${email}:`, err.message);
       }
     }
 
