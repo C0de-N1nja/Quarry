@@ -1085,7 +1085,7 @@ export function QuarryShell() {
       {((isScanning && scanProgress && screen !== 'discover') || bulkEmailState?.active || previewSyncState?.active || siteAuditState?.active) && (
         <div className="fixed bottom-5 right-5 z-[1200] flex flex-col gap-2.5 w-[330px] pointer-events-none">
           {isScanning && scanProgress && screen !== 'discover' && (
-            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-ok-border)]">
+            <Card className="p-4 rounded-[16px] q-glass q-toast-enter pointer-events-auto space-y-2 border-[var(--q-border-strong)]">
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
@@ -1191,15 +1191,22 @@ export function QuarryShell() {
                   </div>
                   <div className="text-[11px] truncate text-[var(--q-muted)]">
                     {previewSyncState.completed} / {previewSyncState.total} ({Math.round((previewSyncState.completed / Math.max(1, previewSyncState.total)) * 100)}%)
-                    {previewSyncState.currentBusiness ? ` · ${previewSyncState.currentBusiness}` : ''}
+                    {' · '}
+                    <span className="text-[var(--q-ok)]">{previewSyncState.generatedCount} ready</span>
                   </div>
+                  {previewSyncState.currentBusiness && (
+                    <div className="text-[10px] truncate mt-0.5 text-[var(--q-muted)]">
+                      {previewSyncState.currentBusiness}
+                    </div>
+                  )}
                 </div>
                 <Button variant="destructive" size="xs" onClick={cancelPreviewSync} className="shrink-0">
                   Stop
                 </Button>
               </div>
               <Progress
-                value={Math.max(5, Math.round((previewSyncState.completed / Math.max(1, previewSyncState.total)) * 100))}
+                value={Math.max(4, Math.round((previewSyncState.completed / Math.max(1, previewSyncState.total)) * 100))}
+                indicatorClassName="bg-[var(--q-accent)]"
               />
             </Card>
           )}
