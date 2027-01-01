@@ -873,7 +873,7 @@ class BulkEmailService {
           sendErrMsg = String(err.response || err.message || 'SMTP send failed');
           const pid = activeSender.providerId;
           providerFailStreak[pid] = (providerFailStreak[pid] || 0) + 1;
-          const isHardAccountErr = err.responseCode === 502 || err.responseCode === 535 || /not yet activated|suspended|blocked|quota|limit exceeded|daily sending limit|retry in|authentication failed/i.test(sendErrMsg);
+          const isHardAccountErr = err.responseCode === 502 || err.responseCode === 535 || /not yet activated|suspended|blocked|quota|limit exceeded|daily sending limit|retry in|authentication failed|sandbox|unique recipients limit|#ms42225/i.test(sendErrMsg);
           if (isHardAccountErr || providerFailStreak[pid] >= 3) {
             trippedProviders.add(pid);
             runtimeRemaining[pid] = 0;
