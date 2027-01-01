@@ -669,28 +669,31 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {(() => {
-                    const used = resendStats.quota?.used ?? resendStats.local.today;
-                    const limit = resendStats.quota?.limit ?? resendStats.dailyQuota;
-                    const remaining = resendStats.quota?.remaining ?? Math.max(0, limit - used);
+                    const activeProviders = Array.isArray(resendStats.providers)
+                      ? resendStats.providers.filter(p => p.configured)
+                      : [];
+                    const totalUsed = activeProviders.length > 0
+                      ? activeProviders.reduce((s, p) => s + (Number(p.used) || 0), 0)
+                      : (resendStats.quota?.used ?? resendStats.local.today);
+                    const totalLimit = activeProviders.length > 0
+                      ? activeProviders.reduce((s, p) => s + (Number(p.limit) || 0), 0)
+                      : (resendStats.quota?.limit ?? resendStats.dailyQuota);
+                    const totalRemaining = activeProviders.length > 0
+                      ? activeProviders.reduce((s, p) => s + Math.max(0, Number(p.remaining) || 0), 0)
+                      : Math.max(0, totalLimit - totalUsed);
                     const resetLabel = formatResetCountdown(resendStats.quota?.resetAtUtc);
-                    const mailjetObj = resendStats.providers?.find(p => p.id === 'mailjet' && p.configured);
                     return (
                       <>
                         <span className="text-[11px] font-mono font-semibold text-[var(--q-ink)]">
-                          Resend: {used}/{limit}
-                          <span className={cn('ml-1 font-normal', remaining === 0 ? 'text-[var(--q-danger)]' : 'text-[var(--q-muted)]')}>
-                            ({remaining} left)
+                          Total: {totalUsed}/{totalLimit}
+                          <span className={cn('ml-1 font-normal', totalRemaining === 0 ? 'text-[var(--q-danger)]' : 'text-[var(--q-ok)]')}>
+                            ({totalRemaining} left)
                           </span>
                         </span>
-                        {mailjetObj && (
-                          <span className="text-[11px] font-mono text-[var(--q-muted)]" title="Mailjet SMTP daily quota (UTC)">
-                            Mailjet: <strong className="font-semibold text-[var(--q-ink)]">{mailjetObj.used}/{mailjetObj.limit}</strong> ({mailjetObj.remaining} left)
-                          </span>
-                        )}
                         {resetLabel && (
                           <span
                             className="inline-flex items-center px-2 py-0.5 rounded-md border border-[var(--q-border)] bg-[var(--q-surface)] text-[10.5px] font-medium text-[var(--q-muted)]"
-                            title="Resend resets its free daily sending limit at 00:00 UTC"
+                            title="Daily sending limits reset at 00:00 UTC"
                           >
                             {resetLabel}
                           </span>
