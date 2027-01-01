@@ -93,6 +93,7 @@ export function DiscoverScreen({
     fetchQuarryLeads
   } = useQuarry();
   const [isAuditingBulk, setIsAuditingBulk] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(120);
   const [searchSource, setSearchSourceState] = useState<string>(() => {
     if (typeof window === 'undefined') return 'google-maps';
     try {
@@ -277,13 +278,16 @@ export function DiscoverScreen({
     });
   }, [searchResult]);
 
-  const fuse = useMemo(() => new Fuse(businesses, {
-    keys: ['business_name', 'category', 'city', 'phone', 'email', 'address'],
-    threshold: 0.35
-  }), [businesses]);
+  const fuse = useMemo(() => {
+    if (!filterQuery.trim()) return null;
+    return new Fuse(businesses, {
+      keys: ['business_name', 'category', 'city', 'phone', 'email', 'address'],
+      threshold: 0.35
+    });
+  }, [businesses, filterQuery]);
 
   const filtered = useMemo(() => {
-    const list = filterQuery.trim()
+    const list = filterQuery.trim() && fuse
       ? fuse.search(filterQuery.trim()).map(r => r.item)
       : businesses;
 
@@ -1114,7 +1118,7 @@ export function DiscoverScreen({
           {/* Pane 1: Results List + Sticky Bottom CTA */}
           <div className="flex flex-col h-[600px] lg:border-r border-[var(--q-border)] bg-[var(--q-card)]">
             <div className="flex-1 overflow-y-auto">
-              {filtered.length > 0 ? filtered.map(b => {
+              {filtered.length > 0 ? filtered.slice(0, visibleCount).map(b => {
                 const isSelected = b.id === selectedId;
                 const isChecked = bulkSelectedIds.has(b.id);
                 const hasNoWeb = b.has_no_website === true || b.has_no_website === 1 || !b.website;
@@ -1217,6 +1221,18 @@ export function DiscoverScreen({
                   <p className="text-xs text-[var(--q-muted)]">
                     Click Search above to pull live Google Maps prospects here and on the map.
                   </p>
+                </div>
+              )}
+              {filtered.length > visibleCount && (
+                <div className="p-3 border-t border-[var(--q-border)] bg-[var(--q-surface)]/40 text-center">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setVisibleCount(prev => prev + 120)}
+                    className="w-full"
+                  >
+                    Show more ({filtered.length - visibleCount} remaining)
+                  </Button>
                 </div>
               )}
             </div>

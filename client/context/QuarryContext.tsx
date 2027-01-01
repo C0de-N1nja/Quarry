@@ -907,6 +907,8 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
     let inFlight = false;
     let consecutiveErrors = 0;
+    let lastStreamedCount = 0;
+    let lastStreamFlushAt = 0;
 
     const pollOnce = async () => {
       if (inFlight || activeScanJobIdRef.current !== jobId) return;
@@ -1097,27 +1099,34 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           recentPlaces: Array.isArray(t.recentPlaces) ? t.recentPlaces.slice(0, 5) : []
         });
 
-        // Stream each newly discovered prospect live ON TOP of existing saved pins
+        // Stream newly discovered prospects live ON TOP of existing saved pins,
+        // throttled so huge scans (1,000+ rows) never freeze the progress bar or main thread.
         if (Array.isArray(t.streamedPlaces) && t.streamedPlaces.length > 0) {
-          const liveNew: BusinessItem[] = [];
-          const seenLive = new Set<string>();
-          for (const p of t.streamedPlaces) {
-            const mapped = mapDbLead(p, activeCat);
-            const nameKey = mapped.business_name.toLowerCase().trim();
-            if (!nameKey || baselineNameSet.has(nameKey) || seenLive.has(nameKey)) continue;
-            seenLive.add(nameKey);
-            liveNew.push({ ...mapped, isNewInRun: true });
+          const nowMs = Date.now();
+          const hasNewStreamed = t.streamedPlaces.length !== lastStreamedCount;
+          if (hasNewStreamed && (nowMs - lastStreamFlushAt >= 1500 || lastStreamFlushAt === 0)) {
+            lastStreamedCount = t.streamedPlaces.length;
+            lastStreamFlushAt = nowMs;
+            const liveNew: BusinessItem[] = [];
+            const seenLive = new Set<string>();
+            for (const p of t.streamedPlaces) {
+              const mapped = mapDbLead(p, activeCat);
+              const nameKey = mapped.business_name.toLowerCase().trim();
+              if (!nameKey || baselineNameSet.has(nameKey) || seenLive.has(nameKey)) continue;
+              seenLive.add(nameKey);
+              liveNew.push({ ...mapped, isNewInRun: true });
+            }
+            const combined = [...liveNew.reverse(), ...baselineBusinesses];
+            setSearchResult({
+              regionLabel: activeReg,
+              center: computeCenter(combined, activeReg),
+              radiusKm,
+              businesses: combined,
+              total: combined.length,
+              reviewedCount: 0,
+              leftCount: combined.length
+            });
           }
-          const combined = [...liveNew.reverse(), ...baselineBusinesses];
-          setSearchResult({
-            regionLabel: activeReg,
-            center: computeCenter(combined, activeReg),
-            radiusKm,
-            businesses: combined,
-            total: combined.length,
-            reviewedCount: 0,
-            leftCount: combined.length
-          });
         }
       } catch {
         consecutiveErrors += 1;
