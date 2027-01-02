@@ -43,7 +43,7 @@ interface BulkEmailLaunchModalProps {
   sendMode?: 'initial' | 'followup';
   onConfirmSend: (
     targets: BusinessItem[],
-    options: { delayMs: number; mode: 'batch' | 'selected'; provider: EmailProviderChoice; allowMissingPreview: boolean; autoGenerateLinks?: boolean }
+    options: { delayMs: number; mode: 'batch' | 'selected'; provider: EmailProviderChoice; allowMissingPreview: boolean; strictVerified?: boolean; autoGenerateLinks?: boolean }
   ) => void;
   onGenerateMissingLinks?: (missing: BusinessItem[]) => Promise<void> | void;
   isGeneratingLinks?: boolean;
@@ -79,6 +79,7 @@ function classifyLeadEmail(
     hasFlag(lead.tags, 'email_bounced') ||
     hasFlag(lead.tags, 'do_not_contact') ||
     hasFlag(lead.tags, 'not_interested') ||
+    hasFlag(lead.tags, 'off_niche') ||
     ['replied', 'negotiating', 'won', 'closed', 'lost', 'archived'].includes(st)
   ) {
     return 'bounced_or_dnc';
@@ -148,6 +149,7 @@ export function BulkEmailLaunchModal({
   const [overrideQuota, setOverrideQuota] = useState(false);
   const [allowMissingPreview, setAllowMissingPreview] = useState(false);
   const [onlyWithPreview, setOnlyWithPreview] = useState(false);
+  const [strictVerified, setStrictVerified] = useState(false);
 
   const hasSelection = selectedLeads.length > 0;
 
@@ -287,6 +289,7 @@ export function BulkEmailLaunchModal({
       mode,
       provider: selectedProvider,
       allowMissingPreview,
+      strictVerified,
       autoGenerateLinks: willAutoGenerate
     });
     onClose();
@@ -677,6 +680,16 @@ export function BulkEmailLaunchModal({
                 </div>
               );
             })()}
+
+            <label className="flex items-center gap-2 text-[11px] font-medium text-[var(--q-ink)] cursor-pointer select-none pt-1">
+              <input
+                type="checkbox"
+                checked={strictVerified}
+                onChange={(e) => setStrictVerified(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-[var(--q-ink)] cursor-pointer"
+              />
+              <span>Verified emails only (skip risky / catch-all before sending)</span>
+            </label>
 
             {sendMode === 'followup' && targets.length > 0 && (() => {
               let opened = 0;

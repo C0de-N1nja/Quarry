@@ -108,6 +108,17 @@ export function QuarryShell() {
   const [inspectedLeadId, setInspectedLeadId] = useState<string | number | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [showReconnectBanner, setShowReconnectBanner] = useState(false);
+
+  // Only show disconnect banner if SSE stays down >2.5s so normal page loads never flicker
+  useEffect(() => {
+    if (realtimeConnected) {
+      setShowReconnectBanner(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowReconnectBanner(true), 2500);
+    return () => clearTimeout(timer);
+  }, [realtimeConnected]);
   const [todaySentCount, setTodaySentCount] = useState(0);
   const [companionVersion, setCompanionVersion] = useState<string | null>(null);
   const [campaignMenuOpen, setCampaignMenuOpen] = useState(false);
@@ -847,6 +858,18 @@ export function QuarryShell() {
             </Button>
           </div>
         </header>
+
+        {showReconnectBanner && (
+          <div className="shrink-0 px-6 py-2 flex items-center justify-between gap-3 text-xs border-b bg-[var(--q-warn-soft)] border-[var(--q-warn-border)] text-[var(--q-ink)]">
+            <span className="inline-flex items-center gap-2 font-medium">
+              <span className="w-2 h-2 rounded-full bg-[var(--q-warn)] animate-pulse shrink-0" />
+              Quarry server disconnected (port 5000). Reconnecting...
+            </span>
+            <Button variant="outline" size="xs" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          </div>
+        )}
 
         {/* ACTIVE SCREEN BODY */}
         <main className="flex-1 overflow-y-auto px-6 py-5">

@@ -329,7 +329,7 @@ router.post('/sync-bounces', async (req, res) => {
 // POST /api/templates/send-bulk-email - Automatically send personalized emails via Nodemailer SMTP
 router.post('/send-bulk-email', async (req, res) => {
   try {
-    const { leads, subject, body, delayMs, dryRun, skipAlreadyEmailed, verifyBeforeSend, allowMissingPreview, provider, followUpDays, mode, overrideCooldown, allowRepliedReply } = req.body || {};
+    const { leads, subject, body, delayMs, dryRun, skipAlreadyEmailed, verifyBeforeSend, strictVerified, allowMissingPreview, provider, followUpDays, mode, overrideCooldown, allowRepliedReply } = req.body || {};
     if (!Array.isArray(leads) || leads.length === 0) {
       return res.status(400).json({ success: false, error: 'leads array is required' });
     }
@@ -340,6 +340,7 @@ router.post('/send-bulk-email', async (req, res) => {
       dryRun,
       skipAlreadyEmailed,
       verifyBeforeSend,
+      strictVerified,
       allowMissingPreview,
       provider,
       followUpDays,

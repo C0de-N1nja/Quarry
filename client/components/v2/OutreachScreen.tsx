@@ -117,7 +117,8 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
     snoozeFollowUp,
     clearLeadFollowUp,
     osintLead,
-    fetchQuarryLeads
+    fetchQuarryLeads,
+    realtimeConnected
   } = useQuarry();
   const autoAuditedIdsRef = useRef<Set<string>>(new Set());
 
@@ -621,11 +622,13 @@ export function OutreachScreen({ onInspect, onEditTemplates, mode = 'outreach', 
     fetch('/api/templates/email-status')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        setSmtpReady(Boolean(d?.configured));
-        if (d?.senderName) setSenderName(String(d.senderName));
+        if (d) {
+          setSmtpReady(Boolean(d.configured));
+          if (d.senderName) setSenderName(String(d.senderName));
+        }
       })
       .catch(() => {});
-  }, []);
+  }, [realtimeConnected]);
 
   // Render messages for queue leads whenever channel or queue changes
   useEffect(() => {
@@ -960,6 +963,7 @@ const buildProblemSummary = (lead: any) => {
     || (!hasUnsentInQueue && hasDueInQueue);
 
   const isEligibleForChannelSelect = (b: any, ch: ChannelId = channel) => {
+    if (hasFlag(b.tags, 'off_niche')) return false;
     if (ch === 'email' && getEmailDefectReason(b.email)) return false;
     return isFollowUpStepActive
       ? isChannelReady(b, ch) && isFollowUpDue(b) && getTouchCount(b) < 4
@@ -1085,7 +1089,7 @@ const buildProblemSummary = (lead: any) => {
 
   const handleConfirmBulkEmail = async (
     targets: BusinessItem[],
-    options: { delayMs: number; mode: 'batch' | 'selected'; provider: string; allowMissingPreview: boolean; autoGenerateLinks?: boolean }
+    options: { delayMs: number; mode: 'batch' | 'selected'; provider: string; allowMissingPreview: boolean; strictVerified?: boolean; autoGenerateLinks?: boolean }
   ) => {
     if (targets.length === 0 || bulkEmailState?.active) return;
     setIsSendingBulk(true);
@@ -1127,6 +1131,7 @@ const buildProblemSummary = (lead: any) => {
       const res = await bulkSendEmails(finalTargets, {
         dryRun: !smtpReady,
         skipAlreadyEmailed: !isFollowUpStepActive,
+        strictVerified: Boolean(options.strictVerified),
         allowMissingPreview: options.allowMissingPreview,
         delayMs: options.delayMs,
         provider: options.provider,

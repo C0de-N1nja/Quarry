@@ -239,7 +239,7 @@ interface QuarryContextType {
   cancelSiteAudit: () => void;
   bulkSendEmails: (
     businesses: BusinessItem[],
-    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
+    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
   ) => Promise<{
     total: number;
     sentCount: number;
@@ -1912,7 +1912,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
   const bulkSendEmails = useCallback(async (
     businesses: BusinessItem[],
-    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
+    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
   ) => {
     const sendMode = options?.mode === 'followup' ? 'followup' : 'initial';
     const skipAlready = sendMode === 'followup' ? false : options?.skipAlreadyEmailed !== false;
@@ -1971,6 +1971,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             leads: chunk,
             dryRun: Boolean(options?.dryRun),
             skipAlreadyEmailed: skipAlready,
+            strictVerified: Boolean(options?.strictVerified),
             allowMissingPreview: Boolean(options?.allowMissingPreview),
             delayMs: options?.delayMs ?? 1200,
             provider: options?.provider || 'auto',

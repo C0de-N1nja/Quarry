@@ -571,6 +571,7 @@ class BulkEmailService {
     const sendMode = options.mode === 'followup' ? 'followup' : 'initial';
     const skipAlreadyEmailed = options.skipAlreadyEmailed !== false;
     const verifyBeforeSend = options.verifyBeforeSend !== false;
+    const strictVerified = Boolean(options.strictVerified);
     const allowMissingPreview = Boolean(options.allowMissingPreview);
     const overrideCooldown = Boolean(options.overrideCooldown);
     const allowRepliedReply = Boolean(options.allowRepliedReply);
@@ -598,14 +599,16 @@ class BulkEmailService {
       if (dbLead) {
         const existingTags = String(dbLead.tags || '').split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
         const leadStatus = String(dbLead.status || '').toLowerCase();
-        if (dbLead.opted_out || existingTags.includes('email_bounced') || existingTags.includes('do_not_contact') || existingTags.includes('not_interested')) {
+        if (dbLead.opted_out || existingTags.includes('email_bounced') || existingTags.includes('do_not_contact') || existingTags.includes('not_interested') || existingTags.includes('off_niche')) {
           skippedCount++;
           results.push({
             leadId: lead.id,
             businessName: lead.business_name,
             email: sanitizeEmail(lead.email) || null,
             status: 'skipped',
-            reason: existingTags.includes('email_bounced') ? 'Email previously bounced' : 'Lead opted out / DNC'
+            reason: existingTags.includes('email_bounced')
+              ? 'Email previously bounced'
+              : (existingTags.includes('off_niche') ? 'Lead tagged off-niche' : 'Lead opted out / DNC')
           });
           continue;
         }
@@ -836,6 +839,23 @@ class BulkEmailService {
               email,
               status: 'skipped',
               reason
+            });
+            continue;
+          }
+
+          if (
+            strictVerified &&
+            check &&
+            check.ok &&
+            (check.reachability === 'risky' || check.reachability === 'unknown' || check.is_catch_all === true)
+          ) {
+            skippedCount++;
+            results.push({
+              leadId: lead.id,
+              businessName: lead.business_name,
+              email,
+              status: 'skipped',
+              reason: 'Skipped risky/unverified email (Verified Only mode)'
             });
             continue;
           }

@@ -840,6 +840,35 @@ function isLocationContradiction(place, searchLoc) {
 
 const EXCLUDED_CATEGORY_REGEX = /airline|supplier|wholesale|manufactur|distribut|store|school|college|association/i;
 
+const NICHE_SYNONYMS = {
+  tree: ['tree', 'arborist', 'stump', 'landscap', 'lawn', 'forestry', 'hedge', 'trimming'],
+  dentist: ['dent', 'orthodont', 'endodont', 'periodont', 'prosthodont', 'oral', 'smile', 'cosmetic dentistry'],
+  dental: ['dent', 'orthodont', 'endodont', 'periodont', 'prosthodont', 'oral', 'smile'],
+  roof: ['roof', 'gutter', 'siding'],
+  plumb: ['plumb', 'drain', 'sewer', 'water heater'],
+  hvac: ['hvac', 'air conditioning', 'heating', 'cooling', 'furnace'],
+  clean: ['clean', 'janitor', 'maid', 'housekeep', 'pressure wash'],
+  electric: ['electric', 'wiring', 'lighting'],
+  landscap: ['landscap', 'lawn', 'garden', 'yard', 'tree', 'turf', 'irrigation']
+};
+
+const UNRELATED_PRIMARY_FAMILIES = /\b(restaurant|cuisine|cafe|coffee|bakery|bistro|pizzeria|bar\b|pub\b|hotel|motel|resort|staffing|employment agency|recruiting|pest control|exterminator|roofing|roofer|plumbing|plumber|hvac|auto repair|car wash|car service|real estate|realtor|surveying|surveyor|junk removal|window cleaning|handyman|moving company|shipping|courier|postal|dentist|dental|clinic|hospital|salon|barber|spa\b|gym\b|fitness|accounting|lawyer|attorney|insurance)\b/i;
+
+function isOffNichePlace(googleCategory, searchKeyword) {
+  const cat = String(googleCategory || '').trim().toLowerCase();
+  const kw = String(searchKeyword || '').trim().toLowerCase();
+  if (!cat || !kw) return false;
+
+  const kwTokens = kw.split(/[^a-z0-9]+/).filter(t => t.length >= 3);
+  if (kwTokens.some(t => cat.includes(t) || t.includes(cat))) return false;
+
+  for (const [key, syns] of Object.entries(NICHE_SYNONYMS)) {
+    if (kw.includes(key) && syns.some(s => cat.includes(s))) return false;
+  }
+
+  return UNRELATED_PRIMARY_FAMILIES.test(cat) && !UNRELATED_PRIMARY_FAMILIES.test(kw);
+}
+
 function extractLatLng(place) {
   let lat = null;
   let lng = null;
@@ -1624,7 +1653,8 @@ class MapsScraperService {
           sequence_step: 1,
           has_no_website: isSocialOrNone ? 1 : 0,
           website_status: isSocialOrNone ? (!rawWeb ? 'no_website' : 'social_only') : 'active',
-          showcase_niche: isSocialOrNone ? (keyword || 'general') : null
+          showcase_niche: isSocialOrNone ? (keyword || 'general') : null,
+          tags: isOffNichePlace(realCategory, keyword) ? 'off_niche' : null
         };
       };
 
@@ -2393,6 +2423,10 @@ class MapsScraperService {
   isExcludedCategory(place) {
     const primaryCategory = (place && (place.category || (Array.isArray(place.categories) && place.categories[0]))) || '';
     return EXCLUDED_CATEGORY_REGEX.test(primaryCategory);
+  }
+
+  isOffNichePlace(googleCategory, searchKeyword) {
+    return isOffNichePlace(googleCategory, searchKeyword);
   }
 }
 

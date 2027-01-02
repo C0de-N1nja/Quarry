@@ -5,7 +5,8 @@ export type DispositionId =
   | 'dm_closed'
   | 'try_later'
   | 'not_interested'
-  | 'do_not_contact';
+  | 'do_not_contact'
+  | 'off_niche';
 
 export interface DispositionOption {
   id: DispositionId;
@@ -64,6 +65,14 @@ export const DISPOSITIONS: DispositionOption[] = [
     label: 'Do Not Contact',
     shortLabel: 'DNC',
     tone: 'danger',
+    isTerminal: true,
+    affectsChannel: 'all',
+  },
+  {
+    id: 'off_niche',
+    label: 'Off-Niche',
+    shortLabel: 'Off-Niche',
+    tone: 'muted',
     isTerminal: true,
     affectsChannel: 'all',
   },

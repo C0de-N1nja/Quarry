@@ -147,6 +147,18 @@ if (require.main === module) {
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
   process.once('SIGINT', () => shutdown('SIGINT'));
+
+  // Prevent transient async/socket errors from silently killing port 5000 under node --watch
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Quarry Server] Unhandled rejection:', reason?.stack || reason?.message || reason);
+  });
+  process.on('uncaughtException', (err) => {
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(`[Quarry Server] Fatal bind error (${err.code}):`, err.message);
+      process.exit(1);
+    }
+    console.error('[Quarry Server] Uncaught exception (kept alive):', err?.stack || err?.message || err);
+  });
 }
 
 module.exports = app;
