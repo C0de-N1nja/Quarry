@@ -3,6 +3,7 @@ const { simpleParser } = require('mailparser');
 const db = require('../db/database');
 const Lead = require('../models/Lead');
 const eventBus = require('./event-bus');
+const notificationService = require('./notification-service');
 
 let EmailReplyParser = null;
 try {
@@ -79,6 +80,10 @@ function isAutoReplyOrBounce(parsed) {
   }
   const subj = String(parsed?.subject || '');
   if (/^(automatic reply|auto-?reply|out of office|undeliverable|delivery status notification|returned mail|failure notice)/i.test(subj.trim())) {
+    return true;
+  }
+  const bodyHead = String(parsed?.text || '').slice(0, 400);
+  if (/(thank you for contacting|we have received your|this is an automated|do not reply to this|auto-generated|non-treatment-related enquiries)/i.test(bodyHead)) {
     return true;
   }
   return false;
@@ -191,7 +196,16 @@ async function syncInboxReplies({ daysBack = 14, maxMessages = 60 } = {}) {
         const updated = Lead.findById(leadRow.id);
         if (updated) {
           eventBus.broadcast('lead:updated', { lead: updated });
+          eventBus.broadcast('lead:replied', { lead: updated, channel: 'email', source: 'imap_sync' });
         }
+        try {
+          const preview = bodyText.replace(/\s+/g, ' ').slice(0, 120);
+          notificationService.sendNotification(
+            'New Email Reply!',
+            `${leadRow.business_name} replied: ${preview}`,
+            { urgency: 'critical', expireTime: 10000 }
+          );
+        } catch (_) {}
         stats.matched++;
       }
     } finally {
@@ -207,10 +221,34 @@ async function syncInboxReplies({ daysBack = 14, maxMessages = 60 } = {}) {
   }
 }
 
+let autoReplyTimer = null;
+
+function startAutoReplySync(intervalMs = 5 * 60 * 1000) {
+  if (autoReplyTimer) return;
+  const tick = async () => {
+    const cfg = getImapConfig({ includeSecret: false });
+    if (!cfg.configured || !cfg.enabled) return;
+    try {
+      const res = await syncInboxReplies({ daysBack: 7, maxMessages: 40 });
+      if (res?.ok && res.matched > 0) {
+        console.log(`[IMAP Sync] Matched ${res.matched} new human repl${res.matched === 1 ? 'y' : 'ies'} (skipped ${res.skippedAuto} auto, ${res.skippedDup} dup)`);
+      }
+    } catch (err) {
+      console.warn(`[IMAP Sync] Auto-poll error: ${err?.message || err}`);
+    }
+  };
+  const initTimer = setTimeout(() => { void tick(); }, 15000);
+  if (initTimer.unref) initTimer.unref();
+  autoReplyTimer = setInterval(() => { void tick(); }, intervalMs);
+  if (autoReplyTimer.unref) autoReplyTimer.unref();
+  console.log(`[IMAP Sync] Auto-reply polling armed (every ${Math.round(intervalMs / 60000)}m)`);
+}
+
 module.exports = {
   getImapConfig,
   saveImapConfig,
   syncInboxReplies,
+  startAutoReplySync,
   isAutoReplyOrBounce,
   stripQuotedReply
 };

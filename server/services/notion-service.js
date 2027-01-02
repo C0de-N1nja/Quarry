@@ -1,6 +1,9 @@
 const db = require('../db/database');
 const previewLinkService = require('./preview-link-service');
 const templateRegistry = require('./template-registry-service');
+const eventBus = require('./event-bus');
+const notificationService = require('./notification-service');
+const Lead = require('../models/Lead');
 
 const NOTION_API_BASE = 'https://api.notion.com/v1';
 const NOTION_VERSION = '2022-06-28';
@@ -927,7 +930,7 @@ class NotionService {
 
     const updates = [];
     let burstSkippedCount = 0;
-    const findLeadStmt = db.prepare('SELECT id, reviews_count, preview_opens FROM leads WHERE notion_page_id = ? OR business_id = ? LIMIT 1');
+    const findLeadStmt = db.prepare('SELECT id, business_name, reviews_count, preview_opens FROM leads WHERE notion_page_id = ? OR business_id = ? LIMIT 1');
     const updateStmt = db.prepare(`
       UPDATE leads
       SET preview_opens = ?, last_opened_at = COALESCE(?, last_opened_at)
@@ -980,6 +983,19 @@ class NotionService {
       // Ignore legacy rows where Preview Opens had a stray number but Last Opened is empty.
       if (opens > 0 && (!lastOpenedCol || lastOpenedAt)) {
         const info = updateStmt.run(opens, lastOpenedAt, page.id, bid || '');
+        if (info.changes > 0 && opens > prevOpens && opens >= 2 && localLead?.id) {
+          try {
+            const fresh = Lead.findById(localLead.id);
+            if (fresh) {
+              eventBus.broadcast('lead:updated', { lead: fresh, action: 'preview_opened', source: 'notion_sync' });
+            }
+            notificationService.sendNotification(
+              'Hot Lead Opened Preview!',
+              `${localLead.business_name} opened their sample site ${opens}x. Call or WhatsApp now!`,
+              { urgency: 'critical', expireTime: 10000 }
+            );
+          } catch (_) {}
+        }
         updates.push({
           notionPageId: page.id,
           businessId: bid,
@@ -999,6 +1015,30 @@ class NotionService {
       hotCount,
       updates
     };
+  }
+
+  startAutoOpenSync(intervalMs = 10 * 60 * 1000) {
+    if (this._autoOpenTimer) return;
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || !this.resolveToken()) return;
+      inFlight = true;
+      try {
+        const res = await this.syncPreviewOpens();
+        if (res?.synced && res.hotCount > 0) {
+          console.log(`[Hot Leads] Preview open sync found ${res.updatedCount} updated (${res.hotCount} hot >=2 opens)`);
+        }
+      } catch (err) {
+        console.warn(`[Hot Leads] Auto-open sync error: ${err?.message || err}`);
+      } finally {
+        inFlight = false;
+      }
+    };
+    const initTimer = setTimeout(() => { void tick(); }, 30000);
+    if (initTimer.unref) initTimer.unref();
+    this._autoOpenTimer = setInterval(() => { void tick(); }, intervalMs);
+    if (this._autoOpenTimer.unref) this._autoOpenTimer.unref();
+    console.log(`[Hot Leads] Preview open polling armed (every ${Math.round(intervalMs / 60000)}m)`);
   }
 }
 

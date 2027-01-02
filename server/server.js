@@ -112,6 +112,12 @@ if (require.main === module) {
     const bulkEmailService = require('./services/bulk-email-service');
     bulkEmailService.startAutoBounceSync();
     try {
+      require('./services/imap-reply-sync').startAutoReplySync();
+    } catch (_) {}
+    try {
+      require('./services/notion-service').startAutoOpenSync();
+    } catch (_) {}
+    try {
       require('./services/autopilot-service').start();
     } catch (_) {}
     // Recover any background jobs left in 'running' state by a prior crash/restart

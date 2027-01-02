@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { useQuarry } from '@/context/QuarryContext';
 import { BusinessItem } from '@/types/quarry';
 import { getFollowUpInfo, isActiveDealStatus, normalizeLeadStatus } from '@/constants/crmStatus';
@@ -19,7 +20,10 @@ import {
   Flame,
   HelpCircle,
   Mail,
+  MessageCircle,
   MessageSquareReply,
+  Phone,
+  RefreshCw,
   Search,
   Send,
   Sparkles,
@@ -83,6 +87,25 @@ export function TodayScreen({
   const [readiness, setReadiness] = useState<{ smtp: boolean; senderName: boolean; notion: boolean; templates: boolean } | null>(null);
   const [resendSnap, setResendSnap] = useState<ResendSnapshot | null>(null);
   const [hoveredDayIdx, setHoveredDayIdx] = useState<number | null>(null);
+  const [syncingNow, setSyncingNow] = useState(false);
+
+  const handleSyncNow = async () => {
+    if (syncingNow) return;
+    setSyncingNow(true);
+    try {
+      const [imapRes, openRes] = await Promise.allSettled([
+        fetch('/api/settings/imap/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }).then(r => r.json()),
+        fetch('/api/notion/sync-opens', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }).then(r => r.json())
+      ]);
+      const matched = imapRes.status === 'fulfilled' && imapRes.value?.ok ? Number(imapRes.value.matched || 0) : 0;
+      const opensUpdated = openRes.status === 'fulfilled' && openRes.value?.synced ? Number(openRes.value.updatedCount || 0) : 0;
+      toast.success(`Synced: ${matched} new repl${matched === 1 ? 'y' : 'ies'}, ${opensUpdated} preview open${opensUpdated === 1 ? '' : 's'} updated.`);
+    } catch {
+      toast.error('Could not complete sync right now.');
+    } finally {
+      setSyncingNow(false);
+    }
+  };
 
   useEffect(() => {
     setShowWelcomeStrip(!hasSeenTour());
@@ -156,7 +179,7 @@ export function TodayScreen({
     () =>
       scopedLeads.filter((l) => {
         if (l.contacted_at || normalizeLeadStatus(l.status) !== 'new') return false;
-        if (hasFlag(l.tags, 'do_not_contact') || hasFlag(l.tags, 'not_interested')) return false;
+        if (hasFlag(l.tags, 'do_not_contact') || hasFlag(l.tags, 'not_interested') || hasFlag(l.tags, 'off_niche')) return false;
         const hasValidEmail = Boolean(l.email) && !hasFlag(l.tags, 'email_bounced');
         const hasValidPhone = Boolean(l.phone) && !hasFlag(l.tags, 'not_on_whatsapp') && !hasFlag(l.tags, 'wrong_number');
         return hasValidEmail || hasValidPhone;
@@ -341,6 +364,35 @@ export function TodayScreen({
               <Button variant="secondary" size="xs" onClick={onOpenTemplates || onOpenSettings}>Add Preview URL</Button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Today's Run Command Strip */}
+      {leads.length > 0 && (
+        <div className="rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[var(--q-surface)] border border-[var(--q-border)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-[var(--q-ink)]">Today&apos;s Run:</span>
+            <Button variant="outline" size="xs" onClick={() => onOpenOutreachWithFilter('replied')}>
+              <MessageSquareReply className="w-3 h-3 text-[var(--q-ok)]" />
+              <span className="tabular-nums">{repliedLeads.length} replies</span>
+            </Button>
+            <Button variant="outline" size="xs" onClick={() => onOpenOutreachWithFilter('due')}>
+              <CalendarClock className="w-3 h-3 text-[var(--q-warn)]" />
+              <span className="tabular-nums">{dueFollowUps.length} due</span>
+            </Button>
+            <Button variant="outline" size="xs" onClick={() => onOpenOutreachWithFilter('ready')}>
+              <Send className="w-3 h-3 text-[var(--q-accent)]" />
+              <span className="tabular-nums">{unsentReadyLeads.length} ready</span>
+            </Button>
+            <Button variant="outline" size="xs" onClick={() => onOpenResultsTab('activity')}>
+              <Mail className="w-3 h-3 text-[var(--q-muted)]" />
+              <span className="tabular-nums">{emailRemaining}/{dailyQuota} quota</span>
+            </Button>
+          </div>
+          <Button variant="secondary" size="xs" onClick={handleSyncNow} disabled={syncingNow}>
+            <RefreshCw className={cn('w-3 h-3', syncingNow && 'animate-spin')} />
+            <span>{syncingNow ? 'Syncing...' : 'Sync Now'}</span>
+          </Button>
         </div>
       )}
 
@@ -591,11 +643,11 @@ export function TodayScreen({
               <div className="divide-y divide-[var(--q-border)]">
                 {hotOpens.map((lead) => {
                   const opens = Number(lead.preview_opens) || 0;
-                  const isHot = opens >= 10;
+                  const isHot = opens >= 2;
+                  const digits = String(lead.phone || '').replace(/\D/g, '');
                   return (
-                    <button
+                    <div
                       key={lead.id}
-                      type="button"
                       onClick={() => onInspectLead(lead)}
                       className="w-full text-left py-2.5 flex items-center justify-between gap-3 hover:bg-[var(--q-hover)]/60 -mx-2 px-2 rounded-lg transition-colors cursor-pointer"
                     >
@@ -612,14 +664,38 @@ export function TodayScreen({
                           </div>
                         </div>
                       </div>
-                      <Badge
-                        variant={isHot ? 'warning' : 'success'}
-                        className="text-[10.5px] px-2 py-0.5 shrink-0 inline-flex items-center gap-1.5 tabular-nums font-semibold"
-                      >
-                        <span className={cn('w-1.5 h-1.5 rounded-full', isHot ? 'bg-[var(--q-warn)]' : 'bg-[var(--q-ok)]')} />
-                        <span>{opens}x opens</span>
-                      </Badge>
-                    </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {digits.length >= 7 && (
+                          <>
+                            <a
+                              href={`https://wa.me/${digits}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              title="Open WhatsApp"
+                              className="w-7 h-7 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] hover:bg-[var(--q-surface)] flex items-center justify-center text-[var(--q-ok)]"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                            <a
+                              href={`tel:${lead.phone}`}
+                              onClick={(e) => e.stopPropagation()}
+                              title="Call lead"
+                              className="w-7 h-7 rounded-md border border-[var(--q-border)] bg-[var(--q-card)] hover:bg-[var(--q-surface)] flex items-center justify-center text-[var(--q-ink)]"
+                            >
+                              <Phone className="w-3.5 h-3.5" />
+                            </a>
+                          </>
+                        )}
+                        <Badge
+                          variant={isHot ? 'warning' : 'success'}
+                          className="text-[10.5px] px-2 py-0.5 shrink-0 inline-flex items-center gap-1.5 tabular-nums font-semibold"
+                        >
+                          <span className={cn('w-1.5 h-1.5 rounded-full', isHot ? 'bg-[var(--q-warn)]' : 'bg-[var(--q-ok)]')} />
+                          <span>{opens}x opens</span>
+                        </Badge>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
