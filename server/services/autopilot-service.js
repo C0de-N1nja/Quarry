@@ -7,6 +7,11 @@ const Lead = require('../models/Lead');
 const bulkEmailService = require('./bulk-email-service');
 const websiteAuditService = require('./website-audit-service');
 const osintService = require('./osint-service');
+const { fastProbeWebsite } = require('./osint-fast-http');
+const templateRegistry = require('./template-registry-service');
+const previewLinkService = require('./preview-link-service');
+const notionService = require('./notion-service');
+const imapReplySync = require('./imap-reply-sync');
 const telemetryService = require('./telemetry-service');
 const osintTelemetryService = require('./osint-telemetry-service');
 
@@ -15,8 +20,12 @@ const TICK_MS = 15 * 60 * 1000; // Every 15 minutes
 const DEFAULTS = {
   enabled: false,
   autoFollowUps: true,
+  autoNewOutreach: false,
   autoEnrich: true,
-  dailyFollowUpCap: 150,
+  autoGenerateLinks: true,
+  strictVerified: true,
+  dailyFollowUpCap: 100,
+  dailyNewCap: 50,
   enrichBatchSize: 20,
   digestEnabled: true,
   digestHour: 9,
@@ -29,6 +38,31 @@ const DEFAULTS = {
 function parseBool(v, fallback) {
   if (v === undefined || v === null || v === '') return fallback;
   return String(v) === '1' || String(v).toLowerCase() === 'true';
+}
+
+function readJsonSetting(key, fallback) {
+  try {
+    const raw = Setting.get(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function withTimeout(promise, ms, label = 'operation') {
+  let timer = null;
+  const p = Promise.resolve(promise);
+  p.catch(() => {});
+  return Promise.race([
+    p,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms);
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
 }
 
 function getLocalHourForTimezone(tz) {
@@ -51,6 +85,15 @@ function isWithinBusinessHours(tz, startHour = 9, endHour = 17) {
   return hour >= startHour && hour <= endHour;
 }
 
+function isSuppressedTagString(rawTags) {
+  const tags = String(rawTags || '').toLowerCase().split(',').map(t => t.trim()).filter(Boolean);
+  return tags.some(t => t === 'off_niche' || t === 'email_bounced' || t === 'do_not_contact' || t === 'not_interested');
+}
+
+function computeRemainingDailyCap(cap, sentToday) {
+  return Math.max(0, Math.max(0, Number(cap) || 0) - Math.max(0, Number(sentToday) || 0));
+}
+
 class AutopilotService {
   constructor() {
     this.timer = null;
@@ -62,8 +105,12 @@ class AutopilotService {
     return {
       enabled: parseBool(Setting.get('autopilot_enabled'), DEFAULTS.enabled),
       autoFollowUps: parseBool(Setting.get('autopilot_followups'), DEFAULTS.autoFollowUps),
+      autoNewOutreach: parseBool(Setting.get('autopilot_new_outreach'), DEFAULTS.autoNewOutreach),
       autoEnrich: parseBool(Setting.get('autopilot_enrich'), DEFAULTS.autoEnrich),
-      dailyFollowUpCap: Math.max(1, Math.min(1000, parseInt(Setting.get('autopilot_daily_cap') || DEFAULTS.dailyFollowUpCap, 10) || DEFAULTS.dailyFollowUpCap)),
+      autoGenerateLinks: parseBool(Setting.get('autopilot_auto_links'), DEFAULTS.autoGenerateLinks),
+      strictVerified: parseBool(Setting.get('autopilot_strict_verified'), DEFAULTS.strictVerified),
+      dailyFollowUpCap: Math.max(0, Math.min(1000, parseInt(Setting.get('autopilot_daily_cap') ?? DEFAULTS.dailyFollowUpCap, 10) || DEFAULTS.dailyFollowUpCap)),
+      dailyNewCap: Math.max(0, Math.min(1000, parseInt(Setting.get('autopilot_daily_new_cap') ?? DEFAULTS.dailyNewCap, 10) || DEFAULTS.dailyNewCap)),
       enrichBatchSize: Math.max(1, Math.min(100, parseInt(Setting.get('autopilot_enrich_batch') || DEFAULTS.enrichBatchSize, 10) || DEFAULTS.enrichBatchSize)),
       digestEnabled: parseBool(Setting.get('autopilot_digest_enabled'), DEFAULTS.digestEnabled),
       digestHour: Math.max(0, Math.min(23, parseInt(Setting.get('autopilot_digest_hour') ?? DEFAULTS.digestHour, 10) || DEFAULTS.digestHour)),
@@ -78,8 +125,12 @@ class AutopilotService {
     const map = {
       enabled: 'autopilot_enabled',
       autoFollowUps: 'autopilot_followups',
+      autoNewOutreach: 'autopilot_new_outreach',
       autoEnrich: 'autopilot_enrich',
+      autoGenerateLinks: 'autopilot_auto_links',
+      strictVerified: 'autopilot_strict_verified',
       dailyFollowUpCap: 'autopilot_daily_cap',
+      dailyNewCap: 'autopilot_daily_new_cap',
       enrichBatchSize: 'autopilot_enrich_batch',
       digestEnabled: 'autopilot_digest_enabled',
       digestHour: 'autopilot_digest_hour',
@@ -93,7 +144,61 @@ class AutopilotService {
       const val = typeof patch[k] === 'boolean' ? (patch[k] ? '1' : '0') : String(patch[k] ?? '').trim();
       Setting.set(dbKey, val);
     }
+    if (Array.isArray(patch.queue)) {
+      this.saveQueue(patch.queue);
+    }
     return this.getConfig();
+  }
+
+  getQueue() {
+    const list = readJsonSetting('autopilot_queue', []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  saveQueue(items = []) {
+    const clean = (Array.isArray(items) ? items : [])
+      .map((it, idx) => ({
+        id: String(it.id || `ap_${Date.now()}_${idx}`),
+        country: String(it.country || '').trim(),
+        city: String(it.city || '').trim(),
+        niche: String(it.niche || '').trim(),
+        status: ['queued', 'scraping', 'finding_emails', 'auditing', 'sending', 'done', 'paused', 'error'].includes(it.status) ? it.status : 'queued',
+        campaignId: it.campaignId ? Number(it.campaignId) : null,
+        scrapedCount: Number(it.scrapedCount) || 0,
+        emailsFound: Number(it.emailsFound) || 0,
+        auditedCount: Number(it.auditedCount) || 0,
+        sentCount: Number(it.sentCount) || 0,
+        lastError: it.lastError ? String(it.lastError) : null,
+        updatedAt: it.updatedAt || new Date().toISOString()
+      }))
+      .filter(it => it.city && it.niche);
+    Setting.set('autopilot_queue', JSON.stringify(clean));
+    return clean;
+  }
+
+  getRunHistory() {
+    const list = readJsonSetting('autopilot_run_history', []);
+    return Array.isArray(list) ? list.slice(0, 10) : [];
+  }
+
+  pushRunHistory(summary) {
+    const prev = this.getRunHistory();
+    const next = [summary, ...prev].slice(0, 10);
+    Setting.set('autopilot_run_history', JSON.stringify(next));
+    return next;
+  }
+
+  getSentTodayCounts() {
+    const today = new Date().toISOString().slice(0, 10);
+    const followUpsSentToday = db.prepare(`
+      SELECT COUNT(*) as c FROM outbox
+      WHERE status = 'sent' AND template_angle LIKE 'followup_%' AND date(sent_at) = ?
+    `).get(today)?.c || 0;
+    const newSentToday = db.prepare(`
+      SELECT COUNT(*) as c FROM outbox
+      WHERE status = 'sent' AND template_angle LIKE 'initial_%' AND date(sent_at) = ?
+    `).get(today)?.c || 0;
+    return { followUpsSentToday, newSentToday };
   }
 
   getStatus() {
@@ -104,6 +209,9 @@ class AutopilotService {
     }
     return {
       config: this.getConfig(),
+      queue: this.getQueue(),
+      runHistory: this.getRunHistory(),
+      sentToday: this.getSentTodayCounts(),
       running: this.running,
       lastRun: persistedLast
     };
@@ -128,6 +236,10 @@ class AutopilotService {
       JOIN contacts c ON c.lead_id = l.id
       WHERE c.email IS NOT NULL AND TRIM(c.email) != ''
         AND COALESCE(l.opted_out, 0) = 0
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%off_niche%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%email_bounced%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%do_not_contact%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%not_interested%'
         AND l.status NOT IN ('replied', 'negotiating', 'won', 'lost', 'archived', 'do_not_contact', 'bounced')
         AND l.follow_up_at IS NOT NULL
         AND substr(l.follow_up_at, 1, 10) <= ?
@@ -136,7 +248,78 @@ class AutopilotService {
       LIMIT ?
     `).all(todayLocal, Math.max(1, limit * 3));
 
-    return rows.filter(r => isWithinBusinessHours(r.timezone, 9, 17)).slice(0, limit);
+    return rows.filter(r => !isSuppressedTagString(r.tags) && isWithinBusinessHours(r.timezone, 9, 17)).slice(0, limit);
+  }
+
+  // Picks ALL unsent leads that have a valid email (weak, healthy, OR no-website).
+  getNewEmailedLeads(limit = 50, campaignId = null) {
+    const params = [];
+    let campFilter = '';
+    if (campaignId) {
+      campFilter = 'AND l.campaign_id = ?';
+      params.push(Number(campaignId));
+    }
+    params.push(Math.max(1, limit * 3));
+
+    const rows = db.prepare(`
+      SELECT l.*, c.email AS email
+      FROM leads l
+      JOIN contacts c ON c.lead_id = l.id
+      WHERE c.email IS NOT NULL AND TRIM(c.email) != ''
+        AND COALESCE(l.opted_out, 0) = 0
+        AND l.contacted_at IS NULL
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%off_niche%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%email_bounced%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%do_not_contact%'
+        AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%not_interested%'
+        AND l.status NOT IN ('messaged', 'replied', 'negotiating', 'won', 'lost', 'archived', 'do_not_contact', 'bounced')
+        ${campFilter}
+      ORDER BY l.id DESC
+      LIMIT ?
+    `).all(...params);
+
+    return rows.filter(r => !isSuppressedTagString(r.tags) && isWithinBusinessHours(r.timezone, 9, 17)).slice(0, limit);
+  }
+
+  async ensurePreviewLinks(leads = [], { dryRun = false } = {}) {
+    let generated = 0;
+    const ready = [];
+    for (const lead of leads) {
+      if (lead.preview_url) {
+        ready.push(lead);
+        continue;
+      }
+      const matched = templateRegistry.matchTemplateForLead(lead);
+      if (!matched.matched) {
+        ready.push(lead);
+        continue;
+      }
+      if (dryRun) {
+        generated++;
+        ready.push(lead);
+        continue;
+      }
+      try {
+        const preview = previewLinkService.buildPreviewLink(lead, {
+          baseUrl: matched.liveUrl,
+          includeBusinessSlug: matched.niche !== 'default'
+        });
+        notionService.mirrorToSqlite(lead.id, {
+          businessId: preview.businessId,
+          notionPageId: lead.notion_page_id || null,
+          notionPageUrl: lead.notion_page_url || null,
+          previewUrl: preview.url
+        });
+        if (notionService.resolveToken()) {
+          notionService.pushLead(lead, { previewBaseUrl: matched.liveUrl }).catch(() => {});
+        }
+        generated++;
+        ready.push({ ...lead, preview_url: preview.url, business_id: preview.businessId });
+      } catch {
+        ready.push(lead);
+      }
+    }
+    return { generated, leads: ready };
   }
 
   async sendDigest({ force = false } = {}) {
@@ -153,7 +336,7 @@ class AutopilotService {
     const hist = Lead.getOutreachHistory({ days: 1 });
     const sentToday = hist?.summary?.todayTotal ?? 0;
     const repliedCount = db.prepare("SELECT COUNT(*) as c FROM leads WHERE status IN ('replied','negotiating')").get()?.c || 0;
-    const hotOpens = db.prepare("SELECT COUNT(*) as c FROM leads WHERE COALESCE(preview_opens,0) > 0 AND status NOT IN ('won','lost','archived')").get()?.c || 0;
+    const hotOpens = db.prepare("SELECT COUNT(*) as c FROM leads WHERE COALESCE(preview_opens,0) >= 2 AND status NOT IN ('won','lost','archived')").get()?.c || 0;
     const dueNow = this.getDueEmailFollowUps(500).length;
     const providerSnap = bulkEmailService.getProviders();
     const urlLine = cfg.mobileUrl ? `\nOpen Quarry: ${cfg.mobileUrl}` : '';
@@ -162,8 +345,8 @@ class AutopilotService {
       `Quarry Daily Summary (${todayKey})`,
       `- Sent today: ${sentToday}`,
       `- Replies waiting: ${repliedCount}`,
-      `- Hot preview opens: ${hotOpens}`,
-      `- Email follow-ups due in business hours: ${dueNow}`,
+      `- Hot preview opens (2+): ${hotOpens}`,
+      `- Email follow-ups due now: ${dueNow}`,
       `- Remaining daily email quota: ${providerSnap?.combined?.remaining ?? 0} / ${providerSnap?.combined?.limit ?? 0}`,
       urlLine
     ].filter(Boolean).join('\n');
@@ -207,17 +390,145 @@ class AutopilotService {
     return { sentVia, text };
   }
 
-  async runTick({ manual = false } = {}) {
+  // Runs the next queued city/niche through Stages 1 -> 2 -> 3 (audit emailed ONLY) -> mark ready for Stage 4 sending
+  async advanceQueue({ cfg, dryRun = false, summary }) {
+    const queue = this.getQueue();
+    const item = queue.find(q => !['done', 'paused'].includes(q.status));
+    if (!item) return null;
+
+    if (dryRun) {
+      summary.notes.push(`Next queued target: ${item.niche} in ${item.city}${item.country ? `, ${item.country}` : ''} (stage: ${item.status})`);
+      return item;
+    }
+
+    const saveItem = (patch) => {
+      Object.assign(item, patch, { updatedAt: new Date().toISOString() });
+      this.saveQueue(queue);
+    };
+
+    try {
+      const location = item.country ? `${item.city}, ${item.country}` : item.city;
+
+      // Stage 1: Scrape city on Google Maps
+      if (item.status === 'queued' || item.status === 'error') {
+        if (!this.isIdle()) {
+          summary.notes.push('Skipped queue scrape while manual scan/OSINT is active');
+          return item;
+        }
+        saveItem({ status: 'scraping', lastError: null });
+        const mapsScraperService = require('./maps-scraper-service');
+        const scrapeRes = await mapsScraperService.scrapeGoogleMaps(item.niche, location, 100000, null, item.country || null, {
+          wholeCity: true,
+          fastMode: true,
+          extractEmails: false,
+          campaignId: item.campaignId || null
+        });
+        saveItem({
+          status: 'finding_emails',
+          campaignId: scrapeRes?.campaignId || item.campaignId || null,
+          scrapedCount: Number(scrapeRes?.found) || item.scrapedCount
+        });
+      }
+
+      // Stage 2: Fast Find Emails (Phase 1) across ALL scraped leads in this campaign/city
+      if (item.status === 'finding_emails') {
+        const candidates = db.prepare(`
+          SELECT l.*
+          FROM leads l
+          LEFT JOIN contacts c ON c.lead_id = l.id
+          WHERE (c.email IS NULL OR TRIM(c.email) = '')
+            AND l.website IS NOT NULL AND TRIM(l.website) != ''
+            AND COALESCE(l.has_no_website, 0) = 0
+            AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%off_niche%'
+            ${item.campaignId ? 'AND l.campaign_id = ?' : 'AND LOWER(COALESCE(l.city, "")) LIKE ?'}
+          LIMIT ?
+        `).all(item.campaignId ? Number(item.campaignId) : `%${item.city.toLowerCase()}%`, Math.max(1, cfg.enrichBatchSize));
+
+        let foundNow = 0;
+        for (const lead of candidates) {
+          if (!this.isIdle()) break;
+          try {
+            const fastRes = await withTimeout(
+              fastProbeWebsite(lead.website, { homeTimeoutMs: 9000, pageTimeoutMs: 6000 }),
+              15000,
+              'fastProbe'
+            );
+            if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
+              await withTimeout(osintService.enrichLead(lead, () => {}, { prefetchedFastProbe: fastRes }), 25000, 'enrichLead');
+              foundNow++;
+              summary.enriched++;
+            }
+          } catch {}
+        }
+        saveItem({
+          emailsFound: item.emailsFound + foundNow,
+          status: candidates.length < cfg.enrichBatchSize ? 'auditing' : 'finding_emails'
+        });
+      }
+
+      // Stage 3: Audit websites ONLY for leads that have a valid email
+      if (item.status === 'auditing') {
+        const emailedUnaudited = db.prepare(`
+          SELECT l.*
+          FROM leads l
+          JOIN contacts c ON c.lead_id = l.id
+          WHERE c.email IS NOT NULL AND TRIM(c.email) != ''
+            AND l.website IS NOT NULL AND TRIM(l.website) != ''
+            AND COALESCE(l.has_no_website, 0) = 0
+            AND (l.audit_status IS NULL OR l.audit_status = '')
+            AND LOWER(COALESCE(l.tags, '')) NOT LIKE '%off_niche%'
+            ${item.campaignId ? 'AND l.campaign_id = ?' : 'AND LOWER(COALESCE(l.city, "")) LIKE ?'}
+          LIMIT ?
+        `).all(item.campaignId ? Number(item.campaignId) : `%${item.city.toLowerCase()}%`, Math.max(1, cfg.enrichBatchSize));
+
+        let auditedNow = 0;
+        for (const lead of emailedUnaudited) {
+          if (!this.isIdle()) break;
+          try {
+            await withTimeout(websiteAuditService.auditLeadWebsite(lead), 10000, 'auditLeadWebsite');
+            auditedNow++;
+            summary.audited++;
+          } catch {}
+        }
+        saveItem({
+          auditedCount: item.auditedCount + auditedNow,
+          status: emailedUnaudited.length < cfg.enrichBatchSize ? 'sending' : 'auditing'
+        });
+      }
+
+      // Stage 4: Check if any unsent emailed leads remain in this queue item
+      if (item.status === 'sending') {
+        const remainingUnsent = this.getNewEmailedLeads(1, item.campaignId || null);
+        if (remainingUnsent.length === 0) {
+          saveItem({ status: 'done' });
+        }
+      }
+    } catch (err) {
+      saveItem({ status: 'error', lastError: err.message });
+      summary.notes.push(`Queue error (${item.city}): ${err.message}`);
+    }
+
+    return item;
+  }
+
+  async runTick({ manual = false, dryRun = false } = {}) {
     if (this.running) return { skipped: true, reason: 'already_running' };
     const cfg = this.getConfig();
-    if (!manual && !cfg.enabled) return { skipped: true, reason: 'disabled' };
+    if (!manual && !dryRun && !cfg.enabled) return { skipped: true, reason: 'disabled' };
 
     this.running = true;
     const summary = {
       at: new Date().toISOString(),
       manual,
+      dryRun,
+      repliesSynced: 0,
+      opensUpdated: 0,
+      linksGenerated: 0,
       followUpsSent: 0,
+      newSent: 0,
       followUpsFailed: 0,
+      plannedFollowUps: 0,
+      plannedNew: 0,
       audited: 0,
       enriched: 0,
       digest: null,
@@ -225,79 +536,101 @@ class AutopilotService {
     };
 
     try {
-      // 1. Auto Email Follow-Ups (respecting lead local business hours + remaining quota + daily cap)
+      // 1. Pre-flight sync (replies + bounces + preview opens) with 20s hard guards
+      if (!dryRun) {
+        try {
+          const imapCfg = imapReplySync.getImapConfig({ includeSecret: false });
+          if (imapCfg.configured && imapCfg.enabled) {
+            const repRes = await withTimeout(imapReplySync.syncInboxReplies({ daysBack: 3, maxMessages: 30 }), 20000, 'IMAP sync');
+            if (repRes?.ok) summary.repliesSynced = repRes.matched || 0;
+          }
+        } catch (err) {
+          summary.notes.push(`IMAP sync skipped: ${err.message}`);
+        }
+        try {
+          await withTimeout(bulkEmailService.syncAllBounces(), 20000, 'Bounce sync');
+        } catch {}
+        try {
+          if (notionService.resolveToken()) {
+            const opRes = await withTimeout(notionService.syncPreviewOpens(), 20000, 'Open sync');
+            if (opRes?.synced) summary.opensUpdated = opRes.updatedCount || 0;
+          }
+        } catch {}
+      }
+
+      // 2. Advance target queue (Stage 1 scrape -> Stage 2 fast emails -> Stage 3 audit emailed ONLY)
+      const activeQueueItem = cfg.autoEnrich ? await this.advanceQueue({ cfg, dryRun, summary }) : null;
+
+      // 3. True daily cap subtraction (fixes per-tick cap bug)
+      const { followUpsSentToday, newSentToday } = this.getSentTodayCounts();
+      const providerSnap = bulkEmailService.getProviders();
+      let quotaLeft = providerSnap?.combined?.remaining ?? 0;
+
+      // 4. Auto Email Follow-Ups
       if (cfg.autoFollowUps) {
-        const providerSnap = bulkEmailService.getProviders();
-        const quotaLeft = providerSnap?.combined?.remaining ?? 0;
-        const budget = Math.min(quotaLeft, cfg.dailyFollowUpCap, manual ? 20 : 40);
+        const capLeft = computeRemainingDailyCap(cfg.dailyFollowUpCap, followUpsSentToday);
+        const budget = Math.min(quotaLeft, capLeft, manual ? 25 : 40);
         if (budget > 0) {
           const dueLeads = this.getDueEmailFollowUps(budget);
-          if (dueLeads.length > 0) {
-            const res = await bulkEmailService.sendBulk(dueLeads, {
+          summary.plannedFollowUps = dueLeads.length;
+          if (dueLeads.length > 0 && !dryRun) {
+            const withLinks = cfg.autoGenerateLinks ? await this.ensurePreviewLinks(dueLeads) : { generated: 0, leads: dueLeads };
+            summary.linksGenerated += withLinks.generated;
+            const res = await bulkEmailService.sendBulk(withLinks.leads, {
               mode: 'followup',
               provider: 'auto',
               delayMs: 2500,
-              verifyBeforeSend: true
+              verifyBeforeSend: true,
+              strictVerified: cfg.strictVerified
             });
             summary.followUpsSent = res.sentCount || 0;
-            summary.followUpsFailed = res.failedCount || 0;
-          } else {
-            summary.notes.push('No due email follow-ups currently in local 9am-5pm window');
+            summary.followUpsFailed += res.failedCount || 0;
+            quotaLeft = Math.max(0, quotaLeft - (res.sentCount || 0));
           }
         } else {
-          summary.notes.push('No remaining daily email quota');
+          summary.notes.push('Follow-up daily cap or SMTP quota reached');
         }
       }
 
-      // 2. Idle-only Site Audit + OSINT Enrichment
-      if (cfg.autoEnrich) {
-        if (this.isIdle()) {
-          const unaudited = db.prepare(`
-            SELECT * FROM leads
-            WHERE website IS NOT NULL AND TRIM(website) != ''
-              AND COALESCE(has_no_website, 0) = 0
-              AND (audit_status IS NULL OR audit_status = '')
-            ORDER BY id DESC
-            LIMIT ?
-          `).all(cfg.enrichBatchSize);
-
-          for (const lead of unaudited) {
-            if (!this.isIdle()) break;
-            try {
-              await websiteAuditService.auditLead(lead);
-              summary.audited++;
-            } catch {}
-          }
-
-          const unenriched = db.prepare(`
-            SELECT * FROM leads
-            WHERE (osint_evidence IS NULL OR osint_evidence = '')
-            ORDER BY id DESC
-            LIMIT ?
-          `).all(Math.min(10, cfg.enrichBatchSize));
-
-          for (const lead of unenriched) {
-            if (!this.isIdle()) break;
-            try {
-              await osintService.enrichLead(lead);
-              summary.enriched++;
-            } catch {}
+      // 5. Auto New Outreach (ALL leads with a valid email: weak, healthy, OR no-website)
+      if (cfg.autoNewOutreach) {
+        const newCapLeft = computeRemainingDailyCap(cfg.dailyNewCap, newSentToday);
+        const budget = Math.min(quotaLeft, newCapLeft, manual ? 25 : 40);
+        if (budget > 0) {
+          const campFilterId = activeQueueItem?.campaignId || null;
+          const newLeads = this.getNewEmailedLeads(budget, campFilterId);
+          summary.plannedNew = newLeads.length;
+          if (newLeads.length > 0 && !dryRun) {
+            const withLinks = cfg.autoGenerateLinks ? await this.ensurePreviewLinks(newLeads) : { generated: 0, leads: newLeads };
+            summary.linksGenerated += withLinks.generated;
+            const res = await bulkEmailService.sendBulk(withLinks.leads, {
+              mode: 'initial',
+              provider: 'auto',
+              delayMs: 2500,
+              verifyBeforeSend: true,
+              strictVerified: cfg.strictVerified
+            });
+            summary.newSent = res.sentCount || 0;
+            summary.followUpsFailed += res.failedCount || 0;
           }
         } else {
-          summary.notes.push('Skipped auto-enrichment while manual scan/OSINT is active');
+          summary.notes.push('New outreach daily cap or SMTP quota reached');
         }
       }
 
-      // 3. Daily Digest (only once per day at/after digestHour)
-      if (!manual && cfg.digestEnabled) {
+      // 6. Daily Digest
+      if (!manual && !dryRun && cfg.digestEnabled) {
         summary.digest = await this.sendDigest({ force: false });
       }
     } catch (err) {
       summary.notes.push(`Error: ${err.message}`);
     } finally {
       this.running = false;
-      this.lastRun = summary;
-      try { Setting.set('autopilot_last_run', JSON.stringify(summary)); } catch {}
+      if (!dryRun) {
+        this.lastRun = summary;
+        try { Setting.set('autopilot_last_run', JSON.stringify(summary)); } catch {}
+        try { this.pushRunHistory(summary); } catch {}
+      }
     }
 
     return summary;
@@ -323,3 +656,5 @@ class AutopilotService {
 
 module.exports = new AutopilotService();
 module.exports.isWithinBusinessHours = isWithinBusinessHours;
+module.exports.computeRemainingDailyCap = computeRemainingDailyCap;
+module.exports.isSuppressedTagString = isSuppressedTagString;

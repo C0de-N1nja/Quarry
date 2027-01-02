@@ -34,6 +34,15 @@ router.post('/autopilot/run-now', async (req, res) => {
   }
 });
 
+router.post('/autopilot/preview', async (req, res) => {
+  try {
+    const result = await autopilotService.runTick({ manual: true, dryRun: true });
+    res.json({ success: true, result, ...autopilotService.getStatus() });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 router.post('/autopilot/test-digest', async (req, res) => {
   try {
     const result = await autopilotService.sendDigest({ force: true });

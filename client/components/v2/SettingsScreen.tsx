@@ -186,8 +186,12 @@ export function SettingsScreen({
   const [autopilot, setAutopilot] = useState<{
     enabled: boolean;
     autoFollowUps: boolean;
+    autoNewOutreach: boolean;
     autoEnrich: boolean;
+    autoGenerateLinks: boolean;
+    strictVerified: boolean;
     dailyFollowUpCap: number;
+    dailyNewCap: number;
     enrichBatchSize: number;
     digestEnabled: boolean;
     digestHour: number;
@@ -198,8 +202,12 @@ export function SettingsScreen({
   }>({
     enabled: false,
     autoFollowUps: true,
+    autoNewOutreach: false,
     autoEnrich: true,
-    dailyFollowUpCap: 150,
+    autoGenerateLinks: true,
+    strictVerified: true,
+    dailyFollowUpCap: 100,
+    dailyNewCap: 50,
     enrichBatchSize: 20,
     digestEnabled: true,
     digestHour: 9,
@@ -208,6 +216,23 @@ export function SettingsScreen({
     telegramChatId: '',
     mobileUrl: ''
   });
+  const [autopilotQueue, setAutopilotQueue] = useState<Array<{
+    id: string;
+    country: string;
+    city: string;
+    niche: string;
+    status: string;
+    scrapedCount?: number;
+    emailsFound?: number;
+    auditedCount?: number;
+    lastError?: string | null;
+  }>>([]);
+  const [autopilotHistory, setAutopilotHistory] = useState<any[]>([]);
+  const [autopilotPreview, setAutopilotPreview] = useState<any>(null);
+  const [previewingAutopilot, setPreviewingAutopilot] = useState(false);
+  const [newTargetCountry, setNewTargetCountry] = useState('US');
+  const [newTargetCity, setNewTargetCity] = useState('');
+  const [newTargetNiche, setNewTargetNiche] = useState('Tree Service');
   const [autopilotLastRun, setAutopilotLastRun] = useState<any>(null);
   const [imapHost, setImapHost] = useState('imap.gmail.com');
   const [imapPort, setImapPort] = useState('993');
@@ -302,28 +327,73 @@ export function SettingsScreen({
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
         if (d?.config) setAutopilot(prev => ({ ...prev, ...d.config }));
+        if (Array.isArray(d?.queue)) setAutopilotQueue(d.queue);
+        if (Array.isArray(d?.runHistory)) setAutopilotHistory(d.runHistory);
         if (d?.lastRun) setAutopilotLastRun(d.lastRun);
       })
       .catch(() => {});
   }, []);
 
-  const handleSaveAutopilot = async (patchOverride?: Partial<typeof autopilot>) => {
+  const handleSaveAutopilot = async (patchOverride?: Partial<typeof autopilot> & { queue?: typeof autopilotQueue }) => {
     const next = patchOverride ? { ...autopilot, ...patchOverride } : autopilot;
     setSavingAutopilot(true);
     try {
       const res = await fetch('/api/settings/autopilot', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next)
+        body: JSON.stringify({ ...next, queue: patchOverride?.queue ?? autopilotQueue })
       });
       const data = await res.json();
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Failed to save Autopilot settings');
       if (data.config) setAutopilot(prev => ({ ...prev, ...data.config }));
+      if (Array.isArray(data.queue)) setAutopilotQueue(data.queue);
+      if (Array.isArray(data.runHistory)) setAutopilotHistory(data.runHistory);
       toast.success(next.enabled ? 'Autopilot saved (Active)' : 'Autopilot settings saved');
     } catch (err: any) {
       toast.error(err?.message || 'Failed to save Autopilot settings');
     } finally {
       setSavingAutopilot(false);
+    }
+  };
+
+  const handleAddQueueTarget = () => {
+    if (!newTargetCity.trim() || !newTargetNiche.trim()) {
+      toast.info('Enter both a City and Niche.');
+      return;
+    }
+    const nextQueue = [
+      ...autopilotQueue,
+      {
+        id: `ap_${Date.now()}`,
+        country: newTargetCountry.trim(),
+        city: newTargetCity.trim(),
+        niche: newTargetNiche.trim(),
+        status: 'queued'
+      }
+    ];
+    setAutopilotQueue(nextQueue);
+    setNewTargetCity('');
+    void handleSaveAutopilot({ queue: nextQueue });
+  };
+
+  const handleRemoveQueueTarget = (id: string) => {
+    const nextQueue = autopilotQueue.filter(q => q.id !== id);
+    setAutopilotQueue(nextQueue);
+    void handleSaveAutopilot({ queue: nextQueue });
+  };
+
+  const handlePreviewAutopilot = async () => {
+    setPreviewingAutopilot(true);
+    try {
+      const res = await fetch('/api/settings/autopilot/preview', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok || !data?.success) throw new Error(data?.error || 'Preview failed');
+      setAutopilotPreview(data.result || null);
+      toast.success(`Dry run ready: ${data.result?.plannedFollowUps || 0} follow-ups, ${data.result?.plannedNew || 0} new emails queued.`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to preview Autopilot cycle');
+    } finally {
+      setPreviewingAutopilot(false);
     }
   };
 
@@ -334,8 +404,10 @@ export function SettingsScreen({
       const data = await res.json();
       if (!res.ok || !data?.success) throw new Error(data?.error || 'Autopilot cycle failed');
       if (data.lastRun) setAutopilotLastRun(data.lastRun);
+      if (Array.isArray(data.queue)) setAutopilotQueue(data.queue);
+      if (Array.isArray(data.runHistory)) setAutopilotHistory(data.runHistory);
       const r = data.result || {};
-      toast.success(`Autopilot cycle done: ${r.followUpsSent || 0} follow-ups sent, ${r.audited || 0} audited, ${r.enriched || 0} enriched`);
+      toast.success(`Cycle done: ${r.followUpsSent || 0} follow-ups, ${r.newSent || 0} new sent, ${r.audited || 0} audited, ${r.enriched || 0} emails found`);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to run Autopilot cycle');
     } finally {
@@ -774,6 +846,75 @@ export function SettingsScreen({
         </div>
 
         <div className="divide-y divide-[var(--q-border)]">
+          {/* Target City / Country / Niche Queue */}
+          <div className="px-5 py-4 space-y-3">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Target Queue (Scrape &rarr; Fast Emails &rarr; Audit Emailed Only &rarr; Send All Emailed)</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Add cities to run hands-free. Stage 3 audits only leads with emails; Stage 4 emails all leads with valid emails (weak, healthy, or no-website).</div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-[120px_1fr_1fr_auto] gap-2">
+              <Input
+                value={newTargetCountry}
+                onChange={(e) => setNewTargetCountry(e.target.value)}
+                placeholder="US"
+                className="h-8"
+              />
+              <Input
+                value={newTargetCity}
+                onChange={(e) => setNewTargetCity(e.target.value)}
+                placeholder="City (e.g. Tampa Bay)"
+                className="h-8"
+              />
+              <Input
+                value={newTargetNiche}
+                onChange={(e) => setNewTargetNiche(e.target.value)}
+                placeholder="Niche (e.g. Tree Service)"
+                className="h-8"
+              />
+              <Button size="sm" variant="secondary" onClick={handleAddQueueTarget} className="h-8 shrink-0">
+                Add
+              </Button>
+            </div>
+            {autopilotQueue.length > 0 && (
+              <div className="rounded-lg border border-[var(--q-border)] divide-y divide-[var(--q-border)] overflow-hidden">
+                {autopilotQueue.map((q) => (
+                  <div key={q.id} className="px-3 py-2 flex items-center justify-between gap-2 text-[11px] bg-[var(--q-card)]">
+                    <div className="min-w-0 truncate">
+                      <span className="font-semibold text-[var(--q-ink)]">{q.niche}</span>
+                      <span className="text-[var(--q-muted)]"> · {q.city}{q.country ? `, ${q.country}` : ''}</span>
+                      {q.lastError && <span className="text-[var(--q-danger)] ml-2">{q.lastError}</span>}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[var(--q-surface)] border border-[var(--q-border)] font-mono text-[10px] text-[var(--q-ink)]">
+                        {q.status}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveQueueTarget(q.id)}
+                        className="text-[var(--q-muted)] hover:text-[var(--q-danger)] cursor-pointer text-[11px]"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Auto New Outreach (All Emailed Leads)</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Sends 1st emails to every lead with a valid email (weak, healthy, or no-website), respecting your daily cap.</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autopilot.autoNewOutreach}
+              onChange={(e) => setAutopilot(p => ({ ...p, autoNewOutreach: e.target.checked }))}
+              className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
           <div className="px-5 py-4 flex items-center justify-between gap-4">
             <div>
               <div className="text-xs font-semibold text-[var(--q-ink)]">Auto Email Follow-Ups (Local Business Hours)</div>
@@ -789,8 +930,34 @@ export function SettingsScreen({
 
           <div className="px-5 py-4 flex items-center justify-between gap-4">
             <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Strict Verified Emails Only</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Skips risky, unknown, and catch-all addresses automatically to protect your SMTP sender accounts.</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autopilot.strictVerified}
+              onChange={(e) => setAutopilot(p => ({ ...p, strictVerified: e.target.checked }))}
+              className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)]">Auto Generate Preview Links</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Creates matching preview URLs before sending when a niche template is configured.</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={autopilot.autoGenerateLinks}
+              onChange={(e) => setAutopilot(p => ({ ...p, autoGenerateLinks: e.target.checked }))}
+              className="w-4 h-4 accent-[var(--q-accent)] cursor-pointer shrink-0"
+            />
+          </div>
+
+          <div className="px-5 py-4 flex items-center justify-between gap-4">
+            <div>
               <div className="text-xs font-semibold text-[var(--q-ink)]">Idle-Only Auto Audit &amp; Find Details</div>
-              <div className="text-[11px] text-[var(--q-muted)]">Audits new websites and finds emails automatically in small batches whenever no manual scan is running.</div>
+              <div className="text-[11px] text-[var(--q-muted)]">Advances your Target Queue (Scrape &rarr; Fast Emails &rarr; Audit Emailed Only) whenever no manual scan is running.</div>
             </div>
             <input
               type="checkbox"
@@ -800,15 +967,26 @@ export function SettingsScreen({
             />
           </div>
 
-          <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="px-5 py-4 grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-              <div className="text-xs font-semibold text-[var(--q-ink)] mb-1">Daily Auto Follow-Up Cap</div>
+              <div className="text-xs font-semibold text-[var(--q-ink)] mb-1">Daily Follow-Up Cap</div>
               <Input
                 type="number"
-                min={1}
+                min={0}
                 max={1000}
                 value={autopilot.dailyFollowUpCap}
-                onChange={(e) => setAutopilot(p => ({ ...p, dailyFollowUpCap: Number(e.target.value) || 150 }))}
+                onChange={(e) => setAutopilot(p => ({ ...p, dailyFollowUpCap: Number(e.target.value) || 0 }))}
+                className="h-8 font-mono"
+              />
+            </div>
+            <div>
+              <div className="text-xs font-semibold text-[var(--q-ink)] mb-1">Daily New Email Cap</div>
+              <Input
+                type="number"
+                min={0}
+                max={1000}
+                value={autopilot.dailyNewCap}
+                onChange={(e) => setAutopilot(p => ({ ...p, dailyNewCap: Number(e.target.value) || 0 }))}
                 className="h-8 font-mono"
               />
             </div>
@@ -871,22 +1049,44 @@ export function SettingsScreen({
             </div>
           </div>
 
-          {autopilotLastRun && (
-            <div className="px-5 py-3 bg-[var(--q-surface)]/70 text-[11px] text-[var(--q-muted)] flex flex-wrap items-center justify-between gap-2 tabular-nums">
-              <span>
-                Last cycle ({new Date(autopilotLastRun.at).toLocaleString()}):{' '}
-                <strong className="text-[var(--q-ink)]">{autopilotLastRun.followUpsSent || 0} sent</strong> ·{' '}
-                {autopilotLastRun.audited || 0} audited · {autopilotLastRun.enriched || 0} enriched
-              </span>
-              {Array.isArray(autopilotLastRun.notes) && autopilotLastRun.notes.length > 0 && (
-                <span className="truncate max-w-md">{autopilotLastRun.notes[0]}</span>
-              )}
+          {autopilotPreview && (
+            <div className="px-5 py-3 bg-[var(--q-ok-soft)]/50 text-[11px] text-[var(--q-ink)] space-y-1">
+              <div className="font-semibold">Dry Run Preview (0 emails sent):</div>
+              <div className="tabular-nums text-[var(--q-muted)]">
+                Planned follow-ups: <strong className="text-[var(--q-ink)]">{autopilotPreview.plannedFollowUps || 0}</strong> ·{' '}
+                Planned new emailed leads: <strong className="text-[var(--q-ink)]">{autopilotPreview.plannedNew || 0}</strong>
+                {Array.isArray(autopilotPreview.notes) && autopilotPreview.notes.length > 0 ? ` · ${autopilotPreview.notes[0]}` : ''}
+              </div>
+            </div>
+          )}
+
+          {autopilotHistory.length > 0 && (
+            <div className="px-5 py-3 bg-[var(--q-surface)]/70 space-y-1.5">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--q-muted)]">Recent Autopilot Runs</div>
+              <div className="space-y-1 max-h-36 overflow-y-auto text-[11px] tabular-nums">
+                {autopilotHistory.slice(0, 5).map((h, i) => (
+                  <div key={i} className="flex flex-wrap items-center justify-between gap-2 text-[var(--q-muted)]">
+                    <span>
+                      {new Date(h.at).toLocaleString()}:{' '}
+                      <strong className="text-[var(--q-ink)]">{(h.followUpsSent || 0) + (h.newSent || 0)} sent</strong>{' '}
+                      ({h.followUpsSent || 0} FU, {h.newSent || 0} new) · {h.enriched || 0} emails · {h.audited || 0} audited · {h.repliesSynced || 0} replies
+                    </span>
+                    {Array.isArray(h.notes) && h.notes.length > 0 && (
+                      <span className="truncate max-w-xs">{h.notes[0]}</span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
 
         <div className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--q-border)] bg-[var(--q-canvas)]/60">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" disabled={previewingAutopilot} onClick={handlePreviewAutopilot}>
+              {previewingAutopilot && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Preview Next Cycle</span>
+            </Button>
             <Button variant="outline" size="sm" disabled={runningAutopilot} onClick={handleRunAutopilotNow}>
               {runningAutopilot ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
               <span>Run Cycle Now</span>
