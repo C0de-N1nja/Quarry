@@ -167,6 +167,19 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
   const [activeTab, setActiveTab] = useState<'overview' | 'log' | 'health'>('overview');
   const [providerStatsTab, setProviderStatsTab] = useState<'resend' | 'mailjet'>('resend');
   const [resendLoading, setResendLoading] = useState<boolean>(false);
+  const [abStats, setAbStats] = useState<{
+    items: Array<{
+      angle: string;
+      sent: number;
+      uniqueLeads: number;
+      openedLeads: number;
+      repliedLeads: number;
+      openRate: number;
+      replyRate: number;
+      isWinner: boolean;
+    }>;
+    totalSent: number;
+  } | null>(null);
 
   const loadResendStats = useCallback(async (silent = false, showToast = false) => {
     if (!silent) setResendLoading(true);
@@ -191,6 +204,20 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
   useEffect(() => {
     loadResendStats(false);
   }, [loadResendStats, realtimeRevision]);
+
+  useEffect(() => {
+    if (activeTab !== 'health') return;
+    let cancelled = false;
+    fetch('/api/templates/ab-stats', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!cancelled && d?.success) {
+          setAbStats({ items: d.items || [], totalSent: Number(d.totalSent) || 0 });
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeTab, realtimeRevision]);
 
   // Editable daily outreach goal stored locally
   const [dailyGoal, setDailyGoal] = useState<number>(30);
@@ -753,6 +780,40 @@ export function ActivityScreen({ onInspectLeadId }: ActivityScreenProps) {
                   </div>
                 );
               })()}
+
+              {abStats && abStats.items.length > 0 && (
+                <div className="pt-3 border-t border-[var(--q-border)] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--q-ink)]">
+                      Template &amp; Angle Performance (A/B)
+                    </span>
+                    <span className="text-[10.5px] font-mono text-[var(--q-muted)] tabular-nums">
+                      {abStats.totalSent} sent tracked
+                    </span>
+                  </div>
+                  <div className="rounded-lg border border-[var(--q-border)] overflow-hidden divide-y divide-[var(--q-border)]">
+                    {abStats.items.map(row => (
+                      <div key={row.angle} className="px-3 py-2 flex items-center justify-between gap-3 text-[11px] bg-[var(--q-card)]">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono font-medium truncate text-[var(--q-ink)]">{row.angle}</span>
+                          {row.isWinner && (
+                            <Badge variant="success" className="text-[9.5px] px-1.5 py-0 font-semibold shrink-0">
+                              Winner
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums text-[var(--q-muted)]">
+                          <span>{row.sent} sent</span>
+                          <span>{row.openRate}% opens</span>
+                          <span className={row.repliedLeads > 0 ? 'text-[var(--q-ok)] font-semibold' : ''}>
+                            {row.replyRate}% replies
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {(resendStats.resend || resendStats.mailjet) ? (
                 <div className="space-y-3">

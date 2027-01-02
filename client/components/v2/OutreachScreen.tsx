@@ -1132,6 +1132,7 @@ const buildProblemSummary = (lead: any) => {
         dryRun: !smtpReady,
         skipAlreadyEmailed: !isFollowUpStepActive,
         strictVerified: Boolean(options.strictVerified),
+        templateAngle: tone,
         allowMissingPreview: options.allowMissingPreview,
         delayMs: options.delayMs,
         provider: options.provider,

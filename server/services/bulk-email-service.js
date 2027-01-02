@@ -572,6 +572,7 @@ class BulkEmailService {
     const skipAlreadyEmailed = options.skipAlreadyEmailed !== false;
     const verifyBeforeSend = options.verifyBeforeSend !== false;
     const strictVerified = Boolean(options.strictVerified);
+    const templateAngle = options.templateAngle ? String(options.templateAngle).trim().toLowerCase().slice(0, 40) : '';
     const allowMissingPreview = Boolean(options.allowMissingPreview);
     const overrideCooldown = Boolean(options.overrideCooldown);
     const allowRepliedReply = Boolean(options.allowRepliedReply);
@@ -999,7 +1000,10 @@ class BulkEmailService {
                 String(lead.business_name || ''),
                 subject,
                 body,
-                sendMode === 'followup' ? `followup_msg_${nextStep}` : `initial_msg_${nextStep}`
+                (() => {
+                  const base = sendMode === 'followup' ? `followup_msg_${nextStep}` : `initial_msg_${nextStep}`;
+                  return templateAngle ? `${base}:${templateAngle}` : base;
+                })()
               );
             } catch (logErr) {
             console.error(`[BulkEmail] Failed to persist sent email log for lead #${numericId}:`, logErr.message);
@@ -1463,6 +1467,49 @@ class BulkEmailService {
     setTimeout(run, 15000).unref?.();
     this._bounceSyncTimer = setInterval(run, intervalMs);
     this._bounceSyncTimer.unref?.();
+  }
+
+  /**
+   * Aggregates sent outbox rows by template_angle with preview-open and reply rates.
+   */
+  getAbWinnerStats() {
+    const rows = db.prepare(`
+      SELECT
+        COALESCE(NULLIF(TRIM(o.template_angle), ''), 'untagged') AS angle,
+        COUNT(*) AS sent,
+        COUNT(DISTINCT o.lead_id) AS unique_leads,
+        COUNT(DISTINCT CASE WHEN COALESCE(l.preview_opens, 0) > 0 THEN o.lead_id END) AS opened_leads,
+        COUNT(DISTINCT CASE WHEN l.status IN ('replied', 'negotiating', 'won', 'closed') THEN o.lead_id END) AS replied_leads
+      FROM outbox o
+      LEFT JOIN leads l ON l.id = o.lead_id
+      WHERE o.status = 'sent'
+      GROUP BY angle
+      ORDER BY sent DESC
+    `).all();
+
+    const items = rows.map(r => {
+      const denom = Math.max(1, Number(r.unique_leads) || Number(r.sent) || 1);
+      const openRate = Math.round(((Number(r.opened_leads) || 0) / denom) * 1000) / 10;
+      const replyRate = Math.round(((Number(r.replied_leads) || 0) / denom) * 1000) / 10;
+      return {
+        angle: r.angle,
+        sent: Number(r.sent) || 0,
+        uniqueLeads: Number(r.unique_leads) || 0,
+        openedLeads: Number(r.opened_leads) || 0,
+        repliedLeads: Number(r.replied_leads) || 0,
+        openRate,
+        replyRate,
+        isWinner: false
+      };
+    });
+
+    const eligible = items.filter(x => x.sent >= 5);
+    if (eligible.length > 0) {
+      eligible.sort((a, b) => (b.replyRate - a.replyRate) || (b.openRate - a.openRate) || (b.sent - a.sent));
+      eligible[0].isWinner = true;
+    }
+
+    return { items, totalSent: items.reduce((s, x) => s + x.sent, 0) };
   }
 }
 

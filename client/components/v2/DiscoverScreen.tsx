@@ -124,6 +124,18 @@ export function DiscoverScreen({
     setMapsExtractEmailsState(next);
     try { window.localStorage.setItem('quarry_maps_extract_emails', String(next)); } catch {}
   };
+  const [autoPipeline, setAutoPipelineState] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('quarry_auto_pipeline') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const setAutoPipeline = (next: boolean) => {
+    setAutoPipelineState(next);
+    try { window.localStorage.setItem('quarry_auto_pipeline', String(next)); } catch {}
+  };
   const [directoryProviders, setDirectoryProviders] = useState<Array<{ id: string; name: string; description: string; supportsSearch: boolean }>>([]);
   const [isCustomSourceModalOpen, setIsCustomSourceModalOpen] = useState(false);
   const [isDirectorySearching, setIsDirectorySearching] = useState(false);
@@ -380,7 +392,8 @@ export function DiscoverScreen({
       runScan(regionInput, category, scanLimit, {
         wholeCity: wholeCityMode,
         fastMode: true,
-        extractEmails: false
+        extractEmails: false,
+        autoPipeline
       });
       return;
     }
@@ -693,6 +706,23 @@ export function DiscoverScreen({
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div className="pt-1.5 border-t border-[var(--q-border)]">
+                    <label className="flex items-start gap-2 cursor-pointer select-none px-0.5 py-1 rounded-md hover:bg-[var(--q-surface)]/60">
+                      <input
+                        type="checkbox"
+                        checked={autoPipeline}
+                        onChange={(e) => setAutoPipeline(e.target.checked)}
+                        className="mt-0.5 w-3.5 h-3.5 rounded accent-[var(--q-ink)] cursor-pointer shrink-0"
+                      />
+                      <span className="text-[11px] leading-snug text-[var(--q-ink)]">
+                        <strong className="font-semibold">Auto-Pipeline</strong>
+                        <span className="block text-[10px] text-[var(--q-muted)]">
+                          Auto-run Find Emails, Audit &amp; Preview Links after scan (never auto-sends).
+                        </span>
+                      </span>
+                    </label>
                   </div>
 
                   <div className="pt-1.5 border-t border-[var(--q-border)]">

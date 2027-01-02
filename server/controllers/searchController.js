@@ -74,6 +74,100 @@ async function runMapsSearchAndAssign({ keyword, location, parsedLimit, activeJo
   return result;
 }
 
+async function runPostScanPipeline({ leads, keyword, location, token = null }) {
+  const cleanLeads = (Array.isArray(leads) ? leads : []).filter(l => {
+    if (!l?.id) return false;
+    const tags = String(l.tags || '').toLowerCase();
+    return !tags.includes('off_niche');
+  });
+  if (cleanLeads.length === 0) return { emailsFound: 0, audited: 0, linksReady: 0 };
+
+  const { fastProbeWebsite } = require('../services/osint-fast-http');
+  const osintService = require('../services/osint-service');
+  const websiteAuditService = require('../services/website-audit-service');
+  const templateRegistry = require('../services/template-registry-service');
+  const previewLinkService = require('../services/preview-link-service');
+  const notionService = require('../services/notion-service');
+  const Lead = require('../models/Lead');
+
+  const withSite = cleanLeads.filter(l => l.website && !l.has_no_website);
+  let emailsFound = 0;
+  let audited = 0;
+  let linksReady = 0;
+
+  const CONCURRENCY = 6;
+  const runPool = async (items, worker) => {
+    let idx = 0;
+    const runners = Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+      while (idx < items.length) {
+        const item = items[idx++];
+        try { await worker(item); } catch (_) {}
+      }
+    });
+    await Promise.all(runners);
+  };
+
+  // 1. Fast Find Emails (Phase 1 only, never hangs)
+  const needEmail = withSite.filter(l => !l.email);
+  await runPool(needEmail, async (lead) => {
+    const fastRes = await Promise.race([
+      fastProbeWebsite(lead.website, { homeTimeoutMs: 9000, pageTimeoutMs: 6000 }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000))
+    ]);
+    if (fastRes && Array.isArray(fastRes.emails) && fastRes.emails.length > 0) {
+      await Promise.race([
+        osintService.enrichLead(lead, () => {}, { prefetchedFastProbe: fastRes }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 25000))
+      ]);
+      emailsFound++;
+    }
+  });
+
+  // 2. Audit websites (10s cap each)
+  const needAudit = withSite.filter(l => !l.audit_status);
+  await runPool(needAudit, async (lead) => {
+    await Promise.race([
+      websiteAuditService.auditLeadWebsite(lead),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+    ]);
+    audited++;
+  });
+
+  // 3. Generate deterministic preview links (and never auto-send emails)
+  for (const lead of cleanLeads) {
+    if (lead.preview_url) continue;
+    const fresh = Lead.findById(lead.id) || lead;
+    const matchedTpl = templateRegistry.matchTemplateForLead(fresh);
+    if (!matchedTpl.matched) continue;
+    try {
+      const preview = previewLinkService.buildPreviewLink(fresh, {
+        baseUrl: matchedTpl.liveUrl,
+        includeBusinessSlug: matchedTpl.niche !== 'default'
+      });
+      notionService.mirrorToSqlite(fresh.id, {
+        businessId: preview.businessId,
+        notionPageId: fresh.notion_page_id || null,
+        notionPageUrl: fresh.notion_page_url || null,
+        previewUrl: preview.url
+      });
+      linksReady++;
+      if (notionService.resolveToken(token)) {
+        notionService.pushLead(fresh, { token, previewBaseUrl: matchedTpl.liveUrl }).catch(() => {});
+      }
+    } catch (_) {}
+  }
+
+  try {
+    notificationService.sendNotification(
+      'Auto-Pipeline Complete!',
+      `"${keyword}" in ${location}: ${emailsFound} emails, ${audited} audited, ${linksReady} preview links ready.`,
+      { urgency: 'normal', expireTime: 9000 }
+    );
+  } catch (_) {}
+
+  return { emailsFound, audited, linksReady };
+}
+
 /**
  * Search Controller: Handles web scraping searches and CSV imports.
  */
@@ -139,7 +233,7 @@ class SearchController {
 
   async searchMaps(req, res) {
     try {
-      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false, fastMode = false, extractEmails = true } = req.body;
+      const { keyword, location, limit = 20, jobId, country = null, campaignId, wholeCity = false, resume = false, fastMode = false, extractEmails = true, autoPipeline = false } = req.body;
       const isAsync = req.body?.async === true;
       if (!keyword || !location) {
         return res.status(400).json({ success: false, error: 'Both keyword (niche) and location (city) are required' });
@@ -200,6 +294,14 @@ class SearchController {
                 upgraded: result.upgraded || 0
               });
             } catch (_) {}
+            if (autoPipeline && Array.isArray(result.leads) && result.leads.length > 0) {
+              runPostScanPipeline({
+                leads: result.leads,
+                keyword,
+                location,
+                token: req.headers['x-notion-key'] || null
+              }).catch(err => console.warn('[AutoPipeline] Error:', err?.message || err));
+            }
           } catch (bgErr) {
             console.error(`[SearchController] Async Maps scan failed (${activeJobId}):`, bgErr.message);
             telemetryService.updateStatus(activeJobId, 'error', { error: bgErr.message });

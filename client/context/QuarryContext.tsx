@@ -126,7 +126,7 @@ interface QuarryContextType {
   cancelScan: () => Promise<void>;
 
   // Actions
-  runScan: (region?: string, cat?: string, rad?: number, options?: { wholeCity?: boolean; resume?: boolean; fastMode?: boolean; extractEmails?: boolean }) => Promise<void>;
+  runScan: (region?: string, cat?: string, rad?: number, options?: { wholeCity?: boolean; resume?: boolean; fastMode?: boolean; extractEmails?: boolean; autoPipeline?: boolean }) => Promise<void>;
   loadSavedForSearch: (region?: string, cat?: string, overrideLeads?: BusinessItem[]) => BusinessItem[];
   selectBusiness: (id: string | number) => void;
   toggleReviewed: (id: string | number, e?: React.MouseEvent) => void;
@@ -239,7 +239,7 @@ interface QuarryContextType {
   cancelSiteAudit: () => void;
   bulkSendEmails: (
     businesses: BusinessItem[],
-    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
+    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; templateAngle?: string; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
   ) => Promise<{
     total: number;
     sentCount: number;
@@ -1156,12 +1156,13 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
   }, [radiusKm, mapDbLead, fetchQuarryLeads, refreshCampaigns, extractCityToken]);
 
   // Run real Google Maps lead scan asynchronously via POST /api/search/maps (async: true) with resilient polling
-  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number, options?: { wholeCity?: boolean; resume?: boolean; fastMode?: boolean; extractEmails?: boolean }) => {
+  const runScan = useCallback(async (targetRegion?: string, targetCat?: string, limitOverride?: number, options?: { wholeCity?: boolean; resume?: boolean; fastMode?: boolean; extractEmails?: boolean; autoPipeline?: boolean }) => {
     const reg = (targetRegion !== undefined ? targetRegion : regionInput).trim();
     const cat = (targetCat !== undefined ? targetCat : category).trim();
     const useResume = Boolean(options?.resume);
     const useFastMode = options?.fastMode !== false;
     const useExtractEmails = options?.extractEmails === true;
+    const useAutoPipeline = Boolean(options?.autoPipeline);
     const useWholeCity = useResume || (options?.wholeCity !== undefined ? Boolean(options.wholeCity) : wholeCityMode);
     const limit = useWholeCity ? 100000 : Math.max(1, Math.min(10000, limitOverride || scanLimit || 100));
 
@@ -1262,6 +1263,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
           resume: useResume,
           fastMode: useFastMode,
           extractEmails: useExtractEmails,
+          autoPipeline: useAutoPipeline,
           campaignId: activeCampaignId || undefined,
           async: true
         })
@@ -1912,7 +1914,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
 
   const bulkSendEmails = useCallback(async (
     businesses: BusinessItem[],
-    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
+    options?: { label?: string; dryRun?: boolean; skipAlreadyEmailed?: boolean; strictVerified?: boolean; templateAngle?: string; allowMissingPreview?: boolean; delayMs?: number; provider?: string; mode?: 'initial' | 'followup' }
   ) => {
     const sendMode = options?.mode === 'followup' ? 'followup' : 'initial';
     const skipAlready = sendMode === 'followup' ? false : options?.skipAlreadyEmailed !== false;
@@ -1972,6 +1974,7 @@ export function QuarryProvider({ children }: { children: React.ReactNode }) {
             dryRun: Boolean(options?.dryRun),
             skipAlreadyEmailed: skipAlready,
             strictVerified: Boolean(options?.strictVerified),
+            templateAngle: options?.templateAngle,
             allowMissingPreview: Boolean(options?.allowMissingPreview),
             delayMs: options?.delayMs ?? 1200,
             provider: options?.provider || 'auto',
